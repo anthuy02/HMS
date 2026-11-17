@@ -1,11 +1,14 @@
 package com.hms.domain.common;
 
+import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.ValidationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,13 +24,16 @@ class TimeIntervalTest {
     }
 
     @Test
-    @DisplayName("Khởi tạo TimeInterval: start >= end ném IllegalArgumentException")
+    @DisplayName("Khởi tạo TimeInterval: start >= end ném ValidationException (INVALID_STAY_DATES)")
     void constructor_invalidInterval_throwsException() {
         Instant t1 = Instant.parse("2026-11-15T14:00:00Z");
         Instant t2 = Instant.parse("2026-11-15T12:00:00Z");
 
-        assertThrows(IllegalArgumentException.class, () -> new TimeInterval(t1, t1));
-        assertThrows(IllegalArgumentException.class, () -> new TimeInterval(t1, t2));
+        ValidationException exEqual = assertThrows(ValidationException.class, () -> new TimeInterval(t1, t1));
+        assertEquals(ErrorCode.INVALID_STAY_DATES, exEqual.getErrorCode());
+
+        ValidationException exGreater = assertThrows(ValidationException.class, () -> new TimeInterval(t1, t2));
+        assertEquals(ErrorCode.INVALID_STAY_DATES, exGreater.getErrorCode());
     }
 
     @Test

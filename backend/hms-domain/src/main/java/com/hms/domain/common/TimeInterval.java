@@ -1,6 +1,8 @@
 package com.hms.domain.common;
 
 import com.hms.domain.annotation.Requirement;
+import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.ValidationException;
 import java.time.Instant;
 
 /**
@@ -8,8 +10,9 @@ import java.time.Instant;
  */
 public record TimeInterval(Instant start, Instant end) {
     public TimeInterval {
+        // BR-60: start == end bị từ chối (khoảng nửa mở rỗng)
         if (start.compareTo(end) >= 0) {
-            throw new IllegalArgumentException("start phải trước end");
+            throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Thời điểm bắt đầu phải trước thời điểm kết thúc");
         }
     }
 

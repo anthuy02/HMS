@@ -59,9 +59,9 @@ public final class Invoice {
         this.issuedAt = issuedAt;
     }
 
-    public static Invoice issueFrom(InvoiceDraft draft, UUID issuedByUserId, Instant now) {
+    public static Invoice issueFrom(UUID id, InvoiceDraft draft, UUID issuedByUserId, Instant now) {
         return new Invoice(
-            UUID.randomUUID(),
+            id,
             draft.reservationId(),
             issuedByUserId,
             InvoiceStatus.ISSUED,

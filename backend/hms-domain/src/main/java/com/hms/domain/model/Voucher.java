@@ -7,6 +7,7 @@ import com.hms.domain.exception.InvalidConfigException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * BR-44: Cấu hình voucher giảm giá.
@@ -37,6 +38,7 @@ public final class Voucher {
     }
 
     private static void validateConfig(String code, VoucherType type, BigDecimal value, BigDecimal maxDiscount, int minNights, LocalDate validFrom, LocalDate validTo) {
+        Objects.requireNonNull(type, "Loại voucher không được null");
         if (code == null || code.trim().isEmpty()) {
             throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Mã voucher không được để trống");
         }
@@ -55,7 +57,8 @@ public final class Voucher {
             if (maxDiscount != null && (!Money.isWholeVnd(maxDiscount) || maxDiscount.compareTo(BigDecimal.ZERO) <= 0)) {
                 throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "maxDiscount của voucher PERCENT phải là số nguyên VNĐ > 0");
             }
-        } else if (type == VoucherType.FIXED) {
+        } else {
+            // FIXED (VoucherType chỉ có PERCENT, FIXED)
             if (!Money.isWholeVnd(value) || value.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Voucher FIXED phải có giá trị nguyên VNĐ > 0");
             }

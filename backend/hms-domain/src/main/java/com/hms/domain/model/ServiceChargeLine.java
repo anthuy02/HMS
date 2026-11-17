@@ -6,6 +6,7 @@ import com.hms.domain.exception.ErrorCode;
 import com.hms.domain.exception.ValidationException;
 
 import java.math.BigDecimal;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -41,6 +42,7 @@ public final class ServiceChargeLine {
     }
 
     private static void validate(ChargeLineType serviceType, String itemCode, int quantity, BigDecimal unitPriceSnapshot, String damageNote) {
+        Objects.requireNonNull(serviceType, "Loại chi phí dịch vụ không được null");
         if (serviceType == ChargeLineType.MINIBAR || serviceType == ChargeLineType.LAUNDRY) {
             // BR-34, BR-35: Minibar & Giặt ủi
             if (itemCode == null || itemCode.trim().isEmpty()) {
@@ -52,8 +54,8 @@ public final class ServiceChargeLine {
             if (!Money.isWholeVnd(unitPriceSnapshot) || unitPriceSnapshot.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new ValidationException(ErrorCode.INVALID_SERVICE_CHARGE, "Đơn giá dịch vụ phải là số nguyên VNĐ > 0");
             }
-        } else if (serviceType == ChargeLineType.DAMAGE) {
-            // BR-36: Hư hao
+        } else {
+            // DAMAGE (ChargeLineType chỉ có MINIBAR, LAUNDRY, DAMAGE) - BR-36: Hư hao
             if (quantity != 1) {
                 throw new ValidationException(ErrorCode.INVALID_SERVICE_CHARGE, "Số lượng dòng hư hao phải bằng 1");
             }

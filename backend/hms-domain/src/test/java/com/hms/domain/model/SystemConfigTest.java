@@ -55,7 +55,7 @@ class SystemConfigTest {
     }
 
     @Test
-    @DisplayName("BR-88: serviceFeeRate biên -0.01 bị từ chối; 0 và 20 hợp lệ; 20.01 bị từ chối")
+    @DisplayName("BR-88: serviceFeeRate biên -0.01, 20.01, 3 chữ số thập phân bị từ chối; 0, 5.25, 20 hợp lệ")
     void serviceFeeRate_boundaries() {
         assertThrows(ValidationException.class, () ->
             SystemConfig.create(BigDecimal.valueOf(30), new BigDecimal("-0.01"), BigDecimal.valueOf(10), now)
@@ -66,16 +66,25 @@ class SystemConfigTest {
         );
 
         assertDoesNotThrow(() ->
+            SystemConfig.create(BigDecimal.valueOf(30), new BigDecimal("5.25"), BigDecimal.valueOf(10), now)
+        );
+
+        assertDoesNotThrow(() ->
             SystemConfig.create(BigDecimal.valueOf(30), BigDecimal.valueOf(20), BigDecimal.valueOf(10), now)
         );
 
         assertThrows(ValidationException.class, () ->
             SystemConfig.create(BigDecimal.valueOf(30), new BigDecimal("20.01"), BigDecimal.valueOf(10), now)
         );
+
+        ValidationException ex3Dec = assertThrows(ValidationException.class, () ->
+            SystemConfig.create(BigDecimal.valueOf(30), new BigDecimal("5.125"), BigDecimal.valueOf(10), now)
+        );
+        assertEquals(ErrorCode.INVALID_SYSTEM_CONFIG_PARAM, ex3Dec.getErrorCode());
     }
 
     @Test
-    @DisplayName("BR-88: vatRate biên -0.01 bị từ chối; 0 và 20 hợp lệ; 20.01 bị từ chối")
+    @DisplayName("BR-88: vatRate biên -0.01, 20.01, 3 chữ số thập phân bị từ chối; 0 và 20 hợp lệ")
     void vatRate_boundaries() {
         assertThrows(ValidationException.class, () ->
             SystemConfig.create(BigDecimal.valueOf(30), BigDecimal.valueOf(5), new BigDecimal("-0.01"), now)
@@ -92,5 +101,10 @@ class SystemConfigTest {
         assertThrows(ValidationException.class, () ->
             SystemConfig.create(BigDecimal.valueOf(30), BigDecimal.valueOf(5), new BigDecimal("20.01"), now)
         );
+
+        ValidationException ex3Dec = assertThrows(ValidationException.class, () ->
+            SystemConfig.create(BigDecimal.valueOf(30), BigDecimal.valueOf(5), new BigDecimal("10.125"), now)
+        );
+        assertEquals(ErrorCode.INVALID_SYSTEM_CONFIG_PARAM, ex3Dec.getErrorCode());
     }
 }

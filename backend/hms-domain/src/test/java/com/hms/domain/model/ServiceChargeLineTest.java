@@ -33,6 +33,37 @@ class ServiceChargeLineTest {
         assertDoesNotThrow(() ->
             ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.MINIBAR, "MB01", 99, BigDecimal.valueOf(15000), null)
         );
+
+        ValidationException exL0 = assertThrows(ValidationException.class, () ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.LAUNDRY, "LD01", 0, BigDecimal.valueOf(30000), null)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exL0.getErrorCode());
+
+        ValidationException exL100 = assertThrows(ValidationException.class, () ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.LAUNDRY, "LD01", 100, BigDecimal.valueOf(30000), null)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exL100.getErrorCode());
+
+        assertDoesNotThrow(() ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.LAUNDRY, "LD01", 1, BigDecimal.valueOf(30000), null)
+        );
+        assertDoesNotThrow(() ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.LAUNDRY, "LD01", 99, BigDecimal.valueOf(30000), null)
+        );
+    }
+
+    @Test
+    @DisplayName("BR-34, BR-35: MINIBAR/LAUNDRY itemCode null hoặc rỗng bị từ chối")
+    void minibarLaundry_itemCodeBlankOrNull_rejected() {
+        ValidationException exNull = assertThrows(ValidationException.class, () ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.MINIBAR, null, 1, BigDecimal.valueOf(15000), null)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exNull.getErrorCode());
+
+        ValidationException exBlank = assertThrows(ValidationException.class, () ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.MINIBAR, "   ", 1, BigDecimal.valueOf(15000), null)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exBlank.getErrorCode());
     }
 
     @Test
@@ -69,13 +100,16 @@ class ServiceChargeLineTest {
     }
 
     @Test
-    @DisplayName("BR-36: DAMAGE unitPrice biên 0, 50.000.001 bị từ chối; 1 và 50.000.000 hợp lệ")
+    @DisplayName("BR-36: DAMAGE unitPrice biên 0, 50.000.001, số lẻ bị từ chối; 1 và 50.000.000 hợp lệ")
     void damage_unitPriceBoundaries() {
         assertThrows(ValidationException.class, () ->
             ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.DAMAGE, null, 1, BigDecimal.ZERO, "Vỡ ly")
         );
         assertThrows(ValidationException.class, () ->
             ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.DAMAGE, null, 1, BigDecimal.valueOf(50000001), "Vỡ ly")
+        );
+        assertThrows(ValidationException.class, () ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.DAMAGE, null, 1, new BigDecimal("100000.5"), "Vỡ ly")
         );
 
         assertDoesNotThrow(() ->
