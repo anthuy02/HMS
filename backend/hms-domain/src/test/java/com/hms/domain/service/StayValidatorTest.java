@@ -197,6 +197,24 @@ class StayValidatorTest {
             validator.validateHourly(today, LocalTime.of(22, 0), 3, earlyNow, zone)
         );
         assertEquals(ErrorCode.INVALID_STAY_DATES, ex22Plus3.getErrorCode());
+
+        // P2-F01 (BR-04, OPEN-15): biên giây và nano tại mốc kết thúc 24:00:00
+        // 20:59:59 + 3 giờ = 23:59:59 -> hợp lệ
+        assertDoesNotThrow(() ->
+            validator.validateHourly(today, LocalTime.of(20, 59, 59), 3, earlyNow, zone)
+        );
+
+        // 21:00:01 + 3 giờ = 24:00:01 (> 24:00:00) -> lỗi INVALID_STAY_DATES
+        ValidationException ex210001Plus3 = assertThrows(ValidationException.class, () ->
+            validator.validateHourly(today, LocalTime.of(21, 0, 1), 3, earlyNow, zone)
+        );
+        assertEquals(ErrorCode.INVALID_STAY_DATES, ex210001Plus3.getErrorCode());
+
+        // 14:00:00.000000001 + 10 giờ = 24:00:00.000000001 (> 24:00:00) -> lỗi INVALID_STAY_DATES
+        ValidationException ex14NanoPlus10 = assertThrows(ValidationException.class, () ->
+            validator.validateHourly(today, LocalTime.of(14, 0, 0, 1), 10, earlyNow, zone)
+        );
+        assertEquals(ErrorCode.INVALID_STAY_DATES, ex14NanoPlus10.getErrorCode());
     }
 
     @Test

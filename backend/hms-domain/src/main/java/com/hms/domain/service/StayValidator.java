@@ -23,8 +23,8 @@ public class StayValidator {
     private static final LocalTime HOURLY_MAX_START_TIME = LocalTime.of(22, 0); // BR-04
     private static final int HOURLY_MIN_HOURS = 1;                              // BR-04
     private static final int HOURLY_MAX_HOURS = 10;                             // BR-04
-    private static final int MINUTES_PER_HOUR = 60;                             // BR-04
-    private static final int END_OF_DAY_MINUTES = 24 * 60;                      // BR-04: 24:00 = 1440 phút
+    private static final long NANOS_PER_HOUR = 3_600_000_000_000L;              // BR-04
+    private static final long NANOS_PER_DAY = 24L * NANOS_PER_HOUR;             // BR-04
 
     @Requirement({"BR-03", "BR-05", "BR-06", "BR-62"})
     public void validateNightly(LocalDate checkIn, LocalDate checkOut, Instant now, ZoneId zone) {
@@ -69,9 +69,8 @@ public class StayValidator {
             throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Số giờ thuê tối đa là 10 giờ");
         }
 
-        int startMinutes = startTime.getHour() * MINUTES_PER_HOUR + startTime.getMinute();
-        int endMinutes = startMinutes + hours * MINUTES_PER_HOUR;
-        if (endMinutes > END_OF_DAY_MINUTES) { // BR-04: mốc đóng (endTime <= 24:00, không có giây/nano lẻ khi giờ bắt đầu hợp lệ)
+        long endNanoOfDay = startTime.toNanoOfDay() + hours * NANOS_PER_HOUR;
+        if (endNanoOfDay > NANOS_PER_DAY) { // BR-04, OPEN-15: so sánh đến nano; mốc 24:00:00 là đóng
             throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Giờ kết thúc thuê theo giờ không được vượt quá 24:00");
         }
 

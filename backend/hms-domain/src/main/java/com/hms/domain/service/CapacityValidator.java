@@ -40,18 +40,12 @@ public class CapacityValidator {
         }
 
         int mainGuests = adults + child6to11;
-        if (type == BookingType.NIGHTLY) {
-            if (mainGuests > roomMaxCap) { // BR-32: mốc đóng (adults + child6to11 <= roomMaxCap)
-                throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Tổng số người lớn và trẻ em 6-11 tuổi vượt quá sức chứa phòng");
-            }
-        } else {
-            // HOURLY (BookingType chỉ có NIGHTLY, HOURLY)
-            if (mainGuests > MAX_HOURLY_MAIN_GUESTS) { // BR-32: mốc đóng (HOURLY adults + child6to11 <= 2)
-                throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Đơn theo giờ chỉ cho phép tối đa 2 khách (người lớn và trẻ 6-11)");
-            }
-            if (mainGuests > roomMaxCap) { // BR-32: mốc đóng (HOURLY adults + child6to11 <= roomMaxCap)
-                throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Tổng số khách vượt quá sức chứa của loại phòng");
-            }
+        if (mainGuests > roomMaxCap) { // BR-32: mốc đóng (adults + child6to11 <= roomMaxCap)
+            throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Tổng số người lớn và trẻ em 6-11 tuổi vượt quá sức chứa phòng");
+        }
+
+        if (type == BookingType.HOURLY && mainGuests > MAX_HOURLY_MAIN_GUESTS) { // BR-32: mốc đóng (HOURLY adults + child6to11 <= 2)
+            throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Đơn theo giờ chỉ cho phép tối đa 2 khách (người lớn và trẻ 6-11)");
         }
     }
 

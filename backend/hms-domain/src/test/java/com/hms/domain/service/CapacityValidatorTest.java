@@ -125,6 +125,12 @@ class CapacityValidatorTest {
             validator.validateCapacity(BookingType.HOURLY, 2, 0, 0, 1)
         );
         assertEquals(ErrorCode.CAPACITY_EXCEEDED, exHourlyRoomMax.getErrorCode());
+
+        // P2-F03 (BR-32): HOURLY với childUnder6 = 3 (> 2) -> lỗi CAPACITY_EXCEEDED
+        ValidationException exHourlyUnder6 = assertThrows(ValidationException.class, () ->
+            validator.validateCapacity(BookingType.HOURLY, 1, 0, 3, 3)
+        );
+        assertEquals(ErrorCode.CAPACITY_EXCEEDED, exHourlyUnder6.getErrorCode());
     }
 
     @Test
