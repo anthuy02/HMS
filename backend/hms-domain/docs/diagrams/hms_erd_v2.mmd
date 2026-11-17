@@ -1,0 +1,221 @@
+---
+title: HMS ERD v2 - doi chieu voi Business Rules v1.2
+---
+%% Quy uoc kieu du lieu:
+%%  decimal(15) = tien VND so nguyen (BigDecimal scale 0)
+%%  percent     = DECIMAL(5,2), toi da 2 chu so thap phan (BR-88, BR-44)
+%%  timestamptz = luu UTC; "ngay" trong bao cao/dieu kien tinh theo Asia/Ho_Chi_Minh (BR-06)
+%%  Enum luu varchar + CHECK; Entity khong co FK toi User thi khong xoa User (BR-93: chi vo hieu hoa)
+erDiagram
+    USERS ||--o{ AUTH_TOKENS : "owns"
+    USERS ||--o{ RESERVATIONS : "created_by"
+    USERS ||--o{ INVOICES : "issued_by"
+    USERS ||--o{ PAYMENT_TRANSACTIONS : "created_by"
+    USERS ||--o{ SERVICE_CHARGE_LINES : "created_by"
+    USERS |o--o{ CLEANING_TASKS : "assigned_housekeeper (BR-113)"
+
+    ROOM_TYPES ||--o{ ROOMS : "classifies"
+    ROOM_TYPES ||--o{ RESERVATIONS : "books_type (BR-61)"
+    ROOMS |o--o{ RESERVATIONS : "assigned_room (BR-08, BR-81)"
+    ROOMS ||--o{ CLEANING_TASKS : "cleans"
+
+    RESERVATIONS ||--o| INVOICES : "billed_for (BR-54)"
+    RESERVATIONS ||--o{ SERVICE_CHARGE_LINES : "has (BR-37)"
+    RESERVATIONS ||--o| CLEANING_TASKS : "from_checkout (BR-111)"
+    RESERVATIONS |o--o{ PAYMENT_TRANSACTIONS : "paid_for (nullable, BR-26, BR-91)"
+    RESERVATIONS ||--o{ RESERVATION_HOLIDAY_NIGHTS : "snapshot (BR-55)"
+    INVOICES |o--o{ PAYMENT_TRANSACTIONS : "for_invoice (BR-86)"
+    SERVICE_CATALOG_ITEMS |o--o{ SERVICE_CHARGE_LINES : "item_code (BR-110)"
+
+    USERS {
+        uuid id PK
+        varchar(30) username UK "4-30 ky tu, unique khong phan biet hoa thuong (BR-93)"
+        varchar password_hash "chi luu bang bam (BR-76)"
+        varchar role "ADMIN|MANAGER|RECEPTIONIST|HOUSEKEEPER"
+        boolean active "false = vo hieu hoa, khong xoa (BR-93)"
+        int failed_login_attempts "cap nhat nguyen tu (BR-78)"
+        timestamptz locked_until "nullable, khoa 15 phut (BR-71)"
+        bigint version "BR-94: hai Admin ha vai tro nhau"
+    }
+
+    AUTH_TOKENS {
+        varchar token_value PK
+        uuid user_id FK
+        varchar role "snapshot vai tro luc cap"
+        timestamptz issued_at
+        timestamptz expires_at "issued_at + 30 phut (BR-72)"
+        boolean revoked "logout, vo hieu hoa, doi vai tro (BR-73, BR-93)"
+    }
+
+    ROOM_TYPES {
+        uuid id PK
+        varchar name UK "ten duy nhat (BR-101)"
+        decimal(15) nightly_rate "1..100000000, chi Manager sua (BR-101)"
+        int max_capacity "1..6 (BR-101, BR-32)"
+    }
+
+    ROOMS {
+        uuid id PK
+        varchar(10) room_number "1-10 ky tu chu so, unique khong phan biet hoa thuong (BR-100)"
+        uuid room_type_id FK
+        varchar status "AVAILABLE|RESERVED|OCCUPIED|CLEANING|OUT_OF_SERVICE (BR-65)"
+        varchar(200) maintenance_reason "bat buoc khi OUT_OF_SERVICE, 1-200 (BR-104)"
+        boolean ever_used "da tung gan voi don (BR-102)"
+        boolean deleted "xoa mem (BR-102, BR-120)"
+        bigint version
+    }
+
+    RESERVATIONS {
+        uuid id PK
+        varchar booking_type "NIGHTLY|HOURLY (BR-05)"
+        uuid room_type_id FK
+        uuid assigned_room_id FK "nullable; bo gan khi huy/no-show/doi lich (BR-08)"
+        uuid created_by_user_id FK
+        varchar status "CONFIRMED|CHECKED_IN|CHECKED_OUT|CANCELLED|NO_SHOW (BR-66)"
+        varchar(100) guest_name "bat buoc, 1-100 sau trim (BR-09)"
+        varchar(11) guest_phone "bat buoc, 9-11 chu so (BR-09)"
+        varchar(100) guest_email "nullable, dang a@b, toi da 100 (BR-09)"
+        boolean vip_guest "BR-41"
+        int adult_count "so nguoi lon, toi thieu 1 (BR-32)"
+        int child_6to11_count "tinh tuoi tai ngay check-in (BR-31)"
+        int child_under6_count "toi da 2 (BR-31, BR-32)"
+        date check_in_date "NIGHTLY: >= hom nay, <= +365 (BR-62)"
+        date check_out_date "NIGHTLY: 1..30 dem (BR-03); HOURLY = check_in_date"
+        time hourly_start_time "HOURLY: 06:00-22:00 (BR-04), nullable"
+        int hourly_duration_hours "HOURLY: 1-10, ket thuc <= 24:00 (BR-04), nullable"
+        decimal(15) deposit_required "tinh theo BR-20"
+        decimal(15) deposit_paid "= tong thu thanh cong - tong hoan thanh cong (BR-26)"
+        boolean deposit_forfeited "set khi no-show (BR-24)"
+        decimal(15) snap_nightly_rate "PricingSnapshot (BR-55)"
+        varchar snap_voucher_code "nullable, khong FK (voucher doi sau khong anh huong)"
+        varchar snap_voucher_type "PERCENT|FIXED, nullable"
+        decimal snap_voucher_value "nullable"
+        decimal(15) snap_voucher_max_discount "nullable"
+        int snap_voucher_min_nights "nullable"
+        date snap_voucher_valid_from "nullable"
+        date snap_voucher_valid_to "nullable"
+        percent snap_deposit_rate_percent
+        percent snap_service_fee_rate_percent
+        percent snap_vat_rate_percent
+        timestamptz created_at "thong ke luot dat (BR-121)"
+        timestamptz cancelled_at "nullable (BR-121)"
+        timestamptz no_show_at "nullable (BR-121)"
+        timestamptz actual_check_in_time "nullable, phu thu BR-10"
+        timestamptz actual_check_out_time "nullable, phu thu BR-11, doanh thu BR-122"
+        bigint version "chong overbooking, sua khach dong thoi (BR-27, BR-92)"
+    }
+
+    RESERVATION_HOLIDAY_NIGHTS {
+        uuid reservation_id PK, FK
+        varchar(5) month_day PK "MM-dd; dem le theo ngay bat dau dem (BR-33)"
+    }
+
+    VOUCHERS {
+        varchar code PK "khong rong, duy nhat (BR-44)"
+        varchar type "PERCENT|FIXED"
+        decimal value "PERCENT 0<x<=100 (2 so le); FIXED nguyen > 0"
+        decimal(15) max_discount "nullable = khong tran; neu co thi > 0, chi PERCENT"
+        int min_nights "tu 1 tro len"
+        date valid_from "valid_from <= valid_to"
+        date valid_to
+    }
+
+    SYSTEM_CONFIG {
+        int id PK "singleton"
+        percent deposit_rate_percent "0 < x <= 100, mac dinh 30 (BR-88)"
+        percent service_fee_rate_percent "0..20, mac dinh 5 (BR-88)"
+        percent vat_rate_percent "0..20, mac dinh 10 (BR-88)"
+        timestamptz updated_at
+    }
+
+    HOLIDAYS {
+        varchar(5) month_day PK "MM-dd, khong 02-29, khong trung (BR-89)"
+        varchar name
+    }
+
+    SERVICE_CATALOG_ITEMS {
+        varchar(10) code PK "2-10 ky tu chu so (BR-110)"
+        varchar(100) name "1-100 ky tu"
+        varchar category "MINIBAR|LAUNDRY"
+        decimal(15) unit_price "1..5000000"
+        boolean active "inactive: khong them vao don moi"
+    }
+
+    SERVICE_CHARGE_LINES {
+        uuid id PK
+        uuid reservation_id FK
+        uuid created_by_user_id FK
+        varchar service_type "MINIBAR|LAUNDRY|DAMAGE"
+        varchar(10) item_code FK "NULL khi DAMAGE; bat buoc khi MINIBAR/LAUNDRY"
+        int quantity "1..99; DAMAGE = 1 (BR-34, BR-35)"
+        decimal(15) unit_price_snapshot "gia luc them; DAMAGE: 1..50000000 (BR-36)"
+        varchar(200) damage_note "bat buoc khi DAMAGE, 1-200 sau trim (BR-36)"
+    }
+
+    CLEANING_TASKS {
+        uuid id PK
+        uuid room_id FK
+        uuid reservation_id FK, UK "1 lan check-out = 1 nhiem vu (BR-111)"
+        uuid assigned_housekeeper_id FK "nullable = chua giao; phai la HOUSEKEEPER active (BR-113)"
+        varchar status "PENDING|IN_PROGRESS|DONE|CANCELLED (BR-112)"
+        timestamptz created_at
+        timestamptz completed_at "nullable"
+        bigint version "BR-114"
+    }
+
+    INVOICES {
+        uuid id PK
+        uuid reservation_id FK, UK "1 don - 0..1 hoa don"
+        uuid issued_by_user_id FK
+        varchar status "ISSUED, sau do bat bien (BR-54)"
+        decimal(15) room_charge
+        decimal(15) holiday_surcharge
+        decimal(15) early_check_in_surcharge
+        decimal(15) late_check_out_surcharge
+        decimal(15) extra_adult_surcharge
+        decimal(15) extra_child_surcharge
+        decimal(15) discount
+        decimal(15) service_fee_base
+        decimal(15) service_fee
+        decimal(15) extra_services_total
+        decimal(15) taxable_amount
+        decimal(15) vat_amount
+        decimal(15) total_amount "doanh thu ky = tong total (BR-122)"
+        decimal(15) deposit_paid
+        decimal(15) amount_due "co the am = hoan (BR-50, BR-84)"
+        timestamptz issued_at
+    }
+
+    PAYMENT_TRANSACTIONS {
+        varchar transaction_id PK "sinh tu idempotency key (BR-90)"
+        uuid reservation_id FK "nullable: thu coc loi (BR-26); ghi truoc khi tao don/hoa don (BR-91)"
+        uuid invoice_id FK "nullable: backfill o buoc 4 cua BR-91"
+        uuid created_by_user_id FK
+        varchar type "DEPOSIT_CHARGE|DEPOSIT_REFUND|CHECKOUT_CHARGE|CHECKOUT_REFUND"
+        decimal(15) amount "luon duong"
+        varchar status "SUCCEEDED|FAILED"
+        varchar idempotency_key UK
+        timestamptz created_at "bao cao tien hoan (BR-122)"
+    }
+
+    IDEMPOTENCY_RECORDS {
+        varchar idempotency_key PK
+        varchar request_hash "cung key khac noi dung = 422 (BR-90)"
+        int response_status
+        text response_body_json "tra lai ket qua lan dau"
+        timestamptz locked_timestamp "chot thoi diem t cua check-out (BR-91)"
+        timestamptz created_at "het han sau 24 gio (BR-90)"
+    }
+
+%% ===== RANG BUOC KHONG VE DUOC TREN ERD (dua vao DDL/migration) =====
+%% UNIQUE (lower(username))                                                    BR-93
+%% UNIQUE (lower(room_number)) [WHERE deleted = false - can chot]              BR-100
+%% UNIQUE (assigned_room_id) WHERE status = 'CHECKED_IN'                       BR-82
+%% UNIQUE (invoice_id) WHERE type = 'CHECKOUT_CHARGE' AND status = 'SUCCEEDED' BR-86
+%% UNIQUE (room_id) WHERE status IN ('PENDING','IN_PROGRESS')                  BR-111
+%% CHECK booking_type = 'HOURLY' -> hourly_* NOT NULL, check_out_date = check_in_date
+%% CHECK booking_type = 'NIGHTLY' -> hourly_* IS NULL, 1 <= nights <= 30
+%% CHECK adult_count >= 1 AND child_under6_count <= 2                          BR-31, BR-32
+%% CHECK status = 'OUT_OF_SERVICE' -> maintenance_reason IS NOT NULL           BR-104
+%% INDEX reservations (room_type_id, status, check_in_date, check_out_date)    BR-61
+%% INDEX reservations (created_at), (cancelled_at), (no_show_at), (actual_check_out_time)  BR-121, BR-122

@@ -1,0 +1,14 @@
+package com.hms.domain.model;
+
+public enum Action {
+    VIEW_ROOMS,
+    MANAGE_ROOMS,
+    MANAGE_RESERVATION,
+    CHECK_IN_OUT,
+    MANAGE_SERVICE_CHARGE,
+    UPDATE_CLEANING_TASK,
+    MANAGE_USER,
+    MANAGE_CONFIG,
+    VIEW_DASHBOARD,
+    VIEW_REVENUE_REPORT
+}

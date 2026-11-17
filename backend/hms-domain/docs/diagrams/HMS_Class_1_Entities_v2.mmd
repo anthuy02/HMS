@@ -1,0 +1,360 @@
+---
+title: Hinh 1 - Domain Entities, Value Objects and Enums (HMS BR v1.2) - v2
+---
+classDiagram
+direction TB
+
+%% ===== ENTITIES =====
+class Reservation {
+  <<Entity>>
+  +UUID id
+  +BookingType bookingType
+  +UUID roomTypeId
+  +UUID assignedRoomId
+  +UUID createdByUserId
+  +ReservationStatus status
+  +GuestInfo guest
+  +boolean vipGuest
+  +int adultCount
+  +int child6To11Count
+  +int childUnder6Count
+  +LocalDate checkInDate
+  +LocalDate checkOutDate
+  +LocalTime hourlyStartTime
+  +int hourlyDurationHours
+  +BigDecimal depositRequired
+  +BigDecimal depositPaid
+  +boolean depositForfeited
+  +PricingSnapshot snapshot
+  +Instant createdAt
+  +Instant cancelledAt
+  +Instant noShowAt
+  +Instant actualCheckInTime
+  +Instant actualCheckOutTime
+  +long version
+  +transitionTo(ReservationStatus target) void
+  +checkIn(UUID roomId, Instant now) void
+  +checkOut(Instant now) void
+  +cancel(Instant now) void
+  +reschedule(LocalDate newIn, LocalDate newOut, PricingSnapshot newSnapshot) void
+  +assignRoom(UUID roomId) void
+  +unassignRoom() void
+  +markNoShow(Instant now) void
+  +updateGuest(GuestInfo newGuest) void
+  +getOccupancyInterval(ZoneId zone) TimeInterval
+}
+
+class Room {
+  <<Entity>>
+  +UUID id
+  +String roomNumber
+  +UUID roomTypeId
+  +RoomStatus status
+  +String maintenanceReason
+  +boolean everUsed
+  +boolean deleted
+  +long version
+  +transitionTo(RoomStatus target, String reason) void
+  +validateRoomNumber() void
+}
+
+class RoomType {
+  <<Entity>>
+  +UUID id
+  +String code
+  +String name
+  +BigDecimal nightlyRate
+  +int maxCapacity
+  +validate() void
+}
+
+class Invoice {
+  <<Entity>>
+  +UUID id
+  +UUID reservationId
+  +UUID issuedByUserId
+  +InvoiceStatus status
+  +BigDecimal roomCharge
+  +BigDecimal holidaySurcharge
+  +BigDecimal earlyCheckInSurcharge
+  +BigDecimal lateCheckOutSurcharge
+  +BigDecimal extraAdultSurcharge
+  +BigDecimal extraChildSurcharge
+  +BigDecimal discount
+  +BigDecimal serviceFeeBase
+  +BigDecimal serviceFee
+  +BigDecimal extraServicesTotal
+  +BigDecimal taxableAmount
+  +BigDecimal vatAmount
+  +BigDecimal totalAmount
+  +BigDecimal depositPaid
+  +BigDecimal amountDue
+  +Instant issuedAt
+  +issueFrom(InvoiceDraft draft, UUID issuedByUserId, Instant now)$ Invoice
+}
+
+class ServiceChargeLine {
+  <<Entity>>
+  +UUID id
+  +UUID reservationId
+  +UUID createdByUserId
+  +ChargeLineType serviceType
+  +String itemCode
+  +int quantity
+  +BigDecimal unitPriceSnapshot
+  +String damageNote
+  +validate() void
+  +getLineTotal() BigDecimal
+}
+
+class ServiceCatalogItem {
+  <<Entity>>
+  +String code
+  +String name
+  +ServiceCategory category
+  +BigDecimal unitPrice
+  +boolean active
+  +validate() void
+}
+
+class PaymentTransaction {
+  <<Entity>>
+  +String transactionId
+  +UUID? reservationId
+  +UUID? invoiceId
+  +UUID createdByUserId
+  +TransactionType type
+  +BigDecimal amount
+  +TransactionStatus status
+  +String idempotencyKey
+  +Instant createdAt
+}
+
+class CleaningTask {
+  <<Entity>>
+  +UUID id
+  +UUID roomId
+  +UUID reservationId
+  +UUID assignedHousekeeperId
+  +CleaningTaskStatus status
+  +Instant createdAt
+  +Instant completedAt
+  +long version
+  +transitionTo(CleaningTaskStatus target) void
+  +assignTo(UUID housekeeperId) void
+  +claimAndStart(UUID housekeeperId) void
+}
+
+class User {
+  <<Entity>>
+  +UUID id
+  +String username
+  +String passwordHash
+  +Role role
+  +boolean active
+  +int failedLoginAttempts
+  +Instant lockedUntil
+  +long version
+  +isLocked(Instant now) boolean
+  +recordFailedAttempt(Instant now) void
+  +resetFailedAttempts() void
+  +validateUsername(String username)$ void
+  +validatePasswordNFC(String rawPassword)$ void
+}
+
+class AuthToken {
+  <<Entity>>
+  +String tokenValue
+  +UUID userId
+  +Role role
+  +Instant issuedAt
+  +Instant expiresAt
+  +boolean revoked
+  +isValid(Instant now) boolean
+  +revoke() void
+}
+
+class Voucher {
+  <<Entity>>
+  +String code
+  +VoucherType type
+  +BigDecimal value
+  +BigDecimal maxDiscount
+  +int minNights
+  +LocalDate validFrom
+  +LocalDate validTo
+  +validateConfig() void
+}
+
+class Holiday {
+  <<Entity>>
+  +MonthDay monthDay
+  +String name
+  +validateNotLeapDay() void
+}
+
+class SystemConfig {
+  <<Entity>>
+  +BigDecimal depositRatePercent
+  +BigDecimal serviceFeeRatePercent
+  +BigDecimal vatRatePercent
+  +Instant updatedAt
+  +validateBounds() void
+}
+
+class IdempotencyRecord {
+  <<Entity>>
+  +String idempotencyKey
+  +String requestHash
+  +int responseStatus
+  +String responseBodyJson
+  +Instant lockedTimestamp
+  +Instant createdAt
+  +isExpired(Instant now) boolean
+}
+
+%% ===== VALUE OBJECTS =====
+class GuestInfo {
+  <<ValueObject>>
+  +String guestName
+  +String guestPhone
+  +String guestEmail
+  +validate() void
+}
+
+class PricingSnapshot {
+  <<ValueObject>>
+  +BigDecimal nightlyRate
+  +Set~MonthDay~ holidayDatesInStay
+  +String appliedVoucherCode
+  +VoucherType voucherType
+  +BigDecimal voucherValue
+  +BigDecimal voucherMaxDiscount
+  +int voucherMinNights
+  +LocalDate voucherValidFrom
+  +LocalDate voucherValidTo
+  +BigDecimal depositRatePercent
+  +BigDecimal serviceFeeRatePercent
+  +BigDecimal vatRatePercent
+}
+
+class TimeInterval {
+  <<ValueObject>>
+  +Instant start
+  +Instant end
+  +overlaps(TimeInterval other) boolean
+}
+
+class InvoiceDraft {
+  <<ValueObject>>
+  +UUID reservationId
+  +BigDecimal roomCharge
+  +BigDecimal holidaySurcharge
+  +BigDecimal earlyCheckInSurcharge
+  +BigDecimal lateCheckOutSurcharge
+  +BigDecimal extraAdultSurcharge
+  +BigDecimal extraChildSurcharge
+  +BigDecimal discount
+  +BigDecimal serviceFeeBase
+  +BigDecimal serviceFee
+  +BigDecimal extraServicesTotal
+  +BigDecimal taxableAmount
+  +BigDecimal vatAmount
+  +BigDecimal totalAmount
+  +BigDecimal depositPaid
+  +BigDecimal amountDue
+}
+
+%% ===== ENUMS =====
+class Role {
+  <<enumeration>>
+  ADMIN
+  MANAGER
+  RECEPTIONIST
+  HOUSEKEEPER
+}
+class RoomStatus {
+  <<enumeration>>
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  CLEANING
+  OUT_OF_SERVICE
+}
+class ReservationStatus {
+  <<enumeration>>
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+class BookingType {
+  <<enumeration>>
+  NIGHTLY
+  HOURLY
+}
+class CleaningTaskStatus {
+  <<enumeration>>
+  PENDING
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+class ChargeLineType {
+  <<enumeration>>
+  MINIBAR
+  LAUNDRY
+  DAMAGE
+}
+class ServiceCategory {
+  <<enumeration>>
+  MINIBAR
+  LAUNDRY
+}
+class VoucherType {
+  <<enumeration>>
+  PERCENT
+  FIXED
+}
+class TransactionType {
+  <<enumeration>>
+  DEPOSIT_CHARGE
+  DEPOSIT_REFUND
+  CHECKOUT_CHARGE
+  CHECKOUT_REFUND
+}
+class TransactionStatus {
+  <<enumeration>>
+  SUCCEEDED
+  FAILED
+}
+class InvoiceStatus {
+  <<enumeration>>
+  ISSUED
+}
+
+%% ===== RELATIONSHIPS (chi giu quan he nghiep vu quan trong; createdBy/issuedBy chi the hien bang thuoc tinh *UserId) =====
+RoomType "1" <-- "*" Room : belongsTo
+RoomType "1" <-- "*" Reservation : booksType (BR-61)
+Room "0..1" <-- "*" Reservation : assignedRoom
+Reservation *-- "1" GuestInfo : guest (BR-09)
+Reservation *-- "1" PricingSnapshot : snapshot (BR-55)
+Reservation ..> TimeInterval : occupancy (BR-60)
+Reservation "1" <-- "0..1" Invoice : billedFor (BR-54)
+Reservation "1" <-- "*" ServiceChargeLine : addedTo
+Reservation "0..1" <-- "*" PaymentTransaction : paidFor (nullable, BR-26)
+Invoice "0..1" <-- "*" PaymentTransaction : forInvoice (BR-86)
+Invoice ..> InvoiceDraft : issuedFrom (BR-50)
+ServiceCatalogItem ..> ServiceChargeLine : unitPriceSnapshot
+Room "1" <-- "*" CleaningTask : cleans
+Reservation "0..1" <-- "*" CleaningTask : fromCheckOut (BR-111)
+User "1" <-- "*" AuthToken : belongsTo
+Voucher ..> PricingSnapshot : copied at booking
+
+note for Reservation "HOURLY (BR-04, BR-05): checkOutDate = checkInDate;\nchiem phong = [hourlyStartTime, +hourlyDurationHours).\nNIGHTLY: [checkIn 14:00, checkOut 12:00)."
+note for Reservation "So tre em (6-11, duoi 6) chot LUC TAO DON, tinh tuoi tai ngay check-in (BR-31)\nroi luu thanh so luong; ngay sinh chi nam trong CreateReservationCmd.\nDoi lich giu nguyen so luong khach (BR-25) nen khong tinh lai."
+note for PaymentTransaction "reservationId nullable: thu coc that bai thi KHONG tao don (BR-26)\nnhung van ghi giao dich FAILED (BR-91 buoc 3). Lien ket bang idempotencyKey."
+note for ChargeLineType "MINIBAR, LAUNDRY anh xa 1:1 tu ServiceCategory (BR-110).\nDAMAGE la dong phu thu hu hao nhap truc tiep (BR-36)."
+note for SystemConfig "Chi cac ty le dong goi trong SystemConfig.\nPhu phi early/late, nguoi lon/tre em, ngay le: hang so trong BillingService (xac nhan voi BR)."
+note for User "createdBy / issuedBy / assignedHousekeeper: tham chieu bang *UserId, khong ve canh de tranh roi."

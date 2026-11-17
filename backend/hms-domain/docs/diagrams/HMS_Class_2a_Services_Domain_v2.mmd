@@ -1,0 +1,281 @@
+---
+title: Hinh 2a - Application Services va Pure Domain Services (HMS BR v1.2) - v2
+---
+classDiagram
+direction LR
+
+%% Quy uoc: moi domain service nhan (Instant now, ZoneId zone) - zone = ClockProvider.getBusinessZone() (BR-06). Khong dung LocalDateTime.
+%% Quy uoc: AppService nhan actorId; callerRole chi o ham can phan biet vai tro (Role lay tu token o SecurityFilter, xem Hinh 2b).
+
+%% ===== APPLICATION SERVICES =====
+class ReservationService {
+  <<AppService F03>>
+  +searchAvailability(UUID roomTypeId, TimeInterval interval) int
+  +create(CreateReservationCmd cmd, UUID actorId, String idempotencyKey) Reservation
+  +cancel(UUID reservationId, UUID actorId, String idempotencyKey) Reservation
+  +reschedule(UUID reservationId, RescheduleCmd cmd, UUID actorId, String idempotencyKey) Reservation
+  +updateGuest(UUID reservationId, GuestInfo guest) Reservation
+  +assignRoom(UUID reservationId, UUID roomId) Reservation
+  +unassignRoom(UUID reservationId) Reservation
+  +markNoShow(UUID reservationId, Instant now) Reservation
+  +getReservation(UUID id) Reservation
+  +listReservations() List~Reservation~
+}
+class NoShowScheduler {
+  <<AppService F03 trigger>>
+  +processNoShows(Instant now) int
+}
+class CheckInOutService {
+  <<AppService F04 F05>>
+  +checkIn(UUID reservationId, UUID roomId, UUID actorId, String idempotencyKey) Reservation
+  +previewBalance(UUID reservationId) InvoiceDraft
+  +checkOut(UUID reservationId, BigDecimal paymentAmount, UUID actorId, String idempotencyKey) Invoice
+  +getInvoice(UUID reservationId) Invoice
+}
+class ServiceChargeService {
+  <<AppService F06>>
+  +addCharge(UUID reservationId, String itemCode, int qty, UUID actorId) ServiceChargeLine
+  +recordDamage(UUID reservationId, BigDecimal amount, String note, UUID actorId) ServiceChargeLine
+}
+class CleaningTaskService {
+  <<AppService F06>>
+  +createOnCheckOut(UUID roomId, UUID reservationId) CleaningTask
+  +assignTask(UUID taskId, UUID housekeeperId) CleaningTask
+  +claimTask(UUID taskId, UUID actorId) CleaningTask
+  +startTask(UUID taskId, UUID actorId) CleaningTask
+  +completeTask(UUID taskId, UUID actorId) CleaningTask
+  +cancelOpenTaskForRoom(UUID roomId) void
+  +listVisibleTasks(UUID actorId, Role callerRole) List~CleaningTask~
+}
+class RoomService {
+  <<AppService F02>>
+  +createRoom(String roomNumber, UUID roomTypeId) Room
+  +updateRoom(UUID roomId, String newRoomNumber) Room
+  +changeRoomType(UUID roomId, UUID newRoomTypeId) Room
+  +setOutOfService(UUID roomId, String reason, Role callerRole) Room
+  +restoreToAvailable(UUID roomId, Role callerRole) Room
+  +deleteRoom(UUID roomId) void
+  +listRooms(RoomStatus filter) List~Room~
+}
+class RoomTypeService {
+  <<AppService F02>>
+  +createRoomType(String code, String name, int maxCapacity, BigDecimal nightlyRate, Role callerRole) RoomType
+  +updateRoomType(UUID id, String name, int maxCapacity, BigDecimal nightlyRate, Role callerRole) RoomType
+  +deleteRoomType(UUID id) void
+  +listRoomTypes() List~RoomType~
+}
+class ServiceCatalogService {
+  <<AppService F06>>
+  +saveItem(ServiceCatalogItem item) ServiceCatalogItem
+  +deactivateItem(String code) void
+  +listItems() List~ServiceCatalogItem~
+}
+class VoucherService {
+  <<AppService F05>>
+  +createOrUpdateVoucher(Voucher voucher) Voucher
+  +deactivateVoucher(String code) void
+  +listVouchers() List~Voucher~
+}
+class HolidayService {
+  <<AppService F05>>
+  +listHolidays() List~Holiday~
+  +addHoliday(MonthDay monthDay, String name) Holiday
+  +updateHoliday(MonthDay monthDay, String name) Holiday
+  +deleteHoliday(MonthDay monthDay) void
+}
+class SystemConfigService {
+  <<AppService F05>>
+  +getConfig() SystemConfig
+  +updateConfig(BigDecimal deposit, BigDecimal serviceFee, BigDecimal vat) SystemConfig
+}
+class ReportService {
+  <<AppService F07>>
+  +getRoomStatusSummary() Map~RoomStatus, Integer~
+  +getTodayOperationsSummary() TodayOperationsDto
+  +getBookingStats(LocalDate from, LocalDate to, Role callerRole) BookingStatsDto
+  +getRevenueReport(LocalDate from, LocalDate to, Role callerRole) RevenueReportDto
+}
+class AuthService {
+  <<AppService F01>>
+  +login(String username, String password) AuthToken
+  +logout(String tokenValue) void
+}
+class UserAccountService {
+  <<AppService F01>>
+  +createUser(String username, String rawPassword, Role role, UUID actorId) User
+  +changeRole(UUID targetUserId, Role newRole, UUID actorId) User
+  +deactivate(UUID targetUserId, UUID actorId) User
+  +activate(UUID targetUserId, UUID actorId) User
+  +resetPassword(UUID targetUserId, String newPassword, UUID actorId) void
+}
+
+%% ===== PURE DOMAIN SERVICES (khong DB, khong now(), de unit test) =====
+class BillingService {
+  <<DomainService BR-50..54>>
+  +calcRoomCharge(BookingType type, int nights, int hours, BigDecimal nightlyRate) BigDecimal
+  +calcDepositRequired(BigDecimal roomCharge, BigDecimal depositRatePercent) BigDecimal
+  +calcEarlyCheckInSurcharge(BookingType type, Instant actualCheckIn, ZoneId zone, BigDecimal nightlyRate) BigDecimal
+  +calcLateCheckOutSurcharge(BookingType type, Instant actualCheckOut, ZoneId zone, BigDecimal nightlyRate) BigDecimal
+  +calcExtraPersonSurcharge(BookingType type, int adults, int child6to11, int nights) BigDecimal
+  +calcHolidaySurcharge(BookingType type, int holidayNights, BigDecimal nightlyRate) BigDecimal
+  +calculateInvoice(Reservation res, List~ServiceChargeLine~ services, Instant checkOutTime, ZoneId zone) InvoiceDraft
+}
+class PricingSnapshotFactory {
+  <<DomainService BR-55>>
+  +build(BookingType type, LocalDate checkIn, LocalDate checkOut, BigDecimal nightlyRate, SystemConfig config, Set~MonthDay~ holidays, Voucher voucher) PricingSnapshot
+}
+class HolidayCalendar {
+  <<DomainService BR-33>>
+  +countHolidayNights(LocalDate checkIn, LocalDate checkOut, Set~MonthDay~ holidays) int
+  +holidayDatesInStay(LocalDate checkIn, LocalDate checkOut, Set~MonthDay~ holidays) Set~MonthDay~
+}
+class DiscountSelector {
+  <<DomainService BR-40..44>>
+  +selectBestDiscount(BookingType type, BigDecimal roomCharge, boolean isVip, int nights, int holidayNights, PricingSnapshot snap) BigDecimal
+}
+class VoucherValidator {
+  <<DomainService BR-40..44>>
+  +validateConfig(Voucher voucher) void
+  +isApplicable(PricingSnapshot snap, BookingType type, LocalDate checkIn, int nights, int holidayNights) boolean
+}
+class PaymentPolicy {
+  <<DomainService BR-84 BR-85>>
+  +validateExactAmount(BigDecimal amountDue, BigDecimal paid) void
+  +calcRefundOrCollect(BigDecimal depositPaid, BigDecimal totalAmount) BigDecimal
+}
+class CancellationPolicy {
+  <<DomainService BR-20..25 BR-80>>
+  +noShowDeadline(Reservation res, ZoneId zone) Instant
+  +calculateRemainingTimeUntilCheckIn(Reservation res, Instant now, ZoneId zone) Duration
+  +isEligibleForCheckIn(Reservation res, Instant now, ZoneId zone) boolean
+  +isEligibleForReschedule(Reservation res, Instant now, ZoneId zone) boolean
+  +calcRefund(BigDecimal depositPaid, Duration remainingTime) BigDecimal
+  +isEligibleForNoShow(Reservation res, Instant now, ZoneId zone) boolean
+}
+class RoomAvailabilityChecker {
+  <<DomainService BR-60 BR-61>>
+  +isAvailable(int activeSupply, List~TimeInterval~ existingOccupied, TimeInterval requested) boolean
+  +canReduceSupply(int newSupply, List~TimeInterval~ futureOccupied) boolean
+}
+class StayValidator {
+  <<DomainService BR-03 05 06 07 62>>
+  +validateNightly(LocalDate checkIn, LocalDate checkOut, Instant now, ZoneId zone) void
+  +validateHourly(LocalDate date, LocalTime startTime, int hours, Instant now, ZoneId zone) void
+}
+class CapacityValidator {
+  <<DomainService BR-31 BR-32 BR-103>>
+  +calculateChildAge(LocalDate birthDate, LocalDate checkInDate) int
+  +validateCapacity(BookingType type, int adults, int child6to11, int childUnder6, int roomMaxCap) void
+  +canReduceCapacity(int newMaxCap, List~Integer~ activeGuestCounts) boolean
+}
+class AdminProtectionPolicy {
+  <<DomainService BR-94>>
+  +validateDeactivate(UUID actorId, UUID targetId, int activeAdminCount) void
+  +validateRoleChange(UUID actorId, UUID targetId, Role newRole, int activeAdminCount) void
+}
+class ReportCalculator {
+  <<DomainService BR-121..123>>
+  +validateReportPeriod(LocalDate from, LocalDate to) void
+  +calcCancellationRatePercent(int cancelled, int created) BigDecimal
+  +sumRevenue(List~Invoice~ invoices) BigDecimal
+}
+class AuthorizationPolicy {
+  <<DomainService BR-79>>
+  +getPermission(Role role, Action action) PermissionLevel
+  +isAllowed(Role role, Action action) boolean
+}
+class PermissionLevel {
+  <<enumeration>>
+  FULL
+  VIEW
+  RESTRICTED
+  NONE
+}
+class Action {
+  <<enumeration>>
+  VIEW_ROOMS
+  MANAGE_ROOMS
+  MANAGE_RESERVATION
+  CHECK_IN_OUT
+  MANAGE_SERVICE_CHARGE
+  UPDATE_CLEANING_TASK
+  MANAGE_USER
+  MANAGE_CONFIG
+  VIEW_DASHBOARD
+  VIEW_REVENUE_REPORT
+}
+
+%% ===== COMMANDS va DTO (dung chung giua cac service) =====
+class CreateReservationCmd {
+  <<Command>>
+  +BookingType bookingType
+  +UUID roomTypeId
+  +GuestInfo guest
+  +boolean vipGuest
+  +int adultCount
+  +List~LocalDate~ childBirthDates
+  +LocalDate checkInDate
+  +LocalDate checkOutDate
+  +LocalTime hourlyStartTime
+  +int hourlyDurationHours
+  +String voucherCode
+}
+class RescheduleCmd {
+  <<Command BR-25>>
+  +LocalDate newCheckInDate
+  +LocalDate newCheckOutDate
+}
+class TodayOperationsDto {
+  <<DTO BR-124>>
+  +int expectedCheckIns
+  +int expectedCheckOuts
+  +int cancelledToday
+}
+class BookingStatsDto {
+  <<DTO BR-121>>
+  +int created
+  +int cancelled
+  +int noShow
+  +BigDecimal cancellationRatePercent
+}
+class RevenueReportDto {
+  <<DTO BR-122>>
+  +BigDecimal revenue
+  +BigDecimal refunded
+  +BigDecimal forfeitedDeposit
+}
+
+%% ===== QUAN HE: service -> domain service (trong tam kiem thu) =====
+ReservationService ..> StayValidator : BR-03 05 07
+ReservationService ..> CapacityValidator : BR-32
+ReservationService ..> RoomAvailabilityChecker : BR-61
+ReservationService ..> VoucherValidator : BR-40..44
+ReservationService ..> PricingSnapshotFactory : BR-55
+ReservationService ..> BillingService : calcDepositRequired
+ReservationService ..> CancellationPolicy : BR-21..25
+PricingSnapshotFactory ..> HolidayCalendar
+NoShowScheduler ..> ReservationService : markNoShow
+NoShowScheduler ..> CancellationPolicy : isEligibleForNoShow
+CheckInOutService ..> CancellationPolicy : isEligibleForCheckIn (BR-80)
+CheckInOutService ..> BillingService : calculateInvoice
+CheckInOutService ..> PaymentPolicy : BR-85
+CheckInOutService ..> CleaningTaskService : createOnCheckOut (BR-111)
+BillingService ..> DiscountSelector
+DiscountSelector ..> VoucherValidator
+RoomService ..> RoomAvailabilityChecker : canReduceSupply
+RoomService ..> CleaningTaskService : cancelOpenTask (BR-69)
+RoomTypeService ..> CapacityValidator : canReduceCapacity (BR-103)
+UserAccountService ..> AdminProtectionPolicy : BR-94
+ReportService ..> ReportCalculator
+AuthorizationPolicy ..> PermissionLevel
+AuthorizationPolicy ..> Action
+ReservationService ..> CreateReservationCmd
+ReservationService ..> RescheduleCmd
+ReportService ..> BookingStatsDto
+ReportService ..> RevenueReportDto
+ReportService ..> TodayOperationsDto
+
+note for ReservationService "markNoShow (BR-24): chuyen NO_SHOW, depositForfeited = true,\ntra phong ve kho va bo gan (RESERVED -> AVAILABLE).\nDependencies (ports) xem bang o Hinh 2b."
+note for CheckInOutService "checkOut theo BR-91: 4 buoc; dependencies xem Hinh 2b."
+note for HolidayService "updateHoliday chi doi ten; muon doi ngay: xoa roi them."
+note for AuthorizationPolicy "Action la enum nghiep vu; anh xa endpoint + HTTP method -> Action o SecurityFilter (tang api, Hinh 2b)."
