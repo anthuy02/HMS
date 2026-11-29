@@ -254,23 +254,28 @@ Mọi đơn cùng múi giờ Asia/Ho_Chi_Minh (BR-06), nên so sánh trên `time
 | BR-82 | `ux_res_one_checked_in_per_room` | UNIQUE một phần |
 | BR-33, BR-89 | `pk_holidays`, `ck_holiday_month_day_*`, `ck_rhn_month_day_*` | PK, CHECK |
 | BR-34, BR-35, BR-36 | `ck_scl_item_*`, `ck_scl_damage_*` | CHECK |
+| BR-34, BR-35, BR-110 | `fk_scl_item_category`: mục danh mục đúng loại dịch vụ (khóa ngoại kép tới `uq_catalog_code_category`) | FK |
 | BR-110 | `ck_catalog_*`, `ux_catalog_code_ci` | CHECK, UNIQUE |
 | BR-43 | `ck_inv_discount` | CHECK |
 | BR-50, BR-53 | `ck_inv_step5`, `_step8`, `_step10`, `_step11` | CHECK |
 | BR-54 | `trg_invoice_immutable`, `uq_inv_reservation` | Trigger, UNIQUE |
 | BR-26, BR-91 | `ck_txn_reservation_required`, `ck_txn_invoice_checkout_only` | CHECK |
 | BR-86 | `ux_txn_one_checkout_charge`, `ux_txn_one_checkout_refund` | UNIQUE một phần |
+| BR-86, BR-91 | `fk_txn_invoice_same_reservation`: hóa đơn của giao dịch thuộc cùng đơn (khóa ngoại kép tới `uq_inv_id_reservation`) | FK |
 | BR-90 | `pk_payment_transactions`, `uq_txn_idempotency_key`, `pk_idempotency_records`, `ck_idem_hash`, `ck_idem_status` | PK, UNIQUE, CHECK |
 | BR-91 | `idempotency_records.response_status` cho phép NULL (= đang xử lý): bản ghi cùng thời điểm t (`locked_timestamp`) được lưu ở bước (2), trước khi gọi gateway | Thiết kế cột |
 | BR-111, BR-114 | `uq_task_reservation`, `ux_task_one_open_per_room` | UNIQUE |
+| BR-111 | `trg_task_room_match`: nhiệm vụ dọn gắn đúng phòng của đơn | Trigger |
+| BR-113 | `trg_task_assignee_housekeeper`: chỉ giao cho HOUSEKEEPER đang hoạt động (kiểm lúc giao) | Trigger |
+| BR-81 | `trg_res_room_type_match` (phòng gán cùng loại với đơn đang hiệu lực), `trg_room_type_change_guard` (không đổi loại phòng đang gán cho đơn hiệu lực) | Trigger |
 | BR-112 | `ck_task_assignee`, `ck_task_completed_at` | CHECK |
-| BR-44 | `ck_voucher_*`, `ux_voucher_code_ci` | CHECK, UNIQUE |
+| BR-44, SRS Table 8 | `ck_voucher_*` (gồm `ck_voucher_code_format`: chữ/số viết hoa 1–30 ký tự), `pk_vouchers`, `ck_res_voucher_snap_code_format` | CHECK, PK |
 | BR-88 | `ck_config_*` | CHECK |
 | BR-93 | `ux_user_username_ci`, `ck_user_username`, `ck_user_role` | UNIQUE, CHECK |
 | BR-71 | `ck_user_failed` | CHECK |
 | BR-72 | `ck_token_ttl` | CHECK |
 | BR-100, BR-101 | `ux_room_number_ci` (phòng chưa xóa), `ck_room_number`, `ux_room_type_name_ci`, `ck_room_type_*` | UNIQUE, CHECK |
-| BR-102 | `trg_room_mark_ever_used`, `ck_room_delete_never_used`, `ck_room_delete_available`, `trg_room_delete_guard`, `fk_rooms_room_type` | Trigger, CHECK, FK |
+| BR-102 | `trg_room_mark_ever_used`, `trg_room_ever_used_monotonic` (không đặt ngược về FALSE), `ck_room_delete_never_used`, `ck_room_delete_available`, `trg_room_delete_guard`, `fk_rooms_room_type` | Trigger, CHECK, FK |
 | BR-104 | `ck_room_oos_reason_required`, `ck_room_reason_only_oos` | CHECK |
 
 Số case test của từng ràng buộc xem `db/DB_REPORT.md`.
@@ -279,13 +284,13 @@ Số case test của từng ràng buộc xem `db/DB_REPORT.md`.
 
 - **Nguồn cung theo loại phòng (BR-61, BR-64, BR-69, BR-102 đổi loại):** đếm qua nhiều dòng, dùng `SELECT ... FOR UPDATE` (mục 4).
 - **Sức chứa theo loại phòng (BR-32, BR-103):** cần đọc bảng khác.
-- **Phòng được gán cùng loại với đơn (BR-81):** không dùng khóa ngoại kép `(assigned_room_id, room_type_id)`. Lý do: BR-102 cho đổi loại một phòng AVAILABLE chưa gán trước, kể cả phòng đã có lịch sử; khóa ngoại kép sẽ chặn việc đó hoặc buộc sửa loại trên các đơn cũ. Domain kiểm khi gán trước và khi check-in.
+- **Sức chứa theo loại phòng tại lúc đặt (BR-32, BR-103), mục danh mục inactive (BR-110):** phụ thuộc trạng thái lúc thao tác, nên giữ ở domain. Các quan hệ chéo bảng khác (BR-81, BR-86/91, BR-110 loại mục, BR-111, BR-113) đã có ràng buộc ở mục 5; BR-81 và BR-113 dùng trigger chỉ kiểm lúc gán, vì BR-102 cho đổi loại phòng có lịch sử và BR-93 cho đổi vai trò người dùng về sau.
 - **Ma trận chuyển trạng thái (BR-65, BR-66, BR-112):** CSDL chỉ kiểm giá trị hợp lệ và mốc đi kèm. Với nhiệm vụ dọn phòng, SRS không có thời điểm bắt đầu nên CSDL không chứng minh được DONE đã qua IN_PROGRESS.
 - **Tính tiền (BR-02, BR-04, BR-10, BR-11, BR-20, BR-30 đến BR-42):** CSDL chỉ kiểm các tổng khớp nhau (BR-53).
 - **Mốc theo thời điểm hiện tại (BR-07, BR-21 đến BR-24, BR-62, BR-71, BR-80, hạn 24 giờ của BR-90):** phụ thuộc `ClockProvider`.
 - **Số lẻ thập phân (BR-44, BR-88):** `NUMERIC(n,2)` tự làm tròn giá trị có hơn 2 chữ số thập phân. Việc từ chối do domain làm.
 - **Số tiền cọc mất (BR-122):** suy từ `deposit_paid` của đơn có `deposit_forfeited` (OPEN-17).
-- **Phòng RESERVED liên kết đúng một đơn (BR-08; CSDL chỉ chặn đơn CANCELLED, NO_SHOW còn giữ phòng), Admin cuối cùng (BR-94), người được giao là HOUSEKEEPER đang hoạt động (BR-113), vai trò trong token khớp người dùng.**
+- **Phòng RESERVED liên kết đúng một đơn (BR-08; CSDL chỉ chặn đơn CANCELLED, NO_SHOW còn giữ phòng), Admin cuối cùng (BR-94), vai trò trong token khớp người dùng.**
 
 ## 7. Triển khai
 

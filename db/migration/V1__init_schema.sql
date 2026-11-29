@@ -121,6 +121,36 @@ CREATE TRIGGER trg_room_delete_guard
     BEFORE DELETE ON rooms
     FOR EACH ROW EXECUTE FUNCTION fn_room_delete_guard();
 
+-- BR-102: ever_used chỉ đi một chiều FALSE -> TRUE. Đặt ngược về FALSE sẽ mở lại
+-- việc xóa một phòng đã từng gắn với đơn.
+CREATE FUNCTION fn_room_ever_used_monotonic() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.ever_used AND NOT NEW.ever_used THEN
+        RAISE EXCEPTION 'room % has been used; ever_used cannot be reset (BR-102)', OLD.room_number
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'trg_room_ever_used_monotonic';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_room_ever_used_monotonic
+    BEFORE UPDATE OF ever_used ON rooms
+    FOR EACH ROW EXECUTE FUNCTION fn_room_ever_used_monotonic();
+
+-- BR-81, BR-102: không đổi loại của phòng đang được gán cho đơn CONFIRMED hoặc
+-- CHECKED_IN (đơn đã kết thúc không chặn, vì BR-102 cho đổi loại phòng có lịch sử).
+CREATE FUNCTION fn_room_type_change_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.room_type_id IS DISTINCT FROM OLD.room_type_id AND EXISTS (
+        SELECT 1 FROM reservations r
+         WHERE r.assigned_room_id = OLD.room_id AND r.status IN ('CONFIRMED','CHECKED_IN')) THEN
+        RAISE EXCEPTION 'room % is assigned to an active reservation; room type cannot change (BR-81, BR-102)', OLD.room_number
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'trg_room_type_change_guard';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_room_type_change_guard
+    BEFORE UPDATE OF room_type_id ON rooms
+    FOR EACH ROW EXECUTE FUNCTION fn_room_type_change_guard();
+
 -- ---------------------------------------------------------------------
 -- Table 6 – RESERVATIONS (F03)
 -- ---------------------------------------------------------------------
@@ -235,6 +265,9 @@ CREATE TABLE reservations (
             AND snap_voucher_value IS NULL AND snap_voucher_max_discount IS NULL)
         OR (snap_voucher_code IS NOT NULL AND snap_voucher_type IS NOT NULL
             AND snap_voucher_value IS NOT NULL)),
+    -- SRS Table 8: mã voucher là chữ/số viết hoa (snapshot giữ cùng định dạng)
+    CONSTRAINT ck_res_voucher_snap_code_format CHECK (snap_voucher_code IS NULL
+        OR snap_voucher_code ~ '^[A-Z0-9]{1,30}$'),
     CONSTRAINT ck_res_voucher_snap_type CHECK (snap_voucher_type IS NULL
         OR snap_voucher_type IN ('PERCENT','FIXED')),
     CONSTRAINT ck_res_voucher_snap_percent CHECK (snap_voucher_type IS DISTINCT FROM 'PERCENT'
@@ -311,6 +344,25 @@ CREATE TRIGGER trg_room_mark_ever_used
     FOR EACH ROW WHEN (NEW.assigned_room_id IS NOT NULL)
     EXECUTE FUNCTION fn_room_mark_ever_used();
 
+-- BR-81: phòng được gán phải cùng loại với đơn. Chỉ kiểm đơn đang hiệu lực
+-- (CONFIRMED, CHECKED_IN), để đơn đã kết thúc không chặn việc đổi loại phòng về sau.
+-- Không dùng khóa ngoại kép (assigned_room_id, room_type_id) vì nó sẽ chặn đổi loại
+-- của phòng có lịch sử mà BR-102 cho phép.
+CREATE FUNCTION fn_res_room_type_match() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.status IN ('CONFIRMED','CHECKED_IN') AND NOT EXISTS (
+        SELECT 1 FROM rooms rm
+         WHERE rm.room_id = NEW.assigned_room_id AND rm.room_type_id = NEW.room_type_id) THEN
+        RAISE EXCEPTION 'assigned room must have the reservation''s room type (BR-81)'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'trg_res_room_type_match';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_res_room_type_match
+    BEFORE INSERT OR UPDATE OF assigned_room_id, room_type_id, status ON reservations
+    FOR EACH ROW WHEN (NEW.assigned_room_id IS NOT NULL)
+    EXECUTE FUNCTION fn_res_room_type_match();
+
 -- ---------------------------------------------------------------------
 -- Table 7 – RESERVATION_HOLIDAY_NIGHTS (BR-33, BR-55): snapshot đêm lễ
 -- ---------------------------------------------------------------------
@@ -339,7 +391,8 @@ CREATE TABLE vouchers (
     valid_from    DATE          NOT NULL,
     valid_to      DATE          NOT NULL,
     CONSTRAINT pk_vouchers PRIMARY KEY (code),
-    CONSTRAINT ck_voucher_code_nonempty CHECK (length(btrim(code)) > 0),
+    -- BR-44 (không rỗng, duy nhất) + SRS Table 8 (chữ/số viết hoa); duy nhất qua PK
+    CONSTRAINT ck_voucher_code_format   CHECK (code ~ '^[A-Z0-9]{1,30}$'),
     CONSTRAINT ck_voucher_type          CHECK (type IN ('PERCENT','FIXED')),
     CONSTRAINT ck_voucher_percent_value CHECK (type <> 'PERCENT' OR (value > 0 AND value <= 100)),
     CONSTRAINT ck_voucher_fixed_value   CHECK (type <> 'FIXED' OR (value > 0 AND value = trunc(value))),
@@ -348,8 +401,6 @@ CREATE TABLE vouchers (
     CONSTRAINT ck_voucher_min_nights    CHECK (min_nights >= 1),
     CONSTRAINT ck_voucher_period        CHECK (valid_from <= valid_to)
 );
--- BR-44: mã duy nhất không phân biệt hoa thường
-CREATE UNIQUE INDEX ux_voucher_code_ci ON vouchers (lower(code));
 
 -- ---------------------------------------------------------------------
 -- Table 9 – SYSTEM_CONFIG (BR-88): bảng một dòng
@@ -394,7 +445,9 @@ CREATE TABLE service_catalog_items (
     CONSTRAINT ck_catalog_code     CHECK (code ~ '^[A-Za-z0-9]{2,10}$'),
     CONSTRAINT ck_catalog_name     CHECK (length(btrim(name)) BETWEEN 1 AND 100),
     CONSTRAINT ck_catalog_category CHECK (category IN ('MINIBAR','LAUNDRY')),
-    CONSTRAINT ck_catalog_price    CHECK (unit_price BETWEEN 1 AND 5000000)
+    CONSTRAINT ck_catalog_price    CHECK (unit_price BETWEEN 1 AND 5000000),
+    -- Đích của khóa ngoại kép từ service_charge_lines (mục đúng loại dịch vụ)
+    CONSTRAINT uq_catalog_code_category UNIQUE (code, category)
 );
 CREATE UNIQUE INDEX ux_catalog_code_ci ON service_catalog_items (lower(code));
 
@@ -413,7 +466,10 @@ CREATE TABLE service_charge_lines (
     CONSTRAINT pk_service_charge_lines PRIMARY KEY (charge_line_id),
     CONSTRAINT fk_scl_reservation FOREIGN KEY (reservation_id)     REFERENCES reservations (reservation_id),
     CONSTRAINT fk_scl_created_by  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
-    CONSTRAINT fk_scl_item        FOREIGN KEY (item_code)          REFERENCES service_catalog_items (code),
+    -- BR-34, BR-35, BR-110: mục danh mục phải đúng loại (minibar ↔ MINIBAR, giặt ủi ↔ LAUNDRY).
+    -- DAMAGE không có item_code nên khóa ngoại không kiểm (MATCH SIMPLE).
+    CONSTRAINT fk_scl_item_category FOREIGN KEY (item_code, service_type)
+        REFERENCES service_catalog_items (code, category),
     CONSTRAINT ck_scl_type CHECK (service_type IN ('MINIBAR','LAUNDRY','DAMAGE')),
     -- MINIBAR, LAUNDRY (BR-34, BR-35)
     CONSTRAINT ck_scl_item_required CHECK (service_type = 'DAMAGE' OR item_code IS NOT NULL),
@@ -438,7 +494,7 @@ CREATE TABLE cleaning_tasks (
     task_id                  UUID         NOT NULL DEFAULT gen_random_uuid(),
     room_id                  UUID         NOT NULL,
     reservation_id           UUID         NOT NULL,
-    assigned_housekeeper_id  UUID,                                  -- BR-113 (vai trò kiểm ở domain)
+    assigned_housekeeper_id  UUID,                                  -- BR-113 (trg_task_assignee_housekeeper)
     status                   VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
     created_at               TIMESTAMPTZ  NOT NULL DEFAULT now(),
     completed_at             TIMESTAMPTZ,
@@ -458,6 +514,37 @@ CREATE TABLE cleaning_tasks (
 CREATE UNIQUE INDEX ux_task_one_open_per_room
     ON cleaning_tasks (room_id) WHERE status IN ('PENDING','IN_PROGRESS');
 CREATE INDEX ix_task_assignee ON cleaning_tasks (assigned_housekeeper_id, status);
+
+-- BR-111: nhiệm vụ dọn được tạo cho đúng phòng của đơn vừa check-out
+CREATE FUNCTION fn_task_room_match() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM reservations r
+                    WHERE r.reservation_id = NEW.reservation_id
+                      AND r.assigned_room_id = NEW.room_id) THEN
+        RAISE EXCEPTION 'cleaning task room must be the reservation''s assigned room (BR-111)'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'trg_task_room_match';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_task_room_match
+    BEFORE INSERT OR UPDATE OF room_id, reservation_id ON cleaning_tasks
+    FOR EACH ROW EXECUTE FUNCTION fn_task_room_match();
+
+-- BR-113: chỉ giao cho tài khoản HOUSEKEEPER đang hoạt động (kiểm lúc giao/nhận việc)
+CREATE FUNCTION fn_task_assignee_housekeeper() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM users u
+                    WHERE u.user_id = NEW.assigned_housekeeper_id
+                      AND u.role = 'HOUSEKEEPER' AND u.active) THEN
+        RAISE EXCEPTION 'cleaning task can only be assigned to an active HOUSEKEEPER (BR-113)'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'trg_task_assignee_housekeeper';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_task_assignee_housekeeper
+    BEFORE INSERT OR UPDATE OF assigned_housekeeper_id ON cleaning_tasks
+    FOR EACH ROW WHEN (NEW.assigned_housekeeper_id IS NOT NULL)
+    EXECUTE FUNCTION fn_task_assignee_housekeeper();
 
 -- ---------------------------------------------------------------------
 -- Table 14 – INVOICES (BR-50 đến BR-54)
@@ -489,6 +576,7 @@ CREATE TABLE invoices (
     CONSTRAINT fk_inv_reservation FOREIGN KEY (reservation_id)    REFERENCES reservations (reservation_id),
     CONSTRAINT fk_inv_issued_by   FOREIGN KEY (issued_by_user_id) REFERENCES users (user_id),
     CONSTRAINT uq_inv_reservation UNIQUE (reservation_id),                       -- 0..1 hóa đơn mỗi đơn
+    CONSTRAINT uq_inv_id_reservation UNIQUE (invoice_id, reservation_id),        -- đích khóa ngoại kép từ giao dịch
     CONSTRAINT ck_inv_status CHECK (status = 'ISSUED'),                           -- BR-54
     CONSTRAINT ck_inv_non_negative CHECK (
         room_charge >= 0 AND holiday_surcharge >= 0 AND early_check_in_surcharge >= 0
@@ -530,7 +618,10 @@ CREATE TABLE payment_transactions (
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT now(),  -- BR-122: báo cáo tiền hoàn
     CONSTRAINT pk_payment_transactions PRIMARY KEY (transaction_id),
     CONSTRAINT fk_txn_reservation FOREIGN KEY (reservation_id)     REFERENCES reservations (reservation_id),
-    CONSTRAINT fk_txn_invoice     FOREIGN KEY (invoice_id)         REFERENCES invoices (invoice_id),
+    -- BR-86, BR-91: hóa đơn của giao dịch phải thuộc cùng đơn với giao dịch.
+    -- invoice_id rỗng thì khóa ngoại không kiểm (MATCH SIMPLE).
+    CONSTRAINT fk_txn_invoice_same_reservation FOREIGN KEY (invoice_id, reservation_id)
+        REFERENCES invoices (invoice_id, reservation_id),
     CONSTRAINT fk_txn_created_by  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
     CONSTRAINT uq_txn_idempotency_key UNIQUE (idempotency_key),                         -- BR-90
     CONSTRAINT ck_txn_type CHECK (type IN

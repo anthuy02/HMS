@@ -236,10 +236,19 @@ SELECT pg_temp.expect_fail('BR-44 minNights 0',
   $$INSERT INTO vouchers(code,type,value,min_nights,valid_from,valid_to) VALUES ('P4','PERCENT',10,0,'2026-01-01','2026-12-31')$$, 'ck_voucher_min_nights');
 SELECT pg_temp.expect_fail('BR-44 validFrom sau validTo',
   $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('P3','PERCENT',10,'2026-12-31','2026-01-01')$$, 'ck_voucher_period');
-SELECT pg_temp.expect_fail('BR-44 mã rỗng sau trim',
-  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('   ','PERCENT',10,'2026-01-01','2026-12-31')$$, 'ck_voucher_code_nonempty');
-SELECT pg_temp.expect_fail('BR-44 mã trùng khác hoa thường (sale10)',
-  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('sale10','PERCENT',10,'2026-01-01','2026-12-31')$$, 'ux_voucher_code_ci');
+SELECT pg_temp.expect_fail('BR-44 mã toàn khoảng trắng',
+  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('   ','PERCENT',10,'2026-01-01','2026-12-31')$$, 'ck_voucher_code_format');
+SELECT pg_temp.expect_fail('BR-44 mã trùng (SALE10)',
+  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('SALE10','PERCENT',10,'2026-01-01','2026-12-31')$$, 'pk_vouchers');
+-- SRS Table 8: mã là chữ/số viết hoa
+SELECT pg_temp.expect_fail('SRS mã voucher chữ thường (sale10)',
+  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('sale10','PERCENT',10,'2026-01-01','2026-12-31')$$, 'ck_voucher_code_format');
+SELECT pg_temp.expect_fail('SRS mã voucher có ký tự đặc biệt (SALE-10)',
+  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('SALE-10','PERCENT',10,'2026-01-01','2026-12-31')$$, 'ck_voucher_code_format');
+SELECT pg_temp.expect_ok  ('SRS mã voucher 30 ký tự chữ hoa và số',
+  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123','PERCENT',10,'2026-01-01','2026-12-31')$$);
+SELECT pg_temp.expect_fail('SRS mã voucher 31 ký tự',
+  $$INSERT INTO vouchers(code,type,value,valid_from,valid_to) VALUES ('ABCDEFGHIJKLMNOPQRSTUVWXYZ01234','PERCENT',10,'2026-01-01','2026-12-31')$$, '22001');
 
 -- ======================= F03 – đơn đặt NIGHTLY, chặn trùng =======================
 SELECT pg_temp.expect_ok  ('BR-03 NIGHTLY 1 đêm',  pg_temp.nightly('101','2026-12-01','2026-12-02'));
@@ -400,6 +409,12 @@ SELECT pg_temp.expect_fail('BR-36 hư hao số lượng 2',
 SELECT pg_temp.expect_fail('BR-36 hư hao có mã mục danh mục',
   $$INSERT INTO service_charge_lines(reservation_id, created_by_user_id, service_type, item_code, quantity, unit_price_snapshot, damage_note)
     VALUES (pg_temp.res('2026-12-01'), pg_temp.uid('letan01'), 'DAMAGE', 'MB01', 1, 100000, 'Vỡ ly')$$, 'ck_scl_damage_no_item');
+SELECT pg_temp.expect_fail('BR-34/BR-110 dòng minibar dùng mục giặt ủi',
+  $$INSERT INTO service_charge_lines(reservation_id, created_by_user_id, service_type, item_code, quantity, unit_price_snapshot)
+    VALUES (pg_temp.res('2026-12-01'), pg_temp.uid('letan01'), 'MINIBAR', 'LD01', 1, 25000)$$, 'fk_scl_item_category');
+SELECT pg_temp.expect_fail('BR-35/BR-110 dòng giặt ủi dùng mục minibar',
+  $$INSERT INTO service_charge_lines(reservation_id, created_by_user_id, service_type, item_code, quantity, unit_price_snapshot)
+    VALUES (pg_temp.res('2026-12-01'), pg_temp.uid('letan01'), 'LAUNDRY', 'MB01', 1, 15000)$$, 'fk_scl_item_category');
 SELECT pg_temp.expect_ok  ('BR-110 danh mục đơn giá 1',
   $$INSERT INTO service_catalog_items(code, name, category, unit_price) VALUES ('MB90','X','MINIBAR',1)$$);
 SELECT pg_temp.expect_ok  ('BR-110 danh mục đơn giá 5.000.000',
@@ -508,28 +523,41 @@ SELECT pg_temp.expect_fail('BR-86 hoàn check-out SUCCEEDED lần 2',
 SELECT pg_temp.expect_ok  ('BR-84 hoàn check-out FAILED vẫn được ghi',
   $$INSERT INTO payment_transactions(transaction_id, reservation_id, created_by_user_id, type, amount, status, idempotency_key)
     VALUES ('gw-r3', pg_temp.res('2026-12-12'), pg_temp.uid('letan01'), 'CHECKOUT_REFUND', 300000, 'FAILED', 'r3')$$);
+SELECT pg_temp.expect_fail('BR-91 giao dịch gắn hóa đơn của đơn khác',
+  $$INSERT INTO payment_transactions(transaction_id, reservation_id, invoice_id, created_by_user_id, type, amount, status, idempotency_key)
+    VALUES ('gw-r4', pg_temp.res('2026-12-01'), pg_temp.inv('2026-12-12'), pg_temp.uid('letan01'), 'CHECKOUT_REFUND', 1, 'SUCCEEDED', 'r4')$$,
+  'fk_txn_invoice_same_reservation');
 
 -- ======================= Nhiệm vụ dọn phòng (BR-111 đến BR-114) =======================
 SELECT pg_temp.expect_ok  ('BR-111 tạo nhiệm vụ PENDING cho phòng 101',
   $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('101'), pg_temp.res('2026-12-01'))$$);
-SELECT pg_temp.expect_fail('BR-111 retry cùng đơn tạo nhiệm vụ thứ hai',
+SELECT pg_temp.expect_fail('BR-111 nhiệm vụ cho phòng khác phòng của đơn',
   $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('102'), pg_temp.res('2026-12-01'))$$,
-  'uq_task_reservation');
+  'trg_task_room_match');
+SELECT pg_temp.expect_ok  ('BR-111 đơn thứ hai trên phòng 101 (01–02/08/2027)', pg_temp.nightly('101','2027-08-01','2027-08-02'));
 SELECT pg_temp.expect_fail('BR-111 hai nhiệm vụ mở cho một phòng',
-  $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('101'), pg_temp.res('2027-01-01'))$$,
+  $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('101'), pg_temp.res('2027-08-01'))$$,
   'ux_task_one_open_per_room');
 SELECT pg_temp.expect_fail('BR-112 IN_PROGRESS không có người nhận',
   $$UPDATE cleaning_tasks SET status = 'IN_PROGRESS'$$, 'ck_task_assignee');
 SELECT pg_temp.expect_fail('BR-112 completed_at khi chưa DONE',
   $$UPDATE cleaning_tasks SET completed_at = now()$$, 'ck_task_completed_at');
-SELECT pg_temp.expect_ok  ('BR-112 nhận nhiệm vụ (IN_PROGRESS có người nhận)',
+SELECT pg_temp.expect_fail('BR-113 giao nhiệm vụ cho Lễ tân',
+  $$UPDATE cleaning_tasks SET assigned_housekeeper_id = pg_temp.uid('letan01')$$, 'trg_task_assignee_housekeeper');
+SELECT pg_temp.expect_fail('BR-113 giao nhiệm vụ cho HOUSEKEEPER bị vô hiệu hóa',
+  $$UPDATE users SET active = FALSE WHERE username = 'donphong02';
+    UPDATE cleaning_tasks SET assigned_housekeeper_id = pg_temp.uid('donphong02')$$, 'trg_task_assignee_housekeeper');
+SELECT pg_temp.expect_ok  ('BR-112/BR-113 nhận nhiệm vụ (IN_PROGRESS, HOUSEKEEPER đang hoạt động)',
   $$UPDATE cleaning_tasks SET status = 'IN_PROGRESS', assigned_housekeeper_id = pg_temp.uid('donphong01')$$);
 SELECT pg_temp.expect_fail('BR-112 DONE thiếu completed_at',
   $$UPDATE cleaning_tasks SET status = 'DONE'$$, 'ck_task_completed_at');
 SELECT pg_temp.expect_ok  ('BR-112 DONE có completed_at',
   $$UPDATE cleaning_tasks SET status = 'DONE', completed_at = now()$$);
+SELECT pg_temp.expect_fail('BR-111 retry cùng đơn tạo nhiệm vụ thứ hai',
+  $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('101'), pg_temp.res('2026-12-01'))$$,
+  'uq_task_reservation');
 SELECT pg_temp.expect_ok  ('BR-111 nhiệm vụ mới cho phòng 101 sau khi nhiệm vụ cũ DONE',
-  $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('101'), pg_temp.res('2027-01-01'))$$);
+  $$INSERT INTO cleaning_tasks(room_id, reservation_id) VALUES (pg_temp.rid('101'), pg_temp.res('2027-08-01'))$$);
 
 -- ======================= BR-102 xóa phòng (DB-F01, DB-F07) =======================
 SELECT pg_temp.expect_ok  ('BR-102 tạo phòng mới Z1',
@@ -546,6 +574,10 @@ SELECT pg_temp.expect_ok  ('BR-102 bỏ gán phòng 201 (như no-show, đổi l�
   $$UPDATE reservations SET assigned_room_id = NULL WHERE check_in_date = '2027-03-01'$$);
 SELECT pg_temp.expect_eq  ('BR-102 phòng 201 vẫn ghi nhận đã từng dùng',
   $$SELECT ever_used::text FROM rooms WHERE room_number = '201'$$, 'true');
+SELECT pg_temp.expect_fail('BR-102 đặt ngược ever_used về FALSE',
+  $$UPDATE rooms SET ever_used = FALSE WHERE room_number = '201'$$, 'trg_room_ever_used_monotonic');
+SELECT pg_temp.expect_fail('BR-102 đặt ngược ever_used rồi xóa trong cùng lệnh',
+  $$UPDATE rooms SET ever_used = FALSE, deleted = TRUE WHERE room_number = '201'$$, 'trg_room_ever_used_monotonic');
 SELECT pg_temp.expect_fail('BR-102 xóa mềm phòng đã từng gắn đơn',
   $$UPDATE rooms SET deleted = TRUE WHERE room_number = '201'$$, 'ck_room_delete_never_used');
 SELECT pg_temp.expect_fail('BR-102 xóa cứng phòng đã từng gắn đơn',
@@ -556,6 +588,18 @@ SELECT pg_temp.expect_fail('BR-102 xóa phòng RESERVED',
   $$UPDATE rooms SET status = 'RESERVED', deleted = TRUE WHERE room_number = 'Z2'$$, 'ck_room_delete_available');
 SELECT pg_temp.expect_ok  ('BR-102 xóa cứng phòng AVAILABLE chưa từng dùng',
   $$DELETE FROM rooms WHERE room_number = 'Z2'$$);
+
+-- ======================= BR-81: phòng được gán cùng loại với đơn =======================
+SELECT pg_temp.expect_fail('BR-81 gán phòng SUITE cho đơn STANDARD',
+  $$UPDATE reservations SET assigned_room_id = pg_temp.rid('301') WHERE check_in_date = '2027-01-01'$$, 'trg_res_room_type_match');
+SELECT pg_temp.expect_fail('BR-81 đổi loại của đơn đang giữ phòng khác loại',
+  $$UPDATE reservations SET room_type_id = pg_temp.rtid('DELUXE') WHERE check_in_date = '2027-01-01'$$, 'trg_res_room_type_match');
+SELECT pg_temp.expect_fail('BR-102 đổi loại phòng đang gán cho đơn CONFIRMED',
+  $$UPDATE rooms SET room_type_id = pg_temp.rtid('DELUXE') WHERE room_number = '101'$$, 'trg_room_type_change_guard');
+SELECT pg_temp.expect_ok  ('BR-102 đổi loại phòng chưa gán cho đơn nào (A)',
+  $$UPDATE rooms SET room_type_id = pg_temp.rtid('DELUXE') WHERE room_number = 'A'$$);
+SELECT pg_temp.expect_ok  ('BR-102 đổi loại phòng có lịch sử nhưng không còn đơn hiệu lực (201)',
+  $$UPDATE rooms SET room_type_id = pg_temp.rtid('SUITE') WHERE room_number = '201'$$);
 
 -- ======================= Chặn trùng phòng theo khoảng chiếm (BR-60, BR-64) =======================
 SELECT pg_temp.expect_ok  ('BR-60 HOURLY 09:00–12:00 phòng 202',  pg_temp.hourly('202','2027-02-01','09:00',3));

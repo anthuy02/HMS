@@ -12,7 +12,7 @@ Dự án được thiết kế chuẩn mực theo mô hình tách biệt Front-E
 HMS/
 ├── .github/
 │   └── workflows/
-│       ├── db-constraints-ci.yml                    # Chạy V1 + V2 + db/test/test_constraints.sql (219 case, ON_ERROR_STOP) trên PostgreSQL 17
+│       ├── db-constraints-ci.yml                    # Chạy V1 + V2 + db/test/test_constraints.sql (237 case, ON_ERROR_STOP) trên PostgreSQL 17
 │       ├── backend-ci.yml                           # Maven verify (backend/), PITest mutation (≥90% branch), Testcontainers, br_coverage.py
 │       ├── frontend-ci.yml                          # TypeScript typecheck, ESLint, Vitest và build Vite (frontend/)
 │       └── e2e-ci.yml                               # Dựng Docker Compose full-stack và chạy Playwright E2E
@@ -32,11 +32,11 @@ HMS/
 │
 ├── db/                                              # TẦNG CSDL POSTGRESQL V2 (15 bảng theo SRS 4.3, PK UUID)
 │   ├── HMS_DB_Schema.md                             # Tài liệu ERD v2 & bảng truy vết BR -> Constraint
-│   ├── DB_REPORT.md                                 # Đối chiếu SRS 4.3 ↔ cột vật lý, kết quả 219/219 case trên Neon (PostgreSQL 17)
+│   ├── DB_REPORT.md                                 # Đối chiếu SRS 4.3 ↔ cột vật lý, kết quả 237/237 case trên Neon (PostgreSQL 17)
 │   ├── migration/
-│   │   ├── V1__init_schema.sql                      # 15 bảng snake_case, PK UUID, 133 ràng buộc có tên (btree_gist, EXCLUDE)
+│   │   ├── V1__init_schema.sql                      # 15 bảng snake_case, PK UUID, 136 ràng buộc có tên, 8 trigger (btree_gist, EXCLUDE)
 │   └── test/
-│       └── test_constraints.sql                     # 219 case, mỗi case bị chặn phải đúng tên ràng buộc / SQLSTATE
+│       └── test_constraints.sql                     # 237 case, mỗi case bị chặn phải đúng tên ràng buộc / SQLSTATE
 │   └── original_v1/                                 # Bản schema v1 gốc lưu đối chiếu
 │
 ├── tools/                                           # CÔNG CỤ ĐO LƯỜNG V&V

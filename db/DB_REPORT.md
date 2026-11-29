@@ -7,9 +7,9 @@ Căn cứ: TEAM12_SRS.docx mục 4.3 (Table 2–16) cho bảng và cột; HMS �
 
 | File | Nội dung |
 | --- | --- |
-| `db/migration/V1__init_schema.sql` | 15 bảng theo SRS 4.3, PK UUID, 133 ràng buộc có tên (PK, FK, CHECK, UNIQUE, EXCLUDE), cùng unique index, trigger và hàm `reservation_occupancy` |
+| `db/migration/V1__init_schema.sql` | 15 bảng theo SRS 4.3, PK UUID, 136 ràng buộc có tên (PK, FK, CHECK, UNIQUE, EXCLUDE), 8 unique index, 8 trigger và hàm `reservation_occupancy` |
 | `db/migration/V2__seed_data.sql` | Dữ liệu mẫu theo Phụ lục BR v1.2 |
-| `db/test/test_constraints.sql` | 219 case kiểm ràng buộc; mỗi case bị chặn phải bị chặn **đúng tên ràng buộc** mong đợi |
+| `db/test/test_constraints.sql` | 237 case kiểm ràng buộc; mỗi case bị chặn phải bị chặn **đúng tên ràng buộc** mong đợi |
 | `db/HMS_DB_Schema.md` | Tài liệu lược đồ: quyết định thiết kế, ERD, chống overbooking, truy vết BR → ràng buộc, những gì CSDL không kiểm |
 | `db/DB_REPORT.md` | File này |
 | `db/original_v1/` | Bản v1 (18/11/2026) giữ để đối chiếu, không dùng để chạy |
@@ -54,17 +54,17 @@ Quy tắc: tên vật lý = snake_case của tên SRS. Không có cột ngoài S
 
 Môi trường: Neon, PostgreSQL 17.12; client psql 17.12; `psql -X -v ON_ERROR_STOP=1`.
 
-| Lần chạy (28/11/2026) | V1 | V2 | Test |
+| Lần chạy (29/11/2026) | V1 | V2 | Test |
 | --- | --- | --- | --- |
-| Schema tạm, lần 1 | exit 0 (4,0 s) | exit 0 (1,4 s) | exit 0 (17,9 s), **219 passed / 0 failed** |
-| Schema tạm, lần 2 | exit 0 (3,8 s) | exit 0 (1,3 s) | exit 0 (18,8 s), **219 / 0**, kết quả giống hệt lần 1 |
-| Dựng lại `public` | exit 0 (4,3 s) | exit 0 (1,4 s) | exit 0 (16,6 s), **219 / 0** |
+| Schema tạm, lần 1 | exit 0 (3,5 s) | exit 0 (1,1 s) | exit 0 (14,8 s), **237 passed / 0 failed** |
+| Schema tạm, lần 2 | exit 0 (3,6 s) | exit 0 (1,1 s) | exit 0 (14,4 s), **237 / 0**, kết quả giống hệt lần 1 |
+| Dựng lại `public` | exit 0 (3,9 s) | exit 0 (1,2 s) | exit 0 (14,2 s), **237 / 0** |
 
 - Chỉ có NOTICE "extension already exists", không có ERROR, WARNING.
 - Thời gian gồm độ trễ mạng tới Neon (Singapore).
-- Sau khi dựng `public`: 15 bảng, 133 ràng buộc có tên, seed 5 user / 3 loại phòng / 6 phòng / 4 ngày lễ / 6 mục dịch vụ / 2 voucher / 1 cấu hình, 0 đơn (bộ test tự ROLLBACK).
+- Sau khi dựng `public`: 15 bảng, 136 ràng buộc có tên, 8 unique index, 8 trigger, seed 5 user / 3 loại phòng / 6 phòng / 4 ngày lễ / 6 mục dịch vụ / 2 voucher / 1 cấu hình, 0 đơn (bộ test tự ROLLBACK).
 
-**Kiểm chứng bộ test bắt được lỗi** (đột biến trên bản 21/11, chạy trong giao dịch rồi ROLLBACK):
+**Kiểm chứng bộ test bắt được lỗi** (đột biến trên bản 21/11; các case mới ngày 29/11 chỉ PASS khi lỗi trả về đúng tên ràng buộc, chạy trong giao dịch rồi ROLLBACK):
 - Đổi tên ràng buộc mong đợi của một case: 1 case FAIL, exit 3. Như vậy `expect_fail` không nhận "mọi lỗi".
 - Bỏ CHECK giờ kết thúc ≤ 24:00 và trigger `ever_used`: 6 case FAIL, exit 3.
 
@@ -111,3 +111,14 @@ Các quyết định dưới đây ghi theo số OPEN của bảng điểm mở 
 - CSDL không chứng minh được nhiệm vụ dọn phòng đã qua IN_PROGRESS trước DONE, vì SRS không có cột thời điểm bắt đầu.
 - Hai voucher seed có hạn tới 31/12/2026 đúng theo Phụ lục BR; demo sau mốc này sẽ thấy voucher hết hạn.
 - Chưa có bảng lịch sử Flyway trên DB đã dựng bằng psql: khi đưa Flyway vào, dựng lại schema hoặc dùng `baselineOnMigrate`.
+
+## 7. Vòng sửa theo nhận xét nhóm trưởng (29/11/2026)
+
+| Nhận xét | Xử lý | Case kiểm |
+| --- | --- | --- |
+| `ever_used` có thể bị đặt ngược về FALSE | `trg_room_ever_used_monotonic`: chặn TRUE → FALSE | Đặt ngược về FALSE; đặt ngược và xóa trong cùng lệnh |
+| Mã voucher chưa giới hạn chữ/số viết hoa (SRS Table 8) | `ck_voucher_code_format` `^[A-Z0-9]{1,30}$` thay cho kiểm "không rỗng"; bỏ `ux_voucher_code_ci` (PK đã bảo đảm duy nhất); snapshot trên đơn dùng cùng định dạng (`ck_res_voucher_snap_code_format`) | Chữ thường, ký tự đặc biệt, toàn khoảng trắng, 30 ký tự OK, 31 ký tự, trùng mã |
+| Loại phòng của đơn và phòng được gán (BR-81) | `trg_res_room_type_match` (đơn CONFIRMED, CHECKED_IN); `trg_room_type_change_guard` (không đổi loại phòng đang gán cho đơn hiệu lực; phòng chỉ có lịch sử vẫn đổi được theo BR-102) | Gán phòng khác loại; đổi loại đơn; đổi loại phòng đang gán; đổi loại phòng chưa gán và phòng có lịch sử (OK) |
+| Các quan hệ chéo bảng khác | `fk_txn_invoice_same_reservation` (BR-86, BR-91); `fk_scl_item_category` (BR-34, BR-35, BR-110); `trg_task_room_match` (BR-111); `trg_task_assignee_housekeeper` (BR-113) | Hóa đơn của đơn khác; minibar dùng mục giặt ủi và ngược lại; nhiệm vụ sai phòng; giao cho Lễ tân, cho HOUSEKEEPER bị vô hiệu hóa |
+
+Bộ test tăng từ 219 lên 237 case. Lớp domain hiện chưa kiểm định dạng mã voucher (`Voucher.create` chỉ kiểm không rỗng), nên cần thống nhất để API trả 400 thay vì lỗi CSDL; đã ghi thành điểm mở OPEN-20.
