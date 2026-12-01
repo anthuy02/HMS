@@ -267,6 +267,52 @@ class BillingServiceTest {
     }
 
     @Test
+    @DisplayName("BR-50 bước 2, 3, BR-53 (P3-F01): Điểm làm tròn R một lần (HALF_UP, scale 0) của early, late và holiday")
+    void roundingPoints_earlyLateHoliday() {
+        LocalDate checkInDate = LocalDate.of(2026, 10, 15);
+        LocalDate checkOutDate = LocalDate.of(2026, 10, 18);
+        BigDecimal rate5 = BigDecimal.valueOf(1_000_005);
+
+        // Ca 1: early bậc 30% -> 1.000.005 * 30% = 300.001,5 -> 300.002
+        BigDecimal early30 = billing.calcEarlyCheckInSurcharge(
+            BookingType.NIGHTLY, checkInDate, vnTime(2026, 10, 15, 12, 0, 0), VN, rate5
+        );
+        assertVndEquals(300_002, early30, "early 30% rounding .5");
+        assertEquals(0, early30.scale(), "early 30% scale");
+
+        // Ca 2: early bậc 50% -> 1.000.005 * 50% = 500.002,5 -> 500.003
+        BigDecimal early50 = billing.calcEarlyCheckInSurcharge(
+            BookingType.NIGHTLY, checkInDate, vnTime(2026, 10, 15, 6, 0, 0), VN, rate5
+        );
+        assertVndEquals(500_003, early50, "early 50% rounding .5");
+        assertEquals(0, early50.scale(), "early 50% scale");
+
+        // Ca 3: late bậc 30% -> 1.000.005 * 30% = 300.001,5 -> 300.002
+        BigDecimal late30 = billing.calcLateCheckOutSurcharge(
+            BookingType.NIGHTLY, checkOutDate, vnTime(2026, 10, 18, 12, 0, 1), VN, rate5
+        );
+        assertVndEquals(300_002, late30, "late 30% rounding .5");
+        assertEquals(0, late30.scale(), "late 30% scale");
+
+        // Ca 4: late bậc 50% -> 1.000.005 * 50% = 500.002,5 -> 500.003
+        BigDecimal late50 = billing.calcLateCheckOutSurcharge(
+            BookingType.NIGHTLY, checkOutDate, vnTime(2026, 10, 18, 15, 0, 1), VN, rate5
+        );
+        assertVndEquals(500_003, late50, "late 50% rounding .5");
+        assertEquals(0, late50.scale(), "late 50% scale");
+
+        // Ca 5: holiday 3 đêm * 1.000.003 * 20% = 600.001,8 -> 600.002 (làm tròn 1 lần trên tổng, không phải 600.003)
+        BigDecimal holiday3 = billing.calcHolidaySurcharge(BookingType.NIGHTLY, 3, BigDecimal.valueOf(1_000_003));
+        assertVndEquals(600_002, holiday3, "holiday 3 nights rounding .8");
+        assertEquals(0, holiday3.scale(), "holiday 3 nights scale");
+
+        // Ca 6: holiday 1 đêm * 1.000.001 * 20% = 200.000,2 -> 200.000 (scale 0)
+        BigDecimal holiday1 = billing.calcHolidaySurcharge(BookingType.NIGHTLY, 1, BigDecimal.valueOf(1_000_001));
+        assertVndEquals(200_000, holiday1, "holiday 1 night rounding .2");
+        assertEquals(0, holiday1.scale(), "holiday 1 night scale");
+    }
+
+    @Test
     @DisplayName("BR-50: Ví dụ A (amountDue > 0, SALE10, late 30%, 1 trẻ 8 tuổi, minibar + giặt ủi)")
     void calculateInvoice_exampleA() {
         UUID resId = UUID.randomUUID();
