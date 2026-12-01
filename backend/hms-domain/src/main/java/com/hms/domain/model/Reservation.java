@@ -90,6 +90,24 @@ public final class Reservation {
         );
     }
 
+    public static Reservation reconstitute(
+        UUID id, BookingType bookingType, UUID roomTypeId, UUID assignedRoomId, UUID createdByUserId,
+        ReservationStatus status, GuestInfo guest, boolean vipGuest, int adultCount, int child6To11Count,
+        int childUnder6Count, LocalDate checkInDate, LocalDate checkOutDate, LocalTime hourlyStartTime,
+        Integer hourlyDurationHours, BigDecimal depositRequired, BigDecimal depositPaid, boolean depositForfeited,
+        PricingSnapshot snapshot, Instant createdAt, Instant cancelledAt, Instant noShowAt,
+        Instant actualCheckInTime, Instant actualCheckOutTime, long version
+    ) {
+        return new Reservation(
+            id, bookingType, roomTypeId, assignedRoomId, createdByUserId,
+            status, guest, vipGuest, adultCount, child6To11Count,
+            childUnder6Count, checkInDate, checkOutDate, hourlyStartTime,
+            hourlyDurationHours, depositRequired, depositPaid, depositForfeited,
+            snapshot, createdAt, cancelledAt, noShowAt,
+            actualCheckInTime, actualCheckOutTime, version
+        );
+    }
+
     // Các phương thức chuyển trạng thái và vòng đời sẽ được cài đặt ở Phase P4
     public void transitionTo(ReservationStatus target) {
         throw new UnsupportedOperationException("Phase P4");

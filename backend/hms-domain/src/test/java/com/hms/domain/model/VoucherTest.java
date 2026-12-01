@@ -114,5 +114,11 @@ class VoucherTest {
         assertDoesNotThrow(() ->
             Voucher.create("OFF300", VoucherType.FIXED, BigDecimal.valueOf(300000), null, 1, d1, d2)
         );
+
+        // BR-44 (Q4): Voucher FIXED không được có maxDiscount
+        InvalidConfigException exFixedMax = assertThrows(InvalidConfigException.class, () ->
+            Voucher.create("OFF300", VoucherType.FIXED, BigDecimal.valueOf(300000), BigDecimal.valueOf(100000), 1, d1, d2)
+        );
+        assertEquals(ErrorCode.INVALID_CONFIG, exFixedMax.getErrorCode());
     }
 }

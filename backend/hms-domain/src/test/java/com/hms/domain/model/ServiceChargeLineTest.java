@@ -139,6 +139,13 @@ class ServiceChargeLineTest {
         assertDoesNotThrow(() ->
             ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.DAMAGE, null, 1, BigDecimal.valueOf(100000), "a".repeat(200))
         );
+
+        // P1-F09 (BR-36): Ghi chú có khoảng trắng hai đầu nhưng sau khi cắt đúng 200 ký tự -> hợp lệ và được trim
+        String expected200 = "a".repeat(200);
+        ServiceChargeLine trimmedLine = assertDoesNotThrow(() ->
+            ServiceChargeLine.create(UUID.randomUUID(), resId, userId, ChargeLineType.DAMAGE, null, 1, BigDecimal.valueOf(100000), " " + expected200 + " ")
+        );
+        assertEquals(expected200, trimmedLine.getDamageNote());
     }
 
     @Test

@@ -37,7 +37,7 @@ public final class Voucher {
         return new Voucher(code.trim(), type, value, maxDiscount, minNights, validFrom, validTo);
     }
 
-    private static void validateConfig(String code, VoucherType type, BigDecimal value, BigDecimal maxDiscount, int minNights, LocalDate validFrom, LocalDate validTo) {
+    public static void validateConfig(String code, VoucherType type, BigDecimal value, BigDecimal maxDiscount, int minNights, LocalDate validFrom, LocalDate validTo) {
         Objects.requireNonNull(type, "Loại voucher không được null");
         if (code == null || code.trim().isEmpty()) {
             throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Mã voucher không được để trống");
@@ -61,6 +61,9 @@ public final class Voucher {
             // FIXED (VoucherType chỉ có PERCENT, FIXED)
             if (!Money.isWholeVnd(value) || value.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Voucher FIXED phải có giá trị nguyên VNĐ > 0");
+            }
+            if (maxDiscount != null) { // BR-44: maxDiscount chỉ cho PERCENT
+                throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Voucher FIXED không được cấu hình trần giảm giá maxDiscount");
             }
         }
     }
