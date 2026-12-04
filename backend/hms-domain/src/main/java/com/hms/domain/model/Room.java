@@ -2,14 +2,18 @@ package com.hms.domain.model;
 
 import com.hms.domain.annotation.Requirement;
 import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.IllegalStateTransitionException;
 import com.hms.domain.exception.ValidationException;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /**
  * BR-100: Phòng khách sạn.
  */
 public final class Room {
+    private static final int MAINTENANCE_REASON_MAX_LENGTH = 200; // BR-104
+
     private final UUID id;
     private final String roomNumber;
     private final UUID roomTypeId;
@@ -52,9 +56,75 @@ public final class Room {
         return true;
     }
 
+    @Requirement({"BR-65", "BR-69", "BR-81", "BR-83", "BR-104"})
     public void transitionTo(RoomStatus target, String reason) {
-        // TODO: Cài đặt chi tiết ma trận 25 ô chuyển trạng thái ở Phase P4
-        throw new UnsupportedOperationException("Chuyển trạng thái phòng sẽ được cài đặt ở Phase P4");
+        Objects.requireNonNull(target, "Trạng thái đích không được null");
+        if (this.status == RoomStatus.AVAILABLE) {
+            if (target == RoomStatus.RESERVED) {
+                // BR-65: AVAILABLE -> RESERVED (gán trước)
+                this.status = RoomStatus.RESERVED;
+                this.everUsed = true; // BR-102: đánh dấu phòng đã gắn với đơn (không tắt lại)
+                return;
+            } else if (target == RoomStatus.OCCUPIED) {
+                // BR-65, BR-81, TODO(OPEN-21): AVAILABLE -> OCCUPIED (check-in không gán trước)
+                this.status = RoomStatus.OCCUPIED;
+                this.everUsed = true; // BR-102: đánh dấu phòng đã gắn với đơn (không tắt lại)
+                return;
+            } else if (target == RoomStatus.OUT_OF_SERVICE) {
+                // BR-65, BR-69, BR-104: AVAILABLE -> OUT_OF_SERVICE (bảo trì)
+                this.maintenanceReason = validateMaintenanceReason(reason);
+                this.status = RoomStatus.OUT_OF_SERVICE;
+                return;
+            }
+        } else if (this.status == RoomStatus.RESERVED) {
+            if (target == RoomStatus.AVAILABLE) {
+                // BR-65, BR-08: RESERVED -> AVAILABLE (hủy, no-show, đổi lịch, bỏ gán)
+                this.status = RoomStatus.AVAILABLE;
+                return;
+            } else if (target == RoomStatus.OCCUPIED) {
+                // BR-65, BR-81: RESERVED -> OCCUPIED (check-in)
+                this.status = RoomStatus.OCCUPIED;
+                this.everUsed = true; // BR-102: đánh dấu phòng đã gắn với đơn (không tắt lại)
+                return;
+            }
+        } else if (this.status == RoomStatus.OCCUPIED) {
+            if (target == RoomStatus.CLEANING) {
+                // BR-65, BR-83: OCCUPIED -> CLEANING (check-out)
+                this.status = RoomStatus.CLEANING;
+                return;
+            }
+        } else if (this.status == RoomStatus.CLEANING) {
+            if (target == RoomStatus.AVAILABLE) {
+                // BR-65, BR-112: CLEANING -> AVAILABLE (dọn xong)
+                this.status = RoomStatus.AVAILABLE;
+                return;
+            } else if (target == RoomStatus.OUT_OF_SERVICE) {
+                // BR-65, BR-69, BR-104: CLEANING -> OUT_OF_SERVICE (bảo trì)
+                this.maintenanceReason = validateMaintenanceReason(reason);
+                this.status = RoomStatus.OUT_OF_SERVICE;
+                return;
+            }
+        } else {
+            // OUT_OF_SERVICE (RoomStatus chỉ có 5 giá trị)
+            if (target == RoomStatus.AVAILABLE) {
+                // BR-65, BR-104: OUT_OF_SERVICE -> AVAILABLE (khôi phục sau bảo trì)
+                this.maintenanceReason = null;
+                this.status = RoomStatus.AVAILABLE;
+                return;
+            }
+        }
+        // BR-65: Mọi ô Không và 5 ô đường chéo đều ném IllegalStateTransitionException
+        throw new IllegalStateTransitionException(
+            "Không thể chuyển trạng thái phòng từ " + this.status + " sang " + target
+        );
+    }
+
+    private static String validateMaintenanceReason(String reason) {
+        // BR-104: Lý do bảo trì bắt buộc dài 1 đến 200 ký tự sau khi cắt khoảng trắng hai đầu
+        if (reason == null || reason.trim().isEmpty() || reason.trim().length() > MAINTENANCE_REASON_MAX_LENGTH) {
+            throw new ValidationException(ErrorCode.INVALID_ROOM_DATA, "Lý do bảo trì phải dài từ 1 đến 200 ký tự");
+        }
+        return reason.trim();
     }
 
     public UUID getId() {

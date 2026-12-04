@@ -15,6 +15,7 @@ public enum ErrorCode {
 
     // HTTP 409 - Conflict (Xung đột trạng thái / Hết phòng / Trùng lặp)
     ILLEGAL_STATE_TRANSITION(409, "Chuyển trạng thái không hợp lệ"),
+    INVALID_OPERATION_STATE(409, "Trạng thái hiện tại không cho phép thực hiện thao tác này"),
     ROOM_NOT_AVAILABLE(409, "Không còn phòng trống khả dụng"),
     ACTIVE_RESERVATIONS_EXIST(409, "Không thể thao tác vì còn đơn đặt phòng liên kết"),
     CONCURRENT_CONFLICT(409, "Xung đột thao tác đồng thời"),

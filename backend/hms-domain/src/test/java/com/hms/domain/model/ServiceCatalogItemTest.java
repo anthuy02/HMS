@@ -74,4 +74,27 @@ class ServiceCatalogItemTest {
             ServiceCatalogItem.create("MB01", "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(5000000), true)
         );
     }
+
+    @Test
+    @DisplayName("BR-110 (P1-F10): code chữ thường hợp lệ; ký tự giữa các dải ASCII và > 'z' bị từ chối")
+    void code_lowercaseAndAsciiGaps() {
+        assertDoesNotThrow(() ->
+            ServiceCatalogItem.create("mb01", "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true)
+        );
+
+        ValidationException exBracket = assertThrows(ValidationException.class, () ->
+            ServiceCatalogItem.create("[01", "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exBracket.getErrorCode());
+
+        ValidationException exColon = assertThrows(ValidationException.class, () ->
+            ServiceCatalogItem.create("10:1", "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exColon.getErrorCode());
+
+        ValidationException exTilde = assertThrows(ValidationException.class, () ->
+            ServiceCatalogItem.create("mb~", "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exTilde.getErrorCode());
+    }
 }

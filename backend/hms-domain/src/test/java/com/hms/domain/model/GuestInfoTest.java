@@ -84,4 +84,16 @@ class GuestInfoTest {
         assertEquals(101, invalid101.length());
         assertThrows(ValidationException.class, () -> new GuestInfo("Nguyen Van A", "0912345678", invalid101));
     }
+
+    @Test
+    @DisplayName("BR-09 (P1-F08): guestName dài 100 ký tự sau trim hợp lệ và email nhiều ký tự @ bị từ chối")
+    void guestInfo_backlogP1F08() {
+        String padded100 = " " + "a".repeat(100) + " ";
+        GuestInfo guest = assertDoesNotThrow(() -> new GuestInfo(padded100, "0912345678", null));
+        assertEquals("a".repeat(100), guest.guestName());
+
+        ValidationException exDoubleAt = assertThrows(ValidationException.class,
+            () -> new GuestInfo("Nguyen Van A", "0912345678", "a@b@c.com"));
+        assertEquals(ErrorCode.INVALID_GUEST_INFO, exDoubleAt.getErrorCode());
+    }
 }

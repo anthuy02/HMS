@@ -1,18 +1,30 @@
 package com.hms.domain.model;
 
+import com.hms.domain.annotation.Requirement;
 import com.hms.domain.common.TimeInterval;
+import com.hms.domain.exception.ConflictException;
+import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.IllegalStateTransitionException;
+import com.hms.domain.exception.ValidationException;
+import com.hms.domain.service.CancellationPolicy;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Đơn đặt phòng khách sạn (Khung Entity cho Phase P1, hành vi chi tiết ở Phase P4).
+ * Đơn đặt phòng khách sạn (BR-01, BR-08, BR-21..25, BR-27, BR-37, BR-55, BR-60, BR-66, BR-80, BR-81, BR-83).
  */
 public final class Reservation {
+    private static final LocalTime STANDARD_CHECK_IN_TIME = LocalTime.of(14, 0);   // BR-01, BR-60
+    private static final LocalTime STANDARD_CHECK_OUT_TIME = LocalTime.of(12, 0);  // BR-01, BR-60
+
     private final UUID id;
     private final BookingType bookingType;
     private final UUID roomTypeId;
@@ -28,7 +40,7 @@ public final class Reservation {
     private LocalDate checkOutDate;
     private final LocalTime hourlyStartTime;
     private final Integer hourlyDurationHours;
-    private final BigDecimal depositRequired;
+    private BigDecimal depositRequired;
     private BigDecimal depositPaid;
     private boolean depositForfeited;
     private PricingSnapshot snapshot;
@@ -108,45 +120,195 @@ public final class Reservation {
         );
     }
 
-    // Các phương thức chuyển trạng thái và vòng đời sẽ được cài đặt ở Phase P4
-    public void transitionTo(ReservationStatus target) {
-        throw new UnsupportedOperationException("Phase P4");
+    // TODO(OPEN-22): validateTransition là private để mọi chuyển trạng thái nghiệp vụ bắt buộc đi qua hàm kiểm đủ BR
+    private void validateTransition(ReservationStatus target) {
+        if (this.status == ReservationStatus.CONFIRMED) {
+            if (target == ReservationStatus.CHECKED_IN) {
+                // BR-66, BR-80: CONFIRMED -> CHECKED_IN
+                return;
+            } else if (target == ReservationStatus.CANCELLED) {
+                // BR-66, BR-21, BR-23: CONFIRMED -> CANCELLED
+                return;
+            } else if (target == ReservationStatus.NO_SHOW) {
+                // BR-66, BR-24: CONFIRMED -> NO_SHOW
+                return;
+            }
+        } else if (this.status == ReservationStatus.CHECKED_IN) {
+            if (target == ReservationStatus.CHECKED_OUT) {
+                // BR-66, BR-83: CHECKED_IN -> CHECKED_OUT
+                return;
+            }
+        }
+        // BR-66: Mọi chuyển trạng thái khác (gồm 3 trạng thái cuối CHECKED_OUT, CANCELLED, NO_SHOW) bị từ chối
+        throw new IllegalStateTransitionException(
+            "Không thể chuyển trạng thái đơn đặt phòng từ " + this.status + " sang " + target
+        );
     }
 
-    public void checkIn(UUID roomId, Instant now) {
-        throw new UnsupportedOperationException("Phase P4");
+    @Requirement({"BR-24", "BR-66", "BR-80", "BR-81"})
+    public void checkIn(UUID roomId, Instant now, ZoneId zone, CancellationPolicy policy) {
+        Objects.requireNonNull(roomId, "Mã phòng không được null");
+        Objects.requireNonNull(now, "Thời điểm check-in không được null");
+        Objects.requireNonNull(zone, "Múi giờ không được null");
+        Objects.requireNonNull(policy, "CancellationPolicy không được null");
+
+        // Bước 1: Kiểm tra trạng thái CONFIRMED -> CHECKED_IN (BR-66, BR-80)
+        validateTransition(ReservationStatus.CHECKED_IN);
+        // Bước 2: Kiểm tra cửa sổ check-in và chưa tới mốc no-show (BR-80, BR-24, TODO(OPEN-19), TODO(OPEN-20))
+        if (!policy.isEligibleForCheckIn(this, now, zone)) {
+            throw new IllegalStateTransitionException("Thời điểm hiện tại ngoài cửa sổ check-in hợp lệ");
+        }
+        // Bước 3: Đơn đã gán trước chỉ được check-in đúng phòng đã gán (BR-81, TODO(OPEN-19))
+        if (this.assignedRoomId != null && !this.assignedRoomId.equals(roomId)) {
+            throw new ConflictException(
+                ErrorCode.INVALID_OPERATION_STATE,
+                "Đơn đã gán trước phòng khác; phải bỏ gán trước khi check-in phòng này"
+            );
+        }
+        this.status = ReservationStatus.CHECKED_IN;
+        this.assignedRoomId = roomId;
+        this.actualCheckInTime = now;
     }
 
+    @Requirement({"BR-66", "BR-83"})
     public void checkOut(Instant now) {
-        throw new UnsupportedOperationException("Phase P4");
+        Objects.requireNonNull(now, "Thời điểm check-out không được null");
+        validateTransition(ReservationStatus.CHECKED_OUT);
+        this.status = ReservationStatus.CHECKED_OUT;
+        this.actualCheckOutTime = now;
     }
 
-    public void cancel(Instant now) {
-        throw new UnsupportedOperationException("Phase P4");
+    @Requirement({"BR-08", "BR-21", "BR-22", "BR-23", "BR-24", "BR-66"})
+    public BigDecimal cancel(Instant now, ZoneId zone, CancellationPolicy policy) {
+        Objects.requireNonNull(now, "Thời điểm hủy không được null");
+        Objects.requireNonNull(zone, "Múi giờ không được null");
+        Objects.requireNonNull(policy, "CancellationPolicy không được null");
+
+        // Bước 1: Chỉ đơn CONFIRMED mới hủy được (BR-23, BR-66)
+        validateTransition(ReservationStatus.CANCELLED);
+        // Bước 2: Đã tới hoặc quá mốc no-show thì từ chối hủy (BR-24, TODO(OPEN-19), TODO(OPEN-20))
+        if (policy.isEligibleForNoShow(this, now, zone)) {
+            throw new IllegalStateTransitionException("Đơn đã quá mốc no-show, không thể hủy");
+        }
+        Duration remaining = policy.calculateRemainingTimeUntilCheckIn(this, now, zone);
+        BigDecimal refundAmount = policy.calcRefund(this.depositPaid, remaining);
+
+        this.status = ReservationStatus.CANCELLED;
+        this.cancelledAt = now;
+        this.assignedRoomId = null; // BR-08: Bỏ gán phòng khi hủy
+        return refundAmount;
     }
 
-    public void reschedule(LocalDate newIn, LocalDate newOut, PricingSnapshot newSnapshot) {
-        throw new UnsupportedOperationException("Phase P4");
+    @Requirement({"BR-08", "BR-24", "BR-66"})
+    public void markNoShow(Instant now, ZoneId zone, CancellationPolicy policy) {
+        Objects.requireNonNull(now, "Thời điểm đánh dấu no-show không được null");
+        Objects.requireNonNull(zone, "Múi giờ không được null");
+        Objects.requireNonNull(policy, "CancellationPolicy không được null");
+
+        validateTransition(ReservationStatus.NO_SHOW);
+        // BR-24, TODO(OPEN-19), TODO(OPEN-20): Chỉ đánh dấu NO_SHOW khi now >= mốc no-show
+        if (!policy.isEligibleForNoShow(this, now, zone)) {
+            throw new IllegalStateTransitionException("Chưa tới mốc no-show để chuyển trạng thái");
+        }
+        this.status = ReservationStatus.NO_SHOW;
+        this.noShowAt = now;
+        this.depositForfeited = true; // BR-24: mất 100% cọc
+        this.assignedRoomId = null;   // BR-08, BR-24: bỏ gán phòng
     }
 
+    @Requirement({"BR-08", "BR-25", "BR-55"})
+    public void reschedule(
+        LocalDate newIn,
+        LocalDate newOut,
+        PricingSnapshot newSnapshot,
+        BigDecimal newDepositRequired,
+        Instant now,
+        ZoneId zone,
+        CancellationPolicy policy
+    ) {
+        Objects.requireNonNull(newIn, "Ngày nhận phòng mới không được null");
+        Objects.requireNonNull(newOut, "Ngày trả phòng mới không được null");
+        Objects.requireNonNull(newSnapshot, "PricingSnapshot mới không được null");
+        Objects.requireNonNull(newDepositRequired, "Tiền cọc yêu cầu mới không được null");
+        Objects.requireNonNull(now, "Thời điểm đổi lịch không được null");
+        Objects.requireNonNull(zone, "Múi giờ không được null");
+        Objects.requireNonNull(policy, "CancellationPolicy không được null");
+
+        if (this.status != ReservationStatus.CONFIRMED) { // BR-25: chỉ đơn CONFIRMED được đổi lịch
+            throw new IllegalStateTransitionException("Chỉ đơn ở trạng thái CONFIRMED mới được đổi lịch");
+        }
+        // BR-25, TODO(OPEN-19), TODO(OPEN-20): chỉ đơn NIGHTLY và H >= 24 giờ
+        if (!policy.isEligibleForReschedule(this, now, zone)) {
+            throw new ValidationException(
+                ErrorCode.INVALID_STAY_DATES,
+                "Đơn không đủ điều kiện đổi lịch (chỉ đơn NIGHTLY và còn >= 24 giờ trước 14:00 ngày nhận phòng)"
+            );
+        }
+        this.checkInDate = newIn;
+        this.checkOutDate = newOut;
+        this.snapshot = newSnapshot;           // BR-55: chốt lại snapshot giá mới
+        this.depositRequired = newDepositRequired;
+        this.assignedRoomId = null;            // BR-08, BR-25: bỏ gán phòng khi đổi lịch
+    }
+
+    @Requirement({"BR-08"})
     public void assignRoom(UUID roomId) {
-        throw new UnsupportedOperationException("Phase P4");
+        Objects.requireNonNull(roomId, "Mã phòng không được null");
+        if (this.status != ReservationStatus.CONFIRMED) {
+            throw new IllegalStateTransitionException("Chỉ được gán trước phòng cho đơn ở trạng thái CONFIRMED");
+        }
+        if (this.assignedRoomId != null) { // TODO(OPEN-19)
+            throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE, "Đơn đã được gán phòng; phải bỏ gán trước khi đổi phòng");
+        }
+        this.assignedRoomId = roomId;
     }
 
+    @Requirement({"BR-08"})
     public void unassignRoom() {
-        throw new UnsupportedOperationException("Phase P4");
+        if (this.status != ReservationStatus.CONFIRMED) {
+            throw new IllegalStateTransitionException("Chỉ được bỏ gán phòng cho đơn ở trạng thái CONFIRMED");
+        }
+        if (this.assignedRoomId == null) { // TODO(OPEN-19)
+            throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE, "Đơn chưa được gán phòng");
+        }
+        this.assignedRoomId = null;
     }
 
-    public void markNoShow(Instant now) {
-        throw new UnsupportedOperationException("Phase P4");
-    }
-
+    @Requirement({"BR-27"})
     public void updateGuest(GuestInfo newGuest) {
-        throw new UnsupportedOperationException("Phase P4");
+        Objects.requireNonNull(newGuest, "Thông tin khách mới không được null");
+        if (this.status != ReservationStatus.CONFIRMED && this.status != ReservationStatus.CHECKED_IN) { // TODO(OPEN-19)
+            throw new ConflictException(
+                ErrorCode.INVALID_OPERATION_STATE,
+                "Chỉ được cập nhật thông tin khách khi đơn ở trạng thái CONFIRMED hoặc CHECKED_IN"
+            );
+        }
+        this.guest = newGuest;
     }
 
+    @Requirement({"BR-37"})
+    public void ensureCanAddService() {
+        if (this.status != ReservationStatus.CHECKED_IN) { // TODO(OPEN-19)
+            throw new ConflictException(
+                ErrorCode.INVALID_OPERATION_STATE,
+                "Chỉ được thêm dịch vụ khi đơn đang ở trạng thái CHECKED_IN"
+            );
+        }
+    }
+
+    @Requirement({"BR-01", "BR-60"})
     public TimeInterval getOccupancyInterval(ZoneId zone) {
-        throw new UnsupportedOperationException("Phase P4");
+        Objects.requireNonNull(zone, "Múi giờ không được null");
+        if (this.bookingType == BookingType.NIGHTLY) {
+            Instant start = ZonedDateTime.of(this.checkInDate, STANDARD_CHECK_IN_TIME, zone).toInstant();
+            Instant end = ZonedDateTime.of(this.checkOutDate, STANDARD_CHECK_OUT_TIME, zone).toInstant();
+            return new TimeInterval(start, end);
+        } else {
+            // HOURLY (BookingType chỉ có NIGHTLY, HOURLY)
+            Instant start = ZonedDateTime.of(this.checkInDate, this.hourlyStartTime, zone).toInstant();
+            Instant end = start.plus(Duration.ofHours(this.hourlyDurationHours));
+            return new TimeInterval(start, end);
+        }
     }
 
     public UUID getId() { return id; }
