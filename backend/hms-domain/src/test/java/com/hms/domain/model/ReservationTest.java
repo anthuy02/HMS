@@ -49,11 +49,22 @@ class ReservationTest {
     }
 
     private static Reservation nightly(ReservationStatus status, LocalDate checkIn, LocalDate checkOut, UUID assignedRoomId) {
+        return nightlyWithDeposits(status, checkIn, checkOut, assignedRoomId, 300_000, 300_000);
+    }
+
+    private static Reservation nightlyWithDeposits(
+        ReservationStatus status,
+        LocalDate checkIn,
+        LocalDate checkOut,
+        UUID assignedRoomId,
+        long depositRequired,
+        long depositPaid
+    ) {
         return Reservation.reconstitute(
             UUID.randomUUID(), BookingType.NIGHTLY, UUID.randomUUID(), assignedRoomId, UUID.randomUUID(),
             status, new GuestInfo("Nguyen Van A", "0912345678", "a@example.com"),
             false, 2, 0, 0, checkIn, checkOut, null, null,
-            BigDecimal.valueOf(300_000), BigDecimal.valueOf(300_000), false,
+            BigDecimal.valueOf(depositRequired), BigDecimal.valueOf(depositPaid), false,
             snapshot(1_000_000), vn(2026, 10, 1, 10, 0, 0), null, null, null, null, 0L
         );
     }
@@ -179,6 +190,47 @@ class ReservationTest {
         assertEquals(ErrorCode.ILLEGAL_STATE_TRANSITION, exAtDeadline.getErrorCode());
         assertEquals(ReservationStatus.CONFIRMED, r5.getStatus());
         assertEquals(roomId, r5.getAssignedRoomId());
+    }
+
+    @Test
+    @DisplayName("BR-21, BR-26 (P4-F01): Hủy đơn tính hoàn trên depositPaid tách biệt depositRequired ở cả 3 bậc H")
+    void cancel_refundUsesDepositPaidNotDepositRequired() {
+        LocalDate checkIn = LocalDate.of(2026, 10, 15);
+        LocalDate checkOut = LocalDate.of(2026, 10, 16);
+        UUID roomId = UUID.randomUUID();
+
+        // Ca 1: H = 24:00:00 -> hoàn 100% depositPaid = 250.001 (không phải depositRequired 300.000)
+        Instant t1 = vn(2026, 10, 14, 14, 0, 0);
+        Reservation r1 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, roomId, 300_000, 250_001);
+        BigDecimal refund1 = r1.cancel(t1, ZONE, policy);
+        assertVndEquals(250_001, refund1);
+        assertEquals(ReservationStatus.CANCELLED, r1.getStatus());
+        assertEquals(t1, r1.getCancelledAt());
+        assertNull(r1.getAssignedRoomId());
+        assertVndEquals(250_001, r1.getDepositPaid());
+        assertVndEquals(300_000, r1.getDepositRequired());
+
+        // Ca 2: H = 12:00:00 -> hoàn 50% depositPaid = R(250.001 * 50%) = R(125.000,5) = 125.001
+        Instant t2 = vn(2026, 10, 15, 2, 0, 0);
+        Reservation r2 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, roomId, 300_000, 250_001);
+        BigDecimal refund2 = r2.cancel(t2, ZONE, policy);
+        assertVndEquals(125_001, refund2);
+        assertEquals(ReservationStatus.CANCELLED, r2.getStatus());
+        assertEquals(t2, r2.getCancelledAt());
+        assertNull(r2.getAssignedRoomId());
+        assertVndEquals(250_001, r2.getDepositPaid());
+        assertVndEquals(300_000, r2.getDepositRequired());
+
+        // Ca 3: H = 11:59:59 -> hoàn 0
+        Instant t3 = vn(2026, 10, 15, 2, 0, 1);
+        Reservation r3 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, roomId, 300_000, 250_001);
+        BigDecimal refund3 = r3.cancel(t3, ZONE, policy);
+        assertVndEquals(0, refund3);
+        assertEquals(ReservationStatus.CANCELLED, r3.getStatus());
+        assertEquals(t3, r3.getCancelledAt());
+        assertNull(r3.getAssignedRoomId());
+        assertVndEquals(250_001, r3.getDepositPaid());
+        assertVndEquals(300_000, r3.getDepositRequired());
     }
 
     @Test

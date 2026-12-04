@@ -152,12 +152,14 @@ class RoomTest {
         for (RoomStatus[] pair : invalidPairs) {
             Room room = roomInStatus(pair[0]);
             boolean everUsedBefore = room.isEverUsed();
+            String reasonBefore = room.getMaintenanceReason();
             IllegalStateTransitionException ex = assertThrows(IllegalStateTransitionException.class,
                 () -> room.transitionTo(pair[1], "Lý do hợp lệ"),
                 () -> "Expected failure for " + pair[0] + " -> " + pair[1]);
             assertEquals(ErrorCode.ILLEGAL_STATE_TRANSITION, ex.getErrorCode());
             assertEquals(pair[0], room.getStatus());
             assertEquals(everUsedBefore, room.isEverUsed());
+            assertEquals(reasonBefore, room.getMaintenanceReason());
         }
     }
 
