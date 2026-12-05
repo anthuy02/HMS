@@ -1,12 +1,18 @@
 package com.hms.domain.model;
 
+import com.hms.domain.annotation.Requirement;
+
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Token xác thực phiên đăng nhập (Khung Entity cho Phase P1, hành vi chi tiết ở Phase P5).
+ * Token xác thực phiên đăng nhập (BR-72, BR-73).
  */
 public final class AuthToken {
+    private static final Duration TOKEN_TTL = Duration.ofMinutes(30); // BR-72
+
     private final String tokenValue;
     private final UUID userId;
     private final Role role;
@@ -23,16 +29,27 @@ public final class AuthToken {
         this.revoked = revoked;
     }
 
-    public static AuthToken create(String tokenValue, UUID userId, Role role, Instant issuedAt, Instant expiresAt) {
-        return new AuthToken(tokenValue, userId, role, issuedAt, expiresAt, false);
+    @Requirement({"BR-72"})
+    public static AuthToken create(String tokenValue, UUID userId, Role role, Instant issuedAt) {
+        Objects.requireNonNull(tokenValue, "Giá trị token không được null");
+        Objects.requireNonNull(userId, "Mã người dùng không được null");
+        Objects.requireNonNull(role, "Vai trò không được null");
+        Objects.requireNonNull(issuedAt, "Thời điểm cấp token không được null");
+        // TODO(OPEN-29): Tự tính expiresAt = issuedAt + 30 phút trong domain theo BR-72
+        return new AuthToken(tokenValue, userId, role, issuedAt, issuedAt.plus(TOKEN_TTL), false);
     }
 
+    @Requirement({"BR-72", "BR-73"})
     public boolean isValid(Instant now) {
-        throw new UnsupportedOperationException("Phase P5");
+        Objects.requireNonNull(now, "Thời điểm hiện tại không được null");
+        // BR-73: Đã thu hồi -> false; BR-72: mốc mở (hợp lệ khi now < expiresAt, hết hạn khi now >= expiresAt)
+        return !this.revoked && now.isBefore(this.expiresAt);
     }
 
+    @Requirement({"BR-73"})
     public void revoke() {
-        throw new UnsupportedOperationException("Phase P5");
+        // TODO(OPEN-29): Idempotent khi gọi thu hồi lần hai
+        this.revoked = true;
     }
 
     public String getTokenValue() { return tokenValue; }

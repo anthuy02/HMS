@@ -9,13 +9,13 @@ public enum ErrorCode {
     INVALID_REPORT_PERIOD(400, "Kỳ báo cáo không hợp lệ hoặc vượt quá 366 ngày"),
     MISSING_IDEMPOTENCY_KEY(400, "Thiếu Idempotency-Key bắt buộc"),
 
-    // HTTP 403 - Forbidden (Phân quyền / Bảo vệ Admin)
+    // HTTP 403 - Forbidden (Phân quyền)
     FORBIDDEN_ACTION(403, "Không có quyền thực hiện hành động này"),
-    ADMIN_PROTECTION_VIOLATION(403, "Không được tự hạ quyền hoặc vô hiệu hóa tài khoản quản trị cuối cùng"),
 
-    // HTTP 409 - Conflict (Xung đột trạng thái / Hết phòng / Trùng lặp)
+    // HTTP 409 - Conflict (Xung đột trạng thái / Hết phòng / Trùng lặp / Bảo vệ Admin)
     ILLEGAL_STATE_TRANSITION(409, "Chuyển trạng thái không hợp lệ"),
     INVALID_OPERATION_STATE(409, "Trạng thái hiện tại không cho phép thực hiện thao tác này"),
+    ADMIN_PROTECTION_VIOLATION(409, "Không được tự hạ quyền hoặc vô hiệu hóa tài khoản quản trị cuối cùng"),
     ROOM_NOT_AVAILABLE(409, "Không còn phòng trống khả dụng"),
     ACTIVE_RESERVATIONS_EXIST(409, "Không thể thao tác vì còn đơn đặt phòng liên kết"),
     CONCURRENT_CONFLICT(409, "Xung đột thao tác đồng thời"),

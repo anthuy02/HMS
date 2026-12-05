@@ -1,11 +1,17 @@
 package com.hms.domain.model;
 
+import com.hms.domain.annotation.Requirement;
+
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 
 /**
- * Bản ghi Idempotency (Khung Entity cho Phase P1, hành vi chi tiết ở Phase P5).
+ * Bản ghi Idempotency (BR-90).
  */
 public final class IdempotencyRecord {
+    private static final Duration IDEMPOTENCY_TTL = Duration.ofHours(24); // BR-90
+
     private final String idempotencyKey;
     private final String requestHash;
     private final int responseStatus;
@@ -26,8 +32,11 @@ public final class IdempotencyRecord {
         return new IdempotencyRecord(idempotencyKey, requestHash, responseStatus, responseBodyJson, lockedTimestamp, createdAt);
     }
 
+    @Requirement({"BR-90"})
     public boolean isExpired(Instant now) {
-        throw new UnsupportedOperationException("Phase P5");
+        Objects.requireNonNull(now, "Thời điểm hiện tại không được null");
+        // BR-90, TODO(OPEN-30): mốc mở — còn hiệu lực khi now < createdAt + 24h, hết hạn khi now >= createdAt + 24h
+        return !now.isBefore(this.createdAt.plus(IDEMPOTENCY_TTL));
     }
 
     public String getIdempotencyKey() { return idempotencyKey; }
