@@ -25,7 +25,7 @@ HMS/
 ├── docs/                                            # TÀI LIỆU ĐẶC TẢ & HỢP ĐỒNG API
 │   ├── TEAM12_SRS.docx                              # Đặc tả yêu cầu phần mềm (UC-01 -> UC-13, Data Dictionary 15 bảng)
 │   ├── BR_v1.2.md                                   # Đặc tả quy tắc nghiệp vụ (BR-01 -> BR-124) & Phụ lục Seed Data
-│   ├── OPEN_ITEMS.md                                # Nhật ký chốt các điểm mở (OPEN-01 -> OPEN-18)
+│   ├── OPEN_ITEMS.md                                # Trỏ tới bảng điểm mở chung backend/hms-domain/docs/OPEN_ITEMS.md
 │   ├── Test_Plan_HMS.md                             # Kế hoạch kiểm thử theo chuẩn IEEE 29119 & RTM
 │   └── api-contract/
 │       └── openapi.yaml                             # Hợp đồng REST JSON, header Idempotency-Key & mã lỗi 400/401/403/409/422/502
@@ -70,7 +70,7 @@ HMS/
 │       │   │   │   │   ├── ReservationStatus.java   # CONFIRMED, CHECKED_IN, CHECKED_OUT, CANCELLED, NO_SHOW (BR-66)
 │       │   │   │   │   ├── GuestInfo.java           # Trim & validate tên 1..100, SĐT 9..11 số, email (BR-09, BR-27)
 │       │   │   │   │   ├── PricingSnapshot.java     # Chốt giá đêm, đêm lễ, voucher, tỷ lệ cọc/phí/VAT (BR-55)
-│       │   │   │   │   ├── Reservation.java         # Vòng đời, cập nhật deposit_paid & deposit_forfeited theo OPEN-17 (BR-21..27)
+│       │   │   │   │   ├── Reservation.java         # Vòng đời, cập nhật deposit_paid & deposit_forfeited theo OPEN-32 (BR-21..27)
 │       │   │   │   │   ├── DateRangeValidator.java  # validateNightly (BR-03, BR-62), validateHourly (BR-04, BR-07)
 │       │   │   │   │   ├── RoomAvailabilityChecker.java # Quét nhu cầu từng đêm/khung giờ theo loại phòng (BR-60, BR-61, BR-63)
 │       │   │   │   │   └── CancellationPolicy.java  # Tính H & mức hoàn cọc 100% / 50% / 0% (BR-21, BR-22)
@@ -98,13 +98,13 @@ HMS/
 │       │   │   │   └── service/
 │       │   │   │       ├── AuthAppService.java      # [F01] Login atomic counter (BR-78), logout, CRUD user & bảo vệ Admin cuối (BR-93, BR-94)
 │       │   │   │       ├── SystemConfigAppService.java # [UC-03] Tham số, ngày lễ, danh mục dịch vụ (BR-88, BR-89, BR-110)
-│       │   │   │       ├── RoomAppService.java      # [F02] Xóa mềm phòng; dọn cứng phòng deleted=TRUE trước khi xóa loại phòng (BR-102, OPEN-18)
+│       │   │   │       ├── RoomAppService.java      # [F02] Xóa mềm phòng; dọn cứng phòng deleted=TRUE trước khi xóa loại phòng (BR-102, OPEN-33)
 │       │   │   │       ├── VoucherAppService.java   # [UC-05] Quản lý voucher (BR-44)
 │       │   │   │       ├── ReservationAppService.java # [F03] SELECT FOR UPDATE room_types (BR-64/92), gán trước 1-1 (BR-08), đổi lịch, hủy, no-show
 │       │   │   │       ├── CheckInOutAppService.java# [F04/F05] Check-in (optimistic lock BR-82), số dư tạm tính BR-87, check-out 4 bước BR-91
 │       │   │   │       ├── ServiceChargeAppService.java # [F06] Ghi minibar, giặt ủi, hư hao vào đơn CHECKED_IN (BR-34..37)
 │       │   │   │       ├── CleaningTaskAppService.java  # [F06] Giao việc cho HOUSEKEEPER active, nhận & hoàn thành nguyên tử (BR-111..114)
-│       │   │   │       └── ReportAppService.java    # [F07] Doanh thu (actual_check_out_time), tiền hoàn (OPEN-16), cọc mất (OPEN-17), chặn Lễ tân (BR-120..124)
+│       │   │   │       └── ReportAppService.java    # [F07] Doanh thu (actual_check_out_time), tiền hoàn (OPEN-31), cọc mất (OPEN-32), chặn Lễ tân (BR-120..124)
 │       │   │   │
 │       │   │   ├── infrastructure/                  # TẦNG HẠ TẦNG (JPA, POSTGRES, MOCK GATEWAY, AUDIT LOG)
 │       │   │   │   ├── persistence/
