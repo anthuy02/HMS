@@ -56,6 +56,10 @@ class PaymentPolicyTest {
         assertVndEquals(1_055_558, policy.calcRefundOrCollect(BigDecimal.valueOf(370_371), BigDecimal.valueOf(1_425_929)));
         assertVndEquals(342_000, policy.calcRefundOrCollect(BigDecimal.valueOf(120_000), BigDecimal.valueOf(462_000)));
 
+        // P5-F03: Biên depositPaid = 0 (không cọc, thu đủ hoặc bằng 0)
+        assertVndEquals(100_000, policy.calcRefundOrCollect(BigDecimal.ZERO, BigDecimal.valueOf(100_000)));
+        assertVndEquals(0, policy.calcRefundOrCollect(BigDecimal.ZERO, BigDecimal.ZERO));
+
         // Precondition âm -> ValidationException(INVALID_PAYMENT_AMOUNT, 422)
         ValidationException exNegDep = assertThrows(ValidationException.class,
             () -> policy.calcRefundOrCollect(BigDecimal.valueOf(-1), BigDecimal.valueOf(100)));

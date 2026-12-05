@@ -191,5 +191,20 @@ class AuthorizationPolicyTest {
         ForbiddenException exRecNullTo = assertThrows(ForbiddenException.class,
             () -> policy.validateDashboardAccess(Role.RECEPTIONIST, today, null, now, ZONE));
         assertEquals(ErrorCode.FORBIDDEN_ACTION, exRecNullTo.getErrorCode());
+
+        // P5-F02: Biên chuyển ngày theo Asia/Ho_Chi_Minh (00:00:00 VN = 17:00 UTC hôm trước)
+        Instant startOfDayVn = vn(2026, 10, 15, 0, 0, 0);
+        assertDoesNotThrow(() -> policy.validateDashboardAccess(Role.RECEPTIONIST, today, today, startOfDayVn, ZONE));
+
+        ForbiddenException exUtcYesterday = assertThrows(ForbiddenException.class,
+            () -> policy.validateDashboardAccess(Role.RECEPTIONIST, yesterday, yesterday, startOfDayVn, ZONE));
+        assertEquals(ErrorCode.FORBIDDEN_ACTION, exUtcYesterday.getErrorCode());
+
+        Instant endOfDayVn = vn(2026, 10, 15, 23, 59, 59);
+        assertDoesNotThrow(() -> policy.validateDashboardAccess(Role.RECEPTIONIST, today, today, endOfDayVn, ZONE));
+
+        ForbiddenException exEndOfDayTomorrow = assertThrows(ForbiddenException.class,
+            () -> policy.validateDashboardAccess(Role.RECEPTIONIST, tomorrow, tomorrow, endOfDayVn, ZONE));
+        assertEquals(ErrorCode.FORBIDDEN_ACTION, exEndOfDayTomorrow.getErrorCode());
     }
 }

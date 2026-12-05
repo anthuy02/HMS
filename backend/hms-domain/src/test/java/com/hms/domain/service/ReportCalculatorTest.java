@@ -26,14 +26,68 @@ class ReportCalculatorTest {
     private static final Instant ISSUED_AT =
         ZonedDateTime.of(2026, 10, 15, 12, 0, 0, 0, BusinessZone.ZONE).toInstant();
 
-    private static Invoice invoiceWithTotal(long totalAmount) {
+    private static Invoice invoiceA() {
         InvoiceDraft draft = new InvoiceDraft(
             UUID.randomUUID(),
-            BigDecimal.valueOf(totalAmount),
-            BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-            BigDecimal.ZERO, BigDecimal.valueOf(totalAmount), BigDecimal.ZERO, BigDecimal.ZERO,
-            BigDecimal.valueOf(totalAmount), BigDecimal.ZERO, BigDecimal.valueOf(totalAmount),
-            BigDecimal.ZERO, BigDecimal.valueOf(totalAmount)
+            BigDecimal.valueOf(3_000_000),
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.valueOf(300_000),
+            BigDecimal.ZERO,
+            BigDecimal.valueOf(300_000),
+            BigDecimal.valueOf(200_000),
+            BigDecimal.valueOf(3_400_000),
+            BigDecimal.valueOf(170_000),
+            BigDecimal.valueOf(200_000),
+            BigDecimal.valueOf(3_770_000),
+            BigDecimal.valueOf(377_000),
+            BigDecimal.valueOf(4_147_000),
+            BigDecimal.valueOf(900_000),
+            BigDecimal.valueOf(3_247_000)
+        );
+        return Invoice.issueFrom(UUID.randomUUID(), draft, UUID.randomUUID(), ISSUED_AT);
+    }
+
+    private static Invoice invoiceC() {
+        InvoiceDraft draft = new InvoiceDraft(
+            UUID.randomUUID(),
+            BigDecimal.valueOf(1_000_000),
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.valueOf(1_000_000),
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.valueOf(300_000),
+            BigDecimal.valueOf(-300_000)
+        );
+        return Invoice.issueFrom(UUID.randomUUID(), draft, UUID.randomUUID(), ISSUED_AT);
+    }
+
+    private static Invoice invoiceD() {
+        InvoiceDraft draft = new InvoiceDraft(
+            UUID.randomUUID(),
+            BigDecimal.valueOf(1_234_570),
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.ZERO,
+            BigDecimal.valueOf(1_234_570),
+            BigDecimal.valueOf(61_729),
+            BigDecimal.ZERO,
+            BigDecimal.valueOf(1_296_299),
+            BigDecimal.valueOf(129_630),
+            BigDecimal.valueOf(1_425_929),
+            BigDecimal.valueOf(370_371),
+            BigDecimal.valueOf(1_055_558)
         );
         return Invoice.issueFrom(UUID.randomUUID(), draft, UUID.randomUUID(), ISSUED_AT);
     }
@@ -97,13 +151,15 @@ class ReportCalculatorTest {
     }
 
     @Test
-    @DisplayName("BR-122: sumRevenue danh sách rỗng, ví dụ C (total 0) và tổng nhiều hóa đơn A + D")
+    @DisplayName("BR-122 (P5-F01): sumRevenue dùng totalAmount thật từ ví dụ A, C, D (các trường khác nhau)")
     void sumRevenue_boundaries() {
         assertEquals(0, BigDecimal.ZERO.compareTo(calculator.sumRevenue(List.of())));
-        assertEquals(0, BigDecimal.ZERO.compareTo(calculator.sumRevenue(List.of(invoiceWithTotal(0)))));
+        assertEquals(0, BigDecimal.ZERO.compareTo(calculator.sumRevenue(List.of(invoiceC()))));
 
-        Invoice invA = invoiceWithTotal(4_147_000);
-        Invoice invD = invoiceWithTotal(1_425_929);
+        Invoice invA = invoiceA();
+        Invoice invC = invoiceC();
+        Invoice invD = invoiceD();
         assertEquals(0, BigDecimal.valueOf(5_572_929).compareTo(calculator.sumRevenue(List.of(invA, invD))));
+        assertEquals(0, BigDecimal.valueOf(5_572_929).compareTo(calculator.sumRevenue(List.of(invA, invC, invD))));
     }
 }
