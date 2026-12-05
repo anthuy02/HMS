@@ -22,7 +22,7 @@ File đi kèm:
 | Enum | `VARCHAR` + CHECK | JPA `@Enumerated(STRING)` |
 | Khóa lạc quan | `version BIGINT` trên users, rooms, reservations, cleaning_tasks | BR-92, BR-94, BR-114 |
 | Ràng buộc | Mỗi điều kiện nguyên tử là một ràng buộc có tên | Test chỉ ra đúng điều kiện bị vi phạm |
-| Xóa phòng | Xóa mềm (`deleted`), xóa cứng chỉ khi chưa từng dùng | SRS Table 5, BR-102, OPEN-18 |
+| Xóa phòng | Xóa mềm (`deleted`), xóa cứng chỉ khi chưa từng dùng | SRS Table 5, BR-102, OPEN-33 |
 | Hóa đơn | Bất biến sau ISSUED (trigger) | BR-54 |
 
 **Nguyên tắc:** ràng buộc CSDL là **lưới an toàn thứ hai**. Logic chính nằm ở domain (lớp thuần), CSDL chặn dữ liệu sai mà bug ở tầng service có thể lọt qua.
@@ -289,7 +289,7 @@ Số case test của từng ràng buộc xem `db/DB_REPORT.md`.
 - **Tính tiền (BR-02, BR-04, BR-10, BR-11, BR-20, BR-30 đến BR-42):** CSDL chỉ kiểm các tổng khớp nhau (BR-53).
 - **Mốc theo thời điểm hiện tại (BR-07, BR-21 đến BR-24, BR-62, BR-71, BR-80, hạn 24 giờ của BR-90):** phụ thuộc `ClockProvider`.
 - **Số lẻ thập phân (BR-44, BR-88):** `NUMERIC(n,2)` tự làm tròn giá trị có hơn 2 chữ số thập phân. Việc từ chối do domain làm.
-- **Số tiền cọc mất (BR-122):** suy từ `deposit_paid` của đơn có `deposit_forfeited` (OPEN-17).
+- **Số tiền cọc mất (BR-122):** suy từ `deposit_paid` của đơn có `deposit_forfeited` (OPEN-32).
 - **Phòng RESERVED liên kết đúng một đơn (BR-08; CSDL chỉ chặn đơn CANCELLED, NO_SHOW còn giữ phòng), Admin cuối cùng (BR-94), vai trò trong token khớp người dùng.**
 
 ## 7. Triển khai
@@ -302,6 +302,8 @@ Số case test của từng ràng buộc xem `db/DB_REPORT.md`.
 
 ## 8. Điểm mở đã chốt (Đạt, 21/11/2026)
 
-- **OPEN-16 (BR-122, BR-25):** `type` 4 giá trị không tách hoàn khi hủy với hoàn chênh lệch khi đổi lịch. Mặc định: dòng "tiền hoàn" = tổng `DEPOSIT_REFUND` và `CHECKOUT_REFUND` SUCCEEDED trong kỳ.
-- **OPEN-17 (BR-122, BR-21, BR-24):** cọc mất của đơn = `deposit_paid` của đơn CANCELLED/NO_SHOW có `deposit_forfeited = TRUE`, tính theo `cancelled_at` / `no_show_at`.
-- **OPEN-18 (BR-102, BR-61, BR-120):** xóa phòng là xóa mềm. Phòng `deleted` không tính nguồn cung, báo cáo; số phòng được dùng lại. Xóa cứng chỉ cho phòng AVAILABLE chưa từng dùng, để xóa được loại phòng.
+Số theo bảng điểm mở chung `backend/hms-domain/docs/OPEN_ITEMS.md`. Comment trong `V1__init_schema.sql` còn dùng số cũ (OPEN-17 là OPEN-32, OPEN-18 là OPEN-33); xem mục "Ánh xạ số cũ" của bảng đó.
+
+- **OPEN-31 (BR-122, BR-25):** `type` 4 giá trị không tách hoàn khi hủy với hoàn chênh lệch khi đổi lịch. Mặc định: dòng "tiền hoàn" = tổng `DEPOSIT_REFUND` và `CHECKOUT_REFUND` SUCCEEDED trong kỳ.
+- **OPEN-32 (BR-122, BR-21, BR-24):** cọc mất của đơn = `deposit_paid` của đơn CANCELLED/NO_SHOW có `deposit_forfeited = TRUE`, tính theo `cancelled_at` / `no_show_at`.
+- **OPEN-33 (BR-102, BR-61, BR-120):** xóa phòng là xóa mềm. Phòng `deleted` không tính nguồn cung, báo cáo; số phòng được dùng lại. Xóa cứng chỉ cho phòng AVAILABLE chưa từng dùng, để xóa được loại phòng.
