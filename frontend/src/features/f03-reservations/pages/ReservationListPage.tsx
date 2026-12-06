@@ -1,39 +1,38 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { CreditCard, DoorOpen, XCircle } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
 import { roomService } from '../../../api/services/room.service';
 import { Reservation } from '../../../types/reservation.types';
 import { BookingForm } from '../components/BookingForm';
+import { Modal, ModalSection } from '../../../components/common/Modal';
+import { SearchInput, LuxurySelect, Pagination } from '../../../components/common/FormControls';
+import { LuxuryDateRangePicker } from '../../../components/common/CalendarPicker';
+import { Button } from '../../../components/common/Button';
+import { useNotification } from '../../../app/providers/NotificationProvider';
+import { exportToExcel } from '../../../utils/exportExcel';
 
 export const ReservationListPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { notify } = useNotification();
 
   // Modal states
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
+  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [viewDetailRes, setViewDetailRes] = useState<Reservation | null>(null);
 
   // Business Action Modals
-  const [rescheduleRes, setRescheduleRes] = useState<Reservation | null>(null);
-  const [newCheckIn, setNewCheckIn] = useState('');
-  const [newCheckOut, setNewCheckOut] = useState('');
-
   const [cancelRes, setCancelRes] = useState<Reservation | null>(null);
-
-  const [editGuestRes, setEditGuestRes] = useState<Reservation | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [editEmail, setEditEmail] = useState('');
 
   const [preAssignRes, setPreAssignRes] = useState<Reservation | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState('');
 
-  const [moreActionResId, setMoreActionResId] = useState<string | null>(null);
-
   // Filter & Search states
   const [activeTab, setActiveTab] = useState<'ALL' | 'CHECKED_IN' | 'PENDING_TODAY' | 'PENDING_PAYMENT' | 'CANCELLED'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [dateRange, setDateRange] = useState<{ startDate: string; endDate: string }>({ startDate: '', endDate: '' });
   const [roomTypeFilter, setRoomTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -50,84 +49,77 @@ export const ReservationListPage: React.FC = () => {
   });
 
   // Action Handlers
-  const handleReschedule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rescheduleRes) return;
-    try {
-      await reservationService.rescheduleReservation(rescheduleRes.id, newCheckIn, newCheckOut);
-      setRescheduleRes(null);
-      queryClient.invalidateQueries({ queryKey: ['reservations'] });
-      queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      alert('Đổi lịch thành công! Cọc đã được điều chỉnh tự động qua hệ thống.');
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi đổi lịch');
-    }
-  };
-
   const handleCancel = async () => {
     if (!cancelRes) return;
     try {
+      const code = cancelRes.reservationCode;
       const result = await reservationService.cancelReservation(cancelRes.id);
       setCancelRes(null);
       queryClient.invalidateQueries({ queryKey: ['reservations'] });
       queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      alert(`Hủy phòng thành công! Tỷ lệ hoàn cọc: ${result.refundPercentLabel} (${result.refundAmount.toLocaleString()} VNĐ).`);
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi hủy đơn');
-    }
-  };
-
-  const handleEditGuest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editGuestRes) return;
-    try {
-      await reservationService.updateGuestProfile(editGuestRes.id, {
-        fullName: editName,
-        phone: editPhone,
-        email: editEmail,
+      notify({
+        title: `Đã hủy đơn ${code}`,
+        message: `Tỷ lệ hoàn cọc: ${result.refundPercentLabel} (${result.refundAmount.toLocaleString('vi-VN')} VNĐ).`,
+        type: 'warning',
+        addToCenter: true,
       });
-      setEditGuestRes(null);
-      queryClient.invalidateQueries({ queryKey: ['reservations'] });
-      alert('Cập nhật thông tin khách hàng thành công!');
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi cập nhật');
+      notify({ title: 'Lỗi khi hủy đơn', message: err.message || 'Không thể hủy đơn.', type: 'error' });
     }
   };
 
   const handlePreAssign = async () => {
     if (!preAssignRes || !selectedRoomId) return;
     try {
+      const code = preAssignRes.reservationCode;
       await reservationService.preAssignRoom(preAssignRes.id, selectedRoomId);
       setPreAssignRes(null);
       setSelectedRoomId('');
       queryClient.invalidateQueries({ queryKey: ['reservations'] });
       queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      alert('Gán phòng trước thành công (Phòng chuyển sang RESERVED)!');
+      notify({
+        title: 'Gán phòng trước thành công',
+        message: `Đơn ${code} đã được gán phòng (trạng thái RESERVED).`,
+        type: 'success',
+        addToCenter: true,
+      });
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi gán phòng');
+      notify({ title: 'Lỗi khi gán phòng', message: err.message || 'Không thể gán phòng.', type: 'error' });
     }
   };
 
   const handleExportExcel = () => {
-    const csvHeader = 'Mã Đặt Phòng,Khách Hàng,Phòng,Ngày Nhận,Ngày Trả,Tổng Tiền (VNĐ),Trạng Thái\n';
-    const csvRows = filteredReservations.map((r) => {
-      const roomStr = r.roomNumber ? `Phòng ${r.roomNumber}` : 'Chưa gán';
-      return `"${r.reservationCode}","${r.guestInfo.fullName}","${roomStr}","${r.checkInDate}","${r.checkOutDate}","${r.totalPrice || r.snapNightlyRate}","${r.status}"`;
-    }).join('\n');
-
-    const blob = new Blob(['\uFEFF' + csvHeader + csvRows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `Danh_sach_dat_phong_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (filteredReservations.length === 0) {
+      notify({ title: 'Không có dữ liệu', message: 'Không có đơn đặt phòng phù hợp để xuất Excel.', type: 'warning' });
+      return;
+    }
+    exportToExcel(
+      'danh-sach-dat-phong',
+      'Danh sách Đặt phòng HMS',
+      [
+        { header: 'Mã Đặt Phòng', accessor: (r) => r.reservationCode },
+        { header: 'Khách Hàng', accessor: (r) => r.guestInfo.fullName },
+        { header: 'Số Điện Thoại', accessor: (r) => r.guestInfo.phone },
+        { header: 'Phòng', accessor: (r) => (r.roomNumber ? `Phòng ${r.roomNumber}` : 'Chưa gán') },
+        { header: 'Hạng Phòng', accessor: (r) => r.roomType },
+        { header: 'Ngày Nhận', accessor: (r) => r.checkInDate },
+        { header: 'Ngày Trả', accessor: (r) => r.checkOutDate },
+        { header: 'Tổng Tiền (VNĐ)', accessor: (r) => r.totalPrice || r.snapNightlyRate * 2, isNumeric: true },
+        { header: 'Trạng Thái', accessor: (r) => r.status },
+      ],
+      filteredReservations
+    );
+    notify({
+      title: 'Xuất Excel thành công',
+      message: `Đã xuất ${filteredReservations.length} đơn đặt phòng sang tệp bảng tính (.xls).`,
+      type: 'success',
+    });
   };
 
   const handleResetFilters = () => {
     setActiveTab('ALL');
     setSearchQuery('');
+    setDateRange({ startDate: '', endDate: '' });
     setRoomTypeFilter('ALL');
     setStatusFilter('ALL');
     setCurrentPage(1);
@@ -151,15 +143,31 @@ export const ReservationListPage: React.FC = () => {
         if (!codeMatch && !nameMatch && !roomMatch) return false;
       }
 
-      // 3. Room type filter
+      // 3. Date range filter
+      if (dateRange.startDate && r.checkInDate < dateRange.startDate) return false;
+      if (dateRange.endDate && r.checkInDate > dateRange.endDate) return false;
+
+      // 4. Room type filter
       if (roomTypeFilter !== 'ALL' && r.roomType !== roomTypeFilter) return false;
 
-      // 4. Status filter
+      // 5. Status filter
       if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
 
       return true;
     });
-  }, [reservations, activeTab, searchQuery, roomTypeFilter, statusFilter]);
+  }, [reservations, activeTab, searchQuery, dateRange, roomTypeFilter, statusFilter]);
+
+  const PAGE_SIZE = 8;
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, searchQuery, dateRange, roomTypeFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredReservations.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedReservations = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredReservations.slice(start, start + PAGE_SIZE);
+  }, [filteredReservations, safePage]);
 
   // Status Badge Renderer matching Figma colors
   const renderStatusBadge = (r: Reservation) => {
@@ -286,7 +294,7 @@ export const ReservationListPage: React.FC = () => {
         <div>
           <h1
             style={{
-              fontFamily: '"Playfair Display", Georgia, serif',
+              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
               fontSize: '32px',
               fontWeight: 700,
               color: '#482e24',
@@ -299,7 +307,7 @@ export const ReservationListPage: React.FC = () => {
           </h1>
           <p
             style={{
-              fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
               fontSize: '13.5px',
               color: '#73675e',
               margin: 0,
@@ -364,7 +372,7 @@ export const ReservationListPage: React.FC = () => {
       {/* ─────────────────────────────────────────────────────────────
           2. STATUS FILTER TABS (5 Horizontal Pills matching Figma)
          ───────────────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="hms-fade-up" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
         {/* Tab 1: Tất cả */}
         <button
           onClick={() => setActiveTab('ALL')}
@@ -540,119 +548,60 @@ export const ReservationListPage: React.FC = () => {
           3. SEARCH & FILTER CONTROLS BAR (Matching Figma)
          ───────────────────────────────────────────────────────────── */}
       <div
+        className="hms-fade-up"
         style={{
+          animationDelay: '80ms',
           display: 'flex',
           gap: '12px',
           alignItems: 'center',
           flexWrap: 'wrap',
         }}
       >
-        {/* Search input with search icon */}
-        <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '220px' }}>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#8c7a6b"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
-          >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm kiếm mã, khách hàng..."
-            style={{
-              width: '100%',
-              padding: '9px 12px 9px 36px',
-              backgroundColor: '#faf7f2',
-              border: '1px solid #ede8de',
-              borderRadius: '8px',
-              fontSize: '13px',
-              color: '#482e24',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Tìm kiếm mã, khách hàng..."
+        />
 
         {/* Date Range Selector */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 14px',
-            backgroundColor: '#faf7f2',
-            border: '1px solid #ede8de',
-            borderRadius: '8px',
-            fontSize: '13px',
-            color: '#482e24',
-            fontWeight: 500,
-            cursor: 'pointer',
-          }}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#95785c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
-          <span>01/10/2026 - 31/10/2026</span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8c7a6b" strokeWidth="2">
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </div>
+        <LuxuryDateRangePicker
+          variant="filter"
+          startDate={dateRange.startDate}
+          endDate={dateRange.endDate}
+          onChange={setDateRange}
+          placeholder="Tất cả thời gian"
+          presets={[
+            { label: 'Tháng 10/2026', startDate: '2026-10-01', endDate: '2026-10-31' },
+            { label: 'Tháng 11/2026', startDate: '2026-11-01', endDate: '2026-11-30' },
+          ]}
+          containerStyle={{ minWidth: '220px' }}
+        />
 
         {/* Room Type Dropdown */}
-        <select
+        <LuxurySelect
+          variant="filter"
           value={roomTypeFilter}
           onChange={(e) => setRoomTypeFilter(e.target.value)}
-          style={{
-            padding: '9px 14px',
-            backgroundColor: '#faf7f2',
-            border: '1px solid #ede8de',
-            borderRadius: '8px',
-            fontSize: '13px',
-            color: '#482e24',
-            fontWeight: 500,
-            cursor: 'pointer',
-            outline: 'none',
-          }}
-        >
-          <option value="ALL">Tất cả loại phòng</option>
-          <option value="STANDARD">STANDARD</option>
-          <option value="DELUXE">DELUXE</option>
-          <option value="SUITE">SUITE</option>
-        </select>
+          options={[
+            { value: 'ALL', label: 'Tất cả loại phòng' },
+            { value: 'STANDARD', label: 'STANDARD' },
+            { value: 'DELUXE', label: 'DELUXE' },
+            { value: 'SUITE', label: 'SUITE' },
+          ]}
+        />
 
         {/* Status Dropdown */}
-        <select
+        <LuxurySelect
+          variant="filter"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          style={{
-            padding: '9px 14px',
-            backgroundColor: '#faf7f2',
-            border: '1px solid #ede8de',
-            borderRadius: '8px',
-            fontSize: '13px',
-            color: '#482e24',
-            fontWeight: 500,
-            cursor: 'pointer',
-            outline: 'none',
-          }}
-        >
-          <option value="ALL">Tất cả trạng thái</option>
-          <option value="CHECKED_IN">Đã nhận phòng</option>
-          <option value="CONFIRMED">Chờ nhận phòng</option>
-          <option value="CANCELLED">Đã hủy</option>
-        </select>
+          options={[
+            { value: 'ALL', label: 'Tất cả trạng thái' },
+            { value: 'CHECKED_IN', label: 'Đã nhận phòng' },
+            { value: 'CONFIRMED', label: 'Chờ nhận phòng' },
+            { value: 'CANCELLED', label: 'Đã hủy' },
+          ]}
+        />
 
         {/* Refresh / Reset Button */}
         <button
@@ -683,7 +632,9 @@ export const ReservationListPage: React.FC = () => {
           4. MAIN DATA TABLE (Matching Figma columns & visual styles)
          ───────────────────────────────────────────────────────────── */}
       <div
+        className="hms-fade-up"
         style={{
+          animationDelay: '150ms',
           backgroundColor: '#ffffff',
           borderRadius: '12px',
           border: '1px solid #ede8de',
@@ -722,20 +673,20 @@ export const ReservationListPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredReservations.length === 0 ? (
+              {paginatedReservations.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#8c7a6b', fontSize: '13px' }}>
                     Không tìm thấy đơn đặt phòng nào phù hợp với bộ lọc.
                   </td>
                 </tr>
               ) : (
-                filteredReservations.map((r) => {
-                  const isMoreOpen = moreActionResId === r.id;
-
+                paginatedReservations.map((r, rowIdx) => {
                   return (
                     <tr
                       key={r.id}
+                      className="hms-row-animate"
                       style={{
+                        animationDelay: `${rowIdx * 40}ms`,
                         borderBottom: '1px solid #f6f2ec',
                         transition: 'background-color 0.12s ease',
                       }}
@@ -782,31 +733,45 @@ export const ReservationListPage: React.FC = () => {
                         {renderStatusBadge(r)}
                       </td>
 
-                      {/* 8. Thao tác (Pencil, Eye, Three-dots) */}
-                      <td style={{ padding: '14px 16px', textAlign: 'right', position: 'relative' }}>
+                      {/* 8. Thao tác (Chỉnh sửa, Xem chi tiết, Bảng kê & Thanh toán) */}
+                      <td style={{ padding: '14px 16px', textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                          {/* 1. Pencil: Chỉnh sửa / Đổi lịch */}
+                          {/* 1. Pencil: Chỉnh sửa đặt phòng */}
                           <button
-                            title="Sửa thông tin / Đổi lịch"
+                            title="Chỉnh sửa đặt phòng"
                             onClick={() => {
-                              if (r.status === 'CONFIRMED' && r.bookingType === 'NIGHTLY') {
-                                setRescheduleRes(r);
-                                setNewCheckIn(r.checkInDate);
-                                setNewCheckOut(r.checkOutDate);
-                              } else {
-                                setEditGuestRes(r);
-                                setEditName(r.guestInfo.fullName);
-                                setEditPhone(r.guestInfo.phone);
-                                setEditEmail(r.guestInfo.email || '');
+                              if (r.status === 'CANCELLED' || r.status === 'CHECKED_OUT') {
+                                notify({
+                                  title: 'Không thể chỉnh sửa',
+                                  message: `Đơn ${r.reservationCode} đã kết thúc hoặc đã hủy.`,
+                                  type: 'warning',
+                                });
+                                return;
                               }
+                              setEditingReservation(r);
                             }}
                             style={{
                               background: 'none',
                               border: 'none',
-                              padding: '4px',
-                              cursor: 'pointer',
-                              color: '#73675e',
-                              borderRadius: '4px',
+                              padding: '5px',
+                              cursor: r.status === 'CANCELLED' || r.status === 'CHECKED_OUT' ? 'not-allowed' : 'pointer',
+                              color: r.status === 'CANCELLED' || r.status === 'CHECKED_OUT' ? '#c5b8ac' : '#73675e',
+                              borderRadius: '6px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              transition: 'background-color 0.14s ease, color 0.14s ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              if (r.status !== 'CANCELLED' && r.status !== 'CHECKED_OUT') {
+                                e.currentTarget.style.backgroundColor = '#f5efe6';
+                                e.currentTarget.style.color = '#482e24';
+                              }
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.backgroundColor = 'transparent';
+                              e.currentTarget.style.color =
+                                r.status === 'CANCELLED' || r.status === 'CHECKED_OUT' ? '#c5b8ac' : '#73675e';
                             }}
                           >
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -821,10 +786,22 @@ export const ReservationListPage: React.FC = () => {
                             style={{
                               background: 'none',
                               border: 'none',
-                              padding: '4px',
+                              padding: '5px',
                               cursor: 'pointer',
                               color: '#73675e',
-                              borderRadius: '4px',
+                              borderRadius: '6px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              transition: 'background-color 0.14s ease, color 0.14s ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.backgroundColor = '#f5efe6';
+                              e.currentTarget.style.color = '#482e24';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.backgroundColor = 'transparent';
+                              e.currentTarget.style.color = '#73675e';
                             }}
                           >
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -833,137 +810,34 @@ export const ReservationListPage: React.FC = () => {
                             </svg>
                           </button>
 
-                          {/* 3. Three-dots: Menu thao tác thêm */}
+                          {/* 3. Bảng kê & Thanh toán trực tiếp */}
                           <button
-                            title="Thao tác khác"
-                            onClick={() => setMoreActionResId(isMoreOpen ? null : r.id)}
+                            title="Bảng kê & Thanh toán"
+                            onClick={() => navigate('/billing')}
                             style={{
                               background: 'none',
                               border: 'none',
-                              padding: '4px',
+                              padding: '5px',
                               cursor: 'pointer',
                               color: '#73675e',
-                              borderRadius: '4px',
+                              borderRadius: '6px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              transition: 'background-color 0.14s ease, color 0.14s ease',
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.backgroundColor = '#f5efe6';
+                              e.currentTarget.style.color = '#482e24';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.backgroundColor = 'transparent';
+                              e.currentTarget.style.color = '#73675e';
                             }}
                           >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <circle cx="12" cy="12" r="1" />
-                              <circle cx="12" cy="5" r="1" />
-                              <circle cx="12" cy="19" r="1" />
-                            </svg>
+                            <CreditCard size={16} />
                           </button>
                         </div>
-
-                        {/* More Action Popup Menu */}
-                        {isMoreOpen && (
-                          <div
-                            style={{
-                              position: 'absolute',
-                              right: '16px',
-                              top: '40px',
-                              backgroundColor: '#ffffff',
-                              border: '1px solid #ede8de',
-                              borderRadius: '8px',
-                              boxShadow: '0 8px 24px rgba(72, 46, 36, 0.12)',
-                              padding: '6px',
-                              zIndex: 50,
-                              minWidth: '170px',
-                              textAlign: 'left',
-                            }}
-                          >
-                            {/* Option 1: Sửa thông tin khách */}
-                            <button
-                              onClick={() => {
-                                setMoreActionResId(null);
-                                setEditGuestRes(r);
-                                setEditName(r.guestInfo.fullName);
-                                setEditPhone(r.guestInfo.phone);
-                                setEditEmail(r.guestInfo.email || '');
-                              }}
-                              style={{
-                                width: '100%',
-                                padding: '6px 10px',
-                                border: 'none',
-                                background: 'none',
-                                textAlign: 'left',
-                                fontSize: '12px',
-                                color: '#482e24',
-                                cursor: 'pointer',
-                                borderRadius: '4px',
-                              }}
-                            >
-                              Sửa thông tin khách
-                            </button>
-
-                            {/* Option 2: Gán phòng trước nếu chưa có */}
-                            {!r.roomId && (
-                              <button
-                                onClick={() => {
-                                  setMoreActionResId(null);
-                                  setPreAssignRes(r);
-                                  setSelectedRoomId('');
-                                }}
-                                style={{
-                                  width: '100%',
-                                  padding: '6px 10px',
-                                  border: 'none',
-                                  background: 'none',
-                                  textAlign: 'left',
-                                  fontSize: '12px',
-                                  color: '#16a34a',
-                                  cursor: 'pointer',
-                                  borderRadius: '4px',
-                                }}
-                              >
-                                Gán phòng trước (BR-08)
-                              </button>
-                            )}
-
-                            {/* Option 3: Hủy phòng nếu chưa check-in */}
-                            {r.status === 'CONFIRMED' && (
-                              <button
-                                onClick={() => {
-                                  setMoreActionResId(null);
-                                  setCancelRes(r);
-                                }}
-                                style={{
-                                  width: '100%',
-                                  padding: '6px 10px',
-                                  border: 'none',
-                                  background: 'none',
-                                  textAlign: 'left',
-                                  fontSize: '12px',
-                                  color: '#ba1a1a',
-                                  cursor: 'pointer',
-                                  borderRadius: '4px',
-                                }}
-                              >
-                                Hủy đơn hoàn cọc (BR-21)
-                              </button>
-                            )}
-
-                            {/* Option 4: Chuyển tới thanh toán */}
-                            <button
-                              onClick={() => {
-                                setMoreActionResId(null);
-                                navigate('/billing/INV-001');
-                              }}
-                              style={{
-                                width: '100%',
-                                padding: '6px 10px',
-                                border: 'none',
-                                background: 'none',
-                                textAlign: 'left',
-                                fontSize: '12px',
-                                color: '#95785c',
-                                cursor: 'pointer',
-                                borderRadius: '4px',
-                              }}
-                            >
-                              Bảng kê &amp; Thanh toán
-                            </button>
-                          </div>
-                        )}
                       </td>
                     </tr>
                   );
@@ -974,386 +848,189 @@ export const ReservationListPage: React.FC = () => {
         </div>
 
         {/* ─────────────────────────────────────────────────────────────
-            5. TABLE FOOTER / PAGINATION (Matching Figma)
+            5. TABLE FOOTER / PAGINATION (Dynamic)
            ───────────────────────────────────────────────────────────── */}
-        <div
-          style={{
-            padding: '14px 20px',
-            backgroundColor: '#ffffff',
-            borderTop: '1px solid #ede8de',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
-          {/* Left info label */}
-          <span style={{ fontSize: '12.5px', color: '#73675e', fontFamily: '"Nimbus Sans", sans-serif' }}>
-            Hiển thị <b>1 - {filteredReservations.length}</b> trong <b>124</b> đơn đặt phòng
-          </span>
-
-          {/* Right pagination controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            {/* Prev button */}
-            <button
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: '1px solid #ede8de',
-                backgroundColor: '#faf7f2',
-                color: '#482e24',
-                fontSize: '13px',
-                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-                opacity: currentPage === 1 ? 0.5 : 1,
-              }}
-            >
-              &lt;
-            </button>
-
-            {/* Page 1 (Active) */}
-            <button
-              onClick={() => setCurrentPage(1)}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: 'none',
-                backgroundColor: currentPage === 1 ? '#301910' : '#faf7f2',
-                color: currentPage === 1 ? '#ffffff' : '#482e24',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              1
-            </button>
-
-            {/* Page 2 */}
-            <button
-              onClick={() => setCurrentPage(2)}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: '1px solid #ede8de',
-                backgroundColor: currentPage === 2 ? '#301910' : '#faf7f2',
-                color: currentPage === 2 ? '#ffffff' : '#482e24',
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
-            >
-              2
-            </button>
-
-            {/* Page 3 */}
-            <button
-              onClick={() => setCurrentPage(3)}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: '1px solid #ede8de',
-                backgroundColor: '#faf7f2',
-                color: '#482e24',
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
-            >
-              3
-            </button>
-
-            {/* Page 4 */}
-            <button
-              onClick={() => setCurrentPage(4)}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: '1px solid #ede8de',
-                backgroundColor: '#faf7f2',
-                color: '#482e24',
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
-            >
-              4
-            </button>
-
-            {/* Page 5 */}
-            <button
-              onClick={() => setCurrentPage(5)}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: '1px solid #ede8de',
-                backgroundColor: '#faf7f2',
-                color: '#482e24',
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
-            >
-              5
-            </button>
-
-            {/* Next button */}
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(5, p + 1))}
-              style={{
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '6px',
-                border: '1px solid #ede8de',
-                backgroundColor: '#faf7f2',
-                color: '#482e24',
-                fontSize: '13px',
-                cursor: 'pointer',
-              }}
-            >
-              &gt;
-            </button>
-          </div>
-        </div>
+        <Pagination
+          currentPage={safePage}
+          totalItems={filteredReservations.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="đơn đặt phòng"
+          onPageChange={setCurrentPage}
+        />
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
           6. MODALS & WORKFLOWS (BR-04, BR-21, BR-25, BR-27, BR-08)
          ───────────────────────────────────────────────────────────── */}
 
-      {/* Modal 1: Booking Form (Nightly & Hourly) */}
-      <BookingForm
-        isOpen={isBookingModalOpen}
-        onClose={() => setIsBookingModalOpen(false)}
-        onSuccess={() => {
-          setIsBookingModalOpen(false);
-          queryClient.invalidateQueries({ queryKey: ['reservations'] });
-          queryClient.invalidateQueries({ queryKey: ['rooms'] });
-        }}
-      />
+      {/* Modal 1: Tạo / Chỉnh sửa đặt phòng (Figma SCR-RES-02) */}
+      {(isBookingModalOpen || editingReservation) && (
+        <BookingForm
+          isOpen={Boolean(isBookingModalOpen || editingReservation)}
+          initialReservation={editingReservation}
+          onClose={() => {
+            setIsBookingModalOpen(false);
+            setEditingReservation(null);
+          }}
+          onSuccess={() => {
+            setIsBookingModalOpen(false);
+            setEditingReservation(null);
+            queryClient.invalidateQueries({ queryKey: ['reservations'] });
+            queryClient.invalidateQueries({ queryKey: ['rooms'] });
+          }}
+        />
+      )}
 
       {/* Modal 2: View Detail Preview */}
-      {viewDetailRes && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', width: '100%', maxWidth: '480px', padding: '24px', boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}>
-            <h3 style={{ fontFamily: '"Playfair Display", serif', fontSize: '20px', fontWeight: 700, color: '#482e24', marginBottom: '14px' }}>
-              Chi tiết Đơn {viewDetailRes.reservationCode}
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', marginBottom: '18px', backgroundColor: '#fdfbf7', padding: '14px', borderRadius: '8px', border: '1px solid #ede8de' }}>
-              <div>Khách hàng: <b>{viewDetailRes.guestInfo.fullName}</b></div>
+      <Modal
+        isOpen={Boolean(viewDetailRes)}
+        onClose={() => setViewDetailRes(null)}
+        title={`Chi tiết Đơn ${viewDetailRes?.reservationCode || ''}`}
+        badge={viewDetailRes?.status}
+        maxWidth="540px"
+        footer={
+          viewDetailRes && (
+            <>
+              {!viewDetailRes.roomId && viewDetailRes.status === 'CONFIRMED' && (
+                <Button
+                  variant="outline"
+                  icon={<DoorOpen size={14} />}
+                  onClick={() => {
+                    const target = viewDetailRes;
+                    setViewDetailRes(null);
+                    setPreAssignRes(target);
+                    setSelectedRoomId('');
+                  }}
+                >
+                  Gán phòng trước
+                </Button>
+              )}
+              {viewDetailRes.status === 'CONFIRMED' && (
+                <Button
+                  variant="danger"
+                  icon={<XCircle size={14} />}
+                  onClick={() => {
+                    const target = viewDetailRes;
+                    setViewDetailRes(null);
+                    setCancelRes(target);
+                  }}
+                >
+                  Hủy đơn
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                icon={<CreditCard size={14} />}
+                onClick={() => {
+                  setViewDetailRes(null);
+                  navigate('/billing');
+                }}
+              >
+                Bảng kê &amp; Thanh toán
+              </Button>
+              <Button variant="outline" onClick={() => setViewDetailRes(null)}>
+                Đóng
+              </Button>
+            </>
+          )
+        }
+      >
+        {viewDetailRes && (
+          <ModalSection title="Thông tin đặt phòng">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', color: '#362118' }}>
+              <div>Khách hàng: <b>{viewDetailRes.guestInfo.fullName}</b> {viewDetailRes.vipGuest ? ' - VIP' : ''}</div>
               <div>Số điện thoại: <b>{viewDetailRes.guestInfo.phone}</b></div>
               <div>Email: <b>{viewDetailRes.guestInfo.email || 'Không có'}</b></div>
-              <div>Phòng gán: <b>{viewDetailRes.roomNumber ? `Phòng ${viewDetailRes.roomNumber} (${viewDetailRes.roomType})` : 'Chưa gán'}</b></div>
-              <div>Thời gian: <b>{viewDetailRes.checkInDate} &rarr; {viewDetailRes.checkOutDate}</b></div>
-              <div>Số khách: <b>{viewDetailRes.guestCount} người</b></div>
+              <div>Loại hình: <b>{viewDetailRes.bookingType === 'HOURLY' ? 'Theo giờ' : 'Theo đêm'}</b></div>
+              <div>Phòng gán: <b>{viewDetailRes.roomNumber ? `Phòng ${viewDetailRes.roomNumber} - ${viewDetailRes.roomType}` : `Chưa gán - ${viewDetailRes.roomType}`}</b></div>
+              <div>
+                Thời gian:{' '}
+                <b>
+                  {viewDetailRes.checkInDate.split('-').reverse().join('/')} &rarr;{' '}
+                  {viewDetailRes.checkOutDate.split('-').reverse().join('/')}
+                  {viewDetailRes.bookingType === 'HOURLY' && viewDetailRes.hourlyStartTime
+                    ? ` • ${viewDetailRes.hourlyStartTime} - ${viewDetailRes.hourlyDurationHours || 2} giờ`
+                    : ''}
+                </b>
+              </div>
+              <div>
+                Số khách: <b>{viewDetailRes.adultCount} người lớn, {viewDetailRes.child6to11Count} trẻ em 6-11t, {viewDetailRes.childUnder6Count} trẻ em &lt;6t</b>
+              </div>
+              {viewDetailRes.snapVoucherCode && (
+                <div>Mã khuyến mãi: <b>{viewDetailRes.snapVoucherCode}</b></div>
+              )}
+              {viewDetailRes.notes && (
+                <div>Ghi chú: <b>{viewDetailRes.notes}</b></div>
+              )}
               <div>Tổng tiền phòng: <b>{formatPrice(viewDetailRes.totalPrice || viewDetailRes.snapNightlyRate * 2)} VNĐ</b></div>
               <div>Cọc đã đóng: <b>{formatPrice(viewDetailRes.depositPaid)} VNĐ</b></div>
               <div>Trạng thái đơn: <b>{viewDetailRes.status}</b></div>
             </div>
+          </ModalSection>
+        )}
+      </Modal>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setViewDetailRes(null)} style={{ padding: '8px 18px', borderRadius: '8px', border: '1px solid #d9d5cc', background: '#fff', color: '#482e24', fontWeight: 600 }}>
-                Đóng
-              </button>
-            </div>
-          </div>
+      {/* Modal 3: Hủy phòng hoàn cọc */}
+      <Modal
+        isOpen={Boolean(cancelRes)}
+        onClose={() => setCancelRes(null)}
+        title={`Xác Nhận Hủy Đơn ${cancelRes?.reservationCode || ''}`}
+        subtitle="Quy tắc hoàn tiền cọc tự động theo thời gian thông báo"
+        maxWidth="460px"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setCancelRes(null)}>
+              Giữ đơn
+            </Button>
+            <Button variant="danger" onClick={handleCancel}>
+              Xác nhận Hủy phòng
+            </Button>
+          </>
+        }
+      >
+        <div style={{ padding: '12px 14px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', fontSize: '12.5px', color: '#991b1b', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+          <div>&bull; Trước &ge; 24h: Hoàn lại 100% tiền cọc</div>
+          <div>&bull; Từ 12h - 24h: Hoàn lại 50% tiền cọc</div>
+          <div>&bull; Dưới 12h: Không hoàn cọc</div>
         </div>
-      )}
-
-      {/* Modal 3: Đổi lịch (BR-25) */}
-      {rescheduleRes && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', width: '100%', maxWidth: '440px', padding: '24px' }}>
-            <h3 style={{ fontFamily: '"Playfair Display", serif', fontSize: '18px', fontWeight: 700, color: '#482e24', marginBottom: '8px' }}>
-              [BR-25] Đổi Lịch Đơn {rescheduleRes.reservationCode}
-            </h3>
-            <p style={{ fontSize: '12.5px', color: '#73675e', marginBottom: '16px' }}>
-              Áp dụng cho đơn Nightly trước giờ nhận phòng &ge; 24h. Hệ thống tự động bù trừ tiền cọc.
-            </p>
-
-            <form onSubmit={handleReschedule} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#482e24' }}>Ngày nhận phòng mới</label>
-                <input
-                  type="date"
-                  required
-                  value={newCheckIn}
-                  onChange={(e) => setNewCheckIn(e.target.value)}
-                  style={{ width: '100%', padding: '8px', border: '1px solid #d9d5cc', borderRadius: '6px', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#482e24' }}>Ngày trả phòng mới</label>
-                <input
-                  type="date"
-                  required
-                  value={newCheckOut}
-                  onChange={(e) => setNewCheckOut(e.target.value)}
-                  style={{ width: '100%', padding: '8px', border: '1px solid #d9d5cc', borderRadius: '6px', fontSize: '13px' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
-                <button type="button" onClick={() => setRescheduleRes(null)} style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #d9d5cc', background: '#fff' }}>
-                  Hủy
-                </button>
-                <button type="submit" style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#482e24', color: '#fff', fontWeight: 600 }}>
-                  Xác nhận đổi lịch
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 4: Hủy phòng hoàn cọc (BR-21) */}
-      {cancelRes && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', width: '100%', maxWidth: '440px', padding: '24px' }}>
-            <h3 style={{ fontFamily: '"Playfair Display", serif', fontSize: '18px', fontWeight: 700, color: '#ba1a1a', marginBottom: '8px' }}>
-              [BR-21] Xác Nhận Hủy Đơn {cancelRes.reservationCode}
-            </h3>
-            <p style={{ fontSize: '12.5px', color: '#73675e', marginBottom: '14px' }}>
-              Quy tắc hoàn tiền cọc tự động theo thời gian thông báo:
-            </p>
-
-            <div style={{ padding: '12px', backgroundColor: '#fef2f2', borderRadius: '8px', fontSize: '12px', color: '#991b1b', display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '16px' }}>
-              <div>&bull; Trước &ge; 24h: Hoàn lại 100% tiền cọc</div>
-              <div>&bull; Từ 12h - 24h: Hoàn lại 50% tiền cọc</div>
-              <div>&bull; Dưới 12h: Không hoàn cọc (phạt 100%)</div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setCancelRes(null)} style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #d9d5cc', background: '#fff' }}>
-                Giữ đơn
-              </button>
-              <button onClick={handleCancel} style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#ba1a1a', color: '#fff', fontWeight: 600 }}>
-                Xác nhận Hủy phòng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal 5: Sửa thông tin khách (BR-27) */}
-      {editGuestRes && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', width: '100%', maxWidth: '440px', padding: '24px' }}>
-            <h3 style={{ fontFamily: '"Playfair Display", serif', fontSize: '18px', fontWeight: 700, color: '#482e24', marginBottom: '8px' }}>
-              [BR-27] Cập Nhật Khách Đặt {editGuestRes.reservationCode}
-            </h3>
-
-            <form onSubmit={handleEditGuest} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#482e24' }}>Họ và tên</label>
-                <input
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  style={{ width: '100%', padding: '8px', border: '1px solid #d9d5cc', borderRadius: '6px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#482e24' }}>Số điện thoại</label>
-                <input
-                  required
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  style={{ width: '100%', padding: '8px', border: '1px solid #d9d5cc', borderRadius: '6px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#482e24' }}>Email</label>
-                <input
-                  type="email"
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                  style={{ width: '100%', padding: '8px', border: '1px solid #d9d5cc', borderRadius: '6px' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px' }}>
-                <button type="button" onClick={() => setEditGuestRes(null)} style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #d9d5cc', background: '#fff' }}>
-                  Hủy
-                </button>
-                <button type="submit" style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#482e24', color: '#fff', fontWeight: 600 }}>
-                  Lưu thay đổi
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Modal 6: Gán phòng trước (BR-08) */}
-      {preAssignRes && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: '#ffffff', borderRadius: '12px', width: '100%', maxWidth: '440px', padding: '24px' }}>
-            <h3 style={{ fontFamily: '"Playfair Display", serif', fontSize: '18px', fontWeight: 700, color: '#482e24', marginBottom: '8px' }}>
-              [BR-08] Gán Phòng Trước Cho Đơn {preAssignRes.reservationCode}
-            </h3>
-            <p style={{ fontSize: '12.5px', color: '#73675e', marginBottom: '14px' }}>
-              Chọn phòng khả dụng thuộc hạng <b>{preAssignRes.roomType}</b> để gán trước cho khách:
-            </p>
-
-            <select
-              value={selectedRoomId}
-              onChange={(e) => setSelectedRoomId(e.target.value)}
-              style={{ width: '100%', padding: '8px', border: '1px solid #d9d5cc', borderRadius: '6px', marginBottom: '18px' }}
-            >
-              <option value="">-- Chọn phòng trống --</option>
-              {rooms
+      <Modal
+        isOpen={Boolean(preAssignRes)}
+        onClose={() => setPreAssignRes(null)}
+        title={`Gán Phòng Trước Cho Đơn ${preAssignRes?.reservationCode || ''}`}
+        subtitle={`Chọn phòng khả dụng thuộc hạng ${preAssignRes?.roomType || ''} để gán trước cho khách`}
+        maxWidth="460px"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPreAssignRes(null)}>
+              Hủy
+            </Button>
+            <Button variant="primary" disabled={!selectedRoomId} onClick={handlePreAssign}>
+              Xác nhận gán phòng
+            </Button>
+          </>
+        }
+      >
+        {preAssignRes && (
+          <LuxurySelect
+            label="Chọn phòng trống"
+            requiredMark
+            value={selectedRoomId}
+            onChange={(e) => setSelectedRoomId(e.target.value)}
+            options={[
+              { value: '', label: '-- Chọn phòng trống --' },
+              ...rooms
                 .filter((r) => r.type === preAssignRes.roomType && r.status === 'AVAILABLE')
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    Phòng {r.roomNumber} - Tầng {r.floor} ({r.type})
-                  </option>
-                ))}
-            </select>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button onClick={() => setPreAssignRes(null)} style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #d9d5cc', background: '#fff' }}>
-                Hủy
-              </button>
-              <button
-                disabled={!selectedRoomId}
-                onClick={handlePreAssign}
-                style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 600, opacity: selectedRoomId ? 1 : 0.5 }}
-              >
-                Xác nhận gán phòng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                .map((r) => ({
+                  value: r.id,
+                  label: `Phòng ${r.roomNumber} - Tầng ${r.floor} - ${r.type}`,
+                })),
+            ]}
+          />
+        )}
+      </Modal>
     </div>
   );
 };

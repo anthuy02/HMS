@@ -1,0 +1,271 @@
+import React, { useEffect } from 'react';
+
+export interface ModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  maxWidth?: string;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+  closeOnBackdrop?: boolean;
+}
+
+/**
+ * Modal dùng chung đồng bộ theo thiết kế Figma (node 9-314 / SCR-RES-02).
+ */
+export const Modal: React.FC<ModalProps> = ({
+  isOpen,
+  onClose,
+  title,
+  subtitle,
+  badge,
+  maxWidth = '640px',
+  footer,
+  children,
+  closeOnBackdrop = true,
+}) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="hms-modal-backdrop"
+      onClick={() => {
+        if (closeOnBackdrop) onClose();
+      }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(48, 25, 16, 0.48)',
+        backdropFilter: 'blur(3px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000,
+        padding: '18px',
+      }}
+    >
+      <div
+        className="hms-modal-panel"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        style={{
+          backgroundColor: '#fdfbf7',
+          borderRadius: '16px',
+          width: '100%',
+          maxWidth,
+          maxHeight: '92vh',
+          display: 'flex',
+          flexDirection: 'column',
+          boxShadow: '0 24px 48px rgba(48, 25, 16, 0.24)',
+          border: '1px solid #e5dccf',
+          overflow: 'hidden',
+        }}
+      >
+        {/* Header matching Figma 02/Popup Thêm đặt phòng */}
+        <div
+          style={{
+            padding: '20px 24px 16px',
+            borderBottom: '1px solid #ede5d8',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: '12px',
+            backgroundColor: '#fdfbf7',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h3
+                style={{
+                  fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
+                  fontSize: '21px',
+                  fontWeight: 700,
+                  color: '#362118',
+                  margin: 0,
+                  lineHeight: 1.2,
+                }}
+              >
+                {title}
+              </h3>
+              {badge && (
+                <span
+                  style={{
+                    fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    color: '#6d5b52',
+                    backgroundColor: '#f1ebe1',
+                    border: '1px solid #e3d8c7',
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    letterSpacing: '0.3px',
+                  }}
+                >
+                  {badge}
+                </span>
+              )}
+            </div>
+            {subtitle && (
+              <p
+                style={{
+                  fontSize: '12.5px',
+                  color: '#786c65',
+                  margin: '5px 0 0',
+                  lineHeight: 1.4,
+                }}
+              >
+                {subtitle}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng hộp thoại"
+            style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: '8px',
+              border: 'none',
+              backgroundColor: 'transparent',
+              color: '#786c65',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+              transition: 'background-color 0.15s ease, color 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = '#efe7da';
+              e.currentTarget.style.color = '#362118';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+              e.currentTarget.style.color = '#786c65';
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div
+          style={{
+            padding: '18px 24px 22px',
+            overflowY: 'auto',
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px',
+          }}
+        >
+          {children}
+        </div>
+
+        {/* Optional Footer */}
+        {footer && (
+          <div
+            style={{
+              padding: '14px 24px',
+              borderTop: '1px solid #ede5d8',
+              backgroundColor: '#faf6ef',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface ModalSectionProps {
+  title?: string;
+  icon?: React.ReactNode;
+  rightLabel?: string;
+  children: React.ReactNode;
+  style?: React.CSSProperties;
+}
+
+/**
+ * Khối nhóm nội dung bên trong Modal (theo khung kem ấm #f7f2e9 của Figma node 9-314).
+ */
+export const ModalSection: React.FC<ModalSectionProps> = ({
+  title,
+  icon,
+  rightLabel,
+  children,
+  style,
+}) => {
+  return (
+    <div
+      style={{
+        backgroundColor: '#f7f2e9',
+        border: '1px solid #eadfd0',
+        borderRadius: '12px',
+        padding: '14px 16px',
+        ...style,
+      }}
+    >
+      {(title || rightLabel) && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '12px',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              color: '#5c4638',
+              letterSpacing: '0.5px',
+              textTransform: 'uppercase',
+            }}
+          >
+            {icon}
+            <span>{title}</span>
+          </div>
+          {rightLabel && (
+            <span
+              style={{
+                fontSize: '11.5px',
+                fontWeight: 600,
+                color: '#8c7a6b',
+              }}
+            >
+              {rightLabel}
+            </span>
+          )}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+};

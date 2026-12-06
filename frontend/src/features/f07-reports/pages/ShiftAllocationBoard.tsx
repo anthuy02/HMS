@@ -11,7 +11,7 @@ export const ShiftAllocationBoard: React.FC = () => {
   const activeReservations = reservations.filter((r) => r.status === 'CONFIRMED' || r.status === 'CHECKED_IN');
 
   return (
-    <div>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       <div style={{ marginBottom: '20px' }}>
         <h1 style={{ fontSize: '20px', fontWeight: 700, color: '#0f172a' }}>
           [F07 - REP_02] Bảng Phân bổ Phòng Ca trực Lễ tân
@@ -27,7 +27,7 @@ export const ShiftAllocationBoard: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {rooms.map((r) => (
               <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', backgroundColor: '#f8fafc', borderRadius: '6px' }}>
-                <span><b>Phòng {r.roomNumber}</b> (Tầng {r.floor} - {r.type})</span>
+                <span><b>Phòng {r.roomNumber}</b> • Tầng {r.floor} - {r.type}</span>
                 <StatusBadge status={r.status} />
               </div>
             ))}
@@ -44,7 +44,7 @@ export const ShiftAllocationBoard: React.FC = () => {
                   <StatusBadge status={res.status} />
                 </div>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>
-                  Lưu trú: {res.checkInDate} đến {res.checkOutDate} ({res.guestCount} khách)
+                  Lưu trú: {res.checkInDate} đến {res.checkOutDate} &bull; {res.guestCount} khách
                 </div>
               </div>
             ))}

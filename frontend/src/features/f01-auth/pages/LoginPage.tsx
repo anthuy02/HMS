@@ -41,7 +41,7 @@ export const LoginPage: React.FC = () => {
         justifyContent: 'center',
         backgroundColor: '#f8f5ec',
         padding: '24px',
-        fontFamily: "'Nimbus Sans', 'Plus Jakarta Sans', sans-serif",
+        fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <div
@@ -84,7 +84,7 @@ export const LoginPage: React.FC = () => {
           </div>
           <h1
             style={{
-              fontFamily: "'Playfair Display', Georgia, serif",
+              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
               fontSize: '26px',
               fontWeight: 700,
               color: '#482e24',
@@ -119,11 +119,11 @@ export const LoginPage: React.FC = () => {
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
-              Tên đăng nhập (Username)
+              Tên đăng nhập
             </label>
             <input
               type="text"
-              placeholder="Nhập tên đăng nhập (ví dụ: admin01)"
+              placeholder="Nhập tên đăng nhập"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
@@ -147,7 +147,7 @@ export const LoginPage: React.FC = () => {
             </label>
             <input
               type="password"
-              placeholder="Nhập mật khẩu (Hotel@2026)"
+              placeholder="Nhập mật khẩu"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -189,7 +189,7 @@ export const LoginPage: React.FC = () => {
 
         <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid #ebd9c8' }}>
           <p style={{ fontSize: '12px', fontWeight: 600, color: '#95785c', marginBottom: '10px', textAlign: 'center' }}>
-            5 Tài khoản Mẫu Chuẩn BR v1.2 (Pass: Hotel@2026):
+            Tài khoản mẫu đăng nhập nhanh:
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
             {[
@@ -216,7 +216,7 @@ export const LoginPage: React.FC = () => {
                 }}
               >
                 <div>{acc.label}</div>
-                <div style={{ fontSize: '10px', color: '#95785c', marginTop: '2px' }}>({acc.role})</div>
+                <div style={{ fontSize: '10px', color: '#95785c', marginTop: '2px' }}>{acc.role}</div>
               </button>
             ))}
           </div>

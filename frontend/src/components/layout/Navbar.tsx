@@ -1,15 +1,49 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, CheckCheck, Trash2, Settings, LogOut, ChevronDown } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
+import { useNotification, NotificationType } from '../../app/providers/NotificationProvider';
 import { Role } from '../../types/rbac.types';
+import { LuxurySelect } from '../common/FormControls';
+
+const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: 'Quản trị viên',
+  MANAGER: 'Quản lý khách sạn',
+  RECEPTIONIST: 'Lễ tân',
+  HOUSEKEEPER: 'Buồng phòng',
+};
+
+function getInitials(fullName?: string, role?: Role): string {
+  if (!fullName || !fullName.trim()) {
+    return role ? role.slice(0, 2) : 'AD';
+  }
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getNotifAccent(type: NotificationType): { border: string; badgeBg: string; dot: string } {
+  switch (type) {
+    case 'warning':
+      return { border: '#d97706', badgeBg: '#fef3c7', dot: '#d97706' };
+    case 'error':
+      return { border: '#ba1a1a', badgeBg: '#fee2e2', dot: '#ba1a1a' };
+    case 'success':
+      return { border: '#15803d', badgeBg: '#dcfce7', dot: '#16a34a' };
+    default:
+      return { border: '#95785c', badgeBg: '#f1ebe1', dot: '#95785c' };
+  }
+}
 
 export const Navbar: React.FC = () => {
+  const navigate = useNavigate();
   const { user, role, logout, switchRole } = useAuth();
+  const { notifications, unreadCount, markAsRead, markAllAsRead, clearRead, notify } = useNotification();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdown on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
@@ -23,8 +57,13 @@ export const Navbar: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const currentRole: Role = role || user?.role || 'ADMIN';
+  const displayName = user?.fullName || (currentRole === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên HMS');
+  const initials = getInitials(user?.fullName, currentRole);
+
   return (
     <header
+      className="no-print"
       style={{
         height: '64px',
         backgroundColor: '#f8f5ec',
@@ -42,242 +81,464 @@ export const Navbar: React.FC = () => {
         {/* Notification Bell Button */}
         <div style={{ position: 'relative' }} ref={notifRef}>
           <button
-            onClick={() => setNotifOpen(!notifOpen)}
-            aria-label="Thông báo"
+            type="button"
+            onClick={() => {
+              setNotifOpen(!notifOpen);
+              setDropdownOpen(false);
+            }}
+            aria-label="Thông báo hệ thống"
             style={{
               position: 'relative',
-              width: '38px',
-              height: '38px',
-              borderRadius: '8px',
-              border: 'none',
-              backgroundColor: notifOpen ? 'rgba(72, 46, 36, 0.08)' : 'transparent',
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              border: notifOpen ? '1px solid #dfd2be' : '1px solid transparent',
+              backgroundColor: notifOpen ? '#ffffff' : 'transparent',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
               color: '#301910',
-              transition: 'background-color 0.15s ease',
+              transition: 'all 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              if (!notifOpen) e.currentTarget.style.backgroundColor = 'rgba(72, 46, 36, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              if (!notifOpen) e.currentTarget.style.backgroundColor = 'transparent';
             }}
           >
-            {/* Bell Outline SVG */}
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#301910" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-            </svg>
-
-            {/* Red Notification Dot Badge (matching Figma) */}
-            <span
-              style={{
-                position: 'absolute',
-                top: '7px',
-                right: '8px',
-                width: '7px',
-                height: '7px',
-                borderRadius: '50%',
-                backgroundColor: '#ba1a1a',
-                border: '1.5px solid #f8f5ec',
-              }}
-            />
+            <Bell size={19} strokeWidth={1.9} />
+            {unreadCount > 0 && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: '4px',
+                  right: '4px',
+                  minWidth: '17px',
+                  height: '17px',
+                  padding: '0 4px',
+                  borderRadius: '99px',
+                  backgroundColor: '#ba1a1a',
+                  color: '#ffffff',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '1.5px solid #f8f5ec',
+                  boxShadow: '0 2px 4px rgba(186, 26, 26, 0.25)',
+                }}
+              >
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
           </button>
 
-          {/* Notifications Dropdown Panel */}
+          {/* Notification Center Dropdown */}
           {notifOpen && (
             <div
+              className="hms-fade-in"
               style={{
                 position: 'absolute',
                 right: 0,
-                top: '46px',
-                width: '300px',
-                backgroundColor: '#ffffff',
+                top: '48px',
+                width: '360px',
+                backgroundColor: '#fdfbf7',
                 border: '1px solid #e5ded3',
-                borderRadius: '10px',
-                boxShadow: '0 10px 25px rgba(72, 46, 36, 0.12)',
-                padding: '16px',
-                zIndex: 100,
+                borderRadius: '14px',
+                boxShadow: '0 18px 40px rgba(48, 25, 16, 0.16)',
+                overflow: 'hidden',
+                zIndex: 120,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <span style={{ fontFamily: '"Nimbus Sans", sans-serif', fontWeight: 700, fontSize: '13px', color: '#482e24' }}>
-                  Thông báo hệ thống
-                </span>
-                <span style={{ fontSize: '11px', color: '#ba1a1a', fontWeight: 600 }}>2 mới</span>
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderBottom: '1px solid #ede5d8',
+                  backgroundColor: '#f7f2e9',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontFamily: '"Tinos", "Times New Roman", Georgia, serif', fontWeight: 700, fontSize: '15px', color: '#362118' }}>
+                    Thông báo
+                  </span>
+                  {unreadCount > 0 && (
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: '#ba1a1a',
+                        backgroundColor: '#fee2e2',
+                        padding: '2px 8px',
+                        borderRadius: '99px',
+                      }}
+                    >
+                      {unreadCount} mới
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllAsRead}
+                      title="Đánh dấu tất cả đã đọc"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid #e3d8c7',
+                        backgroundColor: '#ffffff',
+                        color: '#482e24',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <CheckCheck size={12} />
+                      Đọc tất cả
+                    </button>
+                  )}
+                  {notifications.some((n) => n.read) && (
+                    <button
+                      type="button"
+                      onClick={clearRead}
+                      title="Xóa thông báo đã đọc"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '4px 6px',
+                        borderRadius: '6px',
+                        border: '1px solid #e3d8c7',
+                        backgroundColor: '#ffffff',
+                        color: '#8c7a6b',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }}>
-                <div style={{ padding: '8px', backgroundColor: '#fdfbf7', borderRadius: '6px', borderLeft: '3px solid #95785c' }}>
-                  <div style={{ fontWeight: 600, color: '#482e24' }}>Phòng 202 cần dọn dẹp</div>
-                  <div style={{ fontSize: '11.5px', color: '#73675e' }}>Nhiệm vụ buồng phòng [TASK-001] đang chờ tiếp nhận.</div>
-                </div>
-                <div style={{ padding: '8px', backgroundColor: '#fdfbf7', borderRadius: '6px', borderLeft: '3px solid #482e24' }}>
-                  <div style={{ fontWeight: 600, color: '#482e24' }}>Lịch Check-in hôm nay</div>
-                  <div style={{ fontSize: '11.5px', color: '#73675e' }}>Đơn RES-001 (Phòng 101) dự kiến check-in lúc 14:00.</div>
-                </div>
+
+              <div style={{ maxHeight: '320px', overflowY: 'auto', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {notifications.length === 0 ? (
+                  <div style={{ padding: '28px 16px', textAlign: 'center', color: '#8c7a6b', fontSize: '13px' }}>
+                    Không có thông báo nào. Mọi hoạt động đều ổn định.
+                  </div>
+                ) : (
+                  notifications.map((item) => {
+                    const accent = getNotifAccent(item.type);
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          markAsRead(item.id);
+                          if (item.link) {
+                            setNotifOpen(false);
+                            navigate(item.link);
+                          }
+                        }}
+                        style={{
+                          padding: '10px 12px',
+                          backgroundColor: item.read ? '#ffffff' : '#faf5ec',
+                          borderRadius: '10px',
+                          border: `1px solid ${item.read ? '#ede5d8' : '#dfd2be'}`,
+                          borderLeft: `4px solid ${accent.border}`,
+                          cursor: item.link ? 'pointer' : 'default',
+                          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.transform = 'translateX(2px)';
+                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(72,46,36,0.06)';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.transform = 'none';
+                          e.currentTarget.style.boxShadow = 'none';
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {!item.read && (
+                              <span
+                                style={{
+                                  width: '7px',
+                                  height: '7px',
+                                  borderRadius: '50%',
+                                  backgroundColor: accent.dot,
+                                  flexShrink: 0,
+                                }}
+                              />
+                            )}
+                            <span style={{ fontWeight: item.read ? 600 : 700, fontSize: '12.5px', color: '#362118' }}>
+                              {item.title}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: '10.5px', color: '#9c8f83', flexShrink: 0 }}>{item.timeLabel}</span>
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#6d5b52', marginTop: '4px', lineHeight: 1.45 }}>
+                          {item.description}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
         </div>
 
-        {/* Vertical Divider Line (matching Figma) */}
+        {/* Vertical Divider */}
         <div
           style={{
             width: '1px',
-            height: '24px',
-            backgroundColor: '#d9d5cc',
+            height: '26px',
+            backgroundColor: '#ddd5c7',
             margin: '0 14px',
           }}
         />
 
-        {/* User Profile Trigger (matching Figma) */}
+        {/* Redesigned User Avatar & Profile Trigger */}
         <div style={{ position: 'relative' }} ref={dropdownRef}>
           <button
-            onClick={() => setDropdownOpen(!dropdownOpen)}
+            type="button"
+            onClick={() => {
+              setDropdownOpen(!dropdownOpen);
+              setNotifOpen(false);
+            }}
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '10px',
-              background: 'none',
-              border: 'none',
-              padding: '6px 8px',
-              borderRadius: '8px',
+              background: dropdownOpen ? '#ffffff' : 'transparent',
+              border: dropdownOpen ? '1px solid #dfd2be' : '1px solid transparent',
+              padding: '5px 10px 5px 6px',
+              borderRadius: '999px',
               cursor: 'pointer',
-              backgroundColor: dropdownOpen ? 'rgba(72, 46, 36, 0.08)' : 'transparent',
-              transition: 'background-color 0.15s ease',
+              transition: 'all 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              if (!dropdownOpen) e.currentTarget.style.backgroundColor = 'rgba(72, 46, 36, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              if (!dropdownOpen) e.currentTarget.style.backgroundColor = 'transparent';
             }}
           >
-            {/* Circular Dark Avatar Icon with white person icon */}
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                backgroundColor: '#301910',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="7" r="4" />
-                <path d="M5.5 21a6.5 6.5 0 0 1 13 0" />
-              </svg>
+            {/* Luxury Gradient Avatar Ring with Initials & Online Dot */}
+            <div style={{ position: 'relative', flexShrink: 0 }}>
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  background: 'linear-gradient(135deg, #482e24 0%, #95785c 100%)',
+                  border: '2px solid #e7d9c6',
+                  boxShadow: '0 2px 8px rgba(72, 46, 36, 0.22)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#fdfbf7',
+                  fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  letterSpacing: '0.5px',
+                }}
+              >
+                {initials}
+              </div>
+              <span
+                title="Đang hoạt động"
+                style={{
+                  position: 'absolute',
+                  bottom: 0,
+                  right: 0,
+                  width: '10px',
+                  height: '10px',
+                  borderRadius: '50%',
+                  backgroundColor: '#22c55e',
+                  border: '2px solid #f8f5ec',
+                }}
+              />
             </div>
 
-            {/* User display name (matches Figma 'Admin') */}
-            <span
-              style={{
-                fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
-                fontSize: '14px',
-                fontWeight: 600,
-                color: '#301910',
-              }}
-            >
-              {user?.role === 'ADMIN' ? 'Admin' : user?.fullName || 'Admin'}
-            </span>
+            <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
+              <div
+                style={{
+                  fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+                  fontSize: '13.5px',
+                  fontWeight: 700,
+                  color: '#301910',
+                }}
+              >
+                {currentRole === 'ADMIN' ? 'Admin' : displayName}
+              </div>
+              <div style={{ fontSize: '11px', color: '#8c7a6b', fontWeight: 500 }}>
+                {ROLE_LABELS[currentRole]}
+              </div>
+            </div>
 
-            {/* Chevron down arrow icon */}
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#301910"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <ChevronDown
+              size={14}
+              color="#5c4638"
               style={{
                 transform: dropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)',
                 transition: 'transform 0.2s ease',
               }}
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
+            />
           </button>
 
           {/* Profile & Role Dropdown Panel */}
           {dropdownOpen && (
             <div
+              className="hms-fade-in"
               style={{
                 position: 'absolute',
                 right: 0,
-                top: '46px',
-                width: '260px',
-                backgroundColor: '#ffffff',
+                top: '52px',
+                width: '286px',
+                backgroundColor: '#fdfbf7',
                 border: '1px solid #e5ded3',
-                borderRadius: '10px',
-                boxShadow: '0 12px 30px rgba(72, 46, 36, 0.15)',
+                borderRadius: '14px',
+                boxShadow: '0 18px 40px rgba(48, 25, 16, 0.16)',
                 padding: '16px',
-                zIndex: 100,
+                zIndex: 120,
               }}
             >
-              {/* User details */}
-              <div style={{ borderBottom: '1px solid #ede8de', paddingBottom: '12px', marginBottom: '12px' }}>
-                <div style={{ fontFamily: '"Playfair Display", serif', fontSize: '16px', fontWeight: 700, color: '#482e24' }}>
-                  {user?.fullName || 'Quản trị viên'}
+              {/* Profile Header Card */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '12px',
+                  backgroundColor: '#f7f2e9',
+                  borderRadius: '10px',
+                  border: '1px solid #eadfd0',
+                  marginBottom: '14px',
+                }}
+              >
+                <div
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '50%',
+                    background: 'linear-gradient(135deg, #482e24 0%, #95785c 100%)',
+                    border: '2px solid #dfd2be',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fdfbf7',
+                    fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
+                    fontSize: '16px',
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                >
+                  {initials}
                 </div>
-                <div style={{ fontSize: '12px', color: '#73675e', marginTop: '2px' }}>
-                  @{user?.username || 'admin01'} &bull; <b style={{ color: '#95785c' }}>{user?.role || 'ADMIN'}</b>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
+                      fontSize: '15.5px',
+                      fontWeight: 700,
+                      color: '#362118',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {displayName}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#73675e', marginTop: '2px' }}>
+                    @{user?.username || 'admin01'} &bull; <b style={{ color: '#95785c' }}>{currentRole}</b>
+                  </div>
                 </div>
               </div>
 
-              {/* Quick Role Switcher for Test Oracle */}
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#8c7a6b', textTransform: 'uppercase', marginBottom: '6px', letterSpacing: '0.5px' }}>
-                  Đổi Role thử nghiệm (RBAC):
-                </label>
-                <select
-                  value={role || 'ADMIN'}
+              {/* Quick Role Switcher */}
+              <div style={{ marginBottom: '12px' }}>
+                <LuxurySelect
+                  label="Đổi vai trò thử nghiệm"
+                  value={currentRole}
                   onChange={(e) => {
-                    switchRole(e.target.value as Role);
+                    const nextRole = e.target.value as Role;
+                    switchRole(nextRole);
                     setDropdownOpen(false);
+                    notify({
+                      title: 'Đã chuyển vai trò',
+                      message: `Đang xem hệ thống dưới quyền ${ROLE_LABELS[nextRole]} (${nextRole}).`,
+                      type: 'info',
+                    });
+                  }}
+                  options={[
+                    { value: 'ADMIN', label: 'Quản trị viên' },
+                    { value: 'MANAGER', label: 'Quản lý' },
+                    { value: 'RECEPTIONIST', label: 'Lễ tân' },
+                    { value: 'HOUSEKEEPER', label: 'Buồng phòng' },
+                  ]}
+                />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDropdownOpen(false);
+                    navigate('/system-settings');
                   }}
                   style={{
                     width: '100%',
+                    padding: '9px 12px',
                     fontSize: '12.5px',
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #d9d5cc',
-                    backgroundColor: '#f8f5ec',
-                    color: '#482e24',
                     fontWeight: 600,
+                    color: '#482e24',
+                    backgroundColor: '#ffffff',
+                    border: '1px solid #e3d8c7',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    cursor: 'pointer',
                   }}
                 >
-                  <option value="ADMIN">ADMIN (Quản trị viên)</option>
-                  <option value="MANAGER">MANAGER (Quản lý)</option>
-                  <option value="RECEPTIONIST">RECEPTIONIST (Lễ tân)</option>
-                  <option value="HOUSEKEEPER">HOUSEKEEPER (Buồng phòng)</option>
-                </select>
-              </div>
+                  <Settings size={14} color="#95785c" />
+                  Tài khoản &amp; Cài đặt hệ thống
+                </button>
 
-              {/* Logout button */}
-              <button
-                onClick={() => {
-                  setDropdownOpen(false);
-                  logout();
-                }}
-                style={{
-                  width: '100%',
-                  padding: '8px 14px',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  color: '#ba1a1a',
-                  backgroundColor: 'rgba(186, 26, 26, 0.08)',
-                  border: '1px solid rgba(186, 26, 26, 0.2)',
-                  borderRadius: '6px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  cursor: 'pointer',
-                  transition: 'background-color 0.15s ease',
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                  <polyline points="16 17 21 12 16 7" />
-                  <line x1="21" y1="12" x2="9" y2="12" />
-                </svg>
-                Đăng xuất
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDropdownOpen(false);
+                    logout();
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                    color: '#ba1a1a',
+                    backgroundColor: 'rgba(186, 26, 26, 0.07)',
+                    border: '1px solid rgba(186, 26, 26, 0.2)',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <LogOut size={14} />
+                  Đăng xuất
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -105,7 +105,7 @@ export const Button: React.FC<ButtonProps> = ({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", -apple-system, sans-serif',
+    fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
     fontWeight: 600,
     cursor: disabled || isLoading ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.55 : 1,

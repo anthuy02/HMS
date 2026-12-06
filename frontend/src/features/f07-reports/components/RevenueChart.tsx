@@ -11,7 +11,7 @@ export const RevenueChart: React.FC<RevenueChartProps> = ({ data }) => {
   return (
     <div style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '20px', border: '1px solid #e2e8f0' }}>
       <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '20px', color: '#1e293b' }}>
-        Biểu đồ Doanh thu các Tháng Gần nhất (VNĐ)
+        Biểu đồ Doanh thu các Tháng Gần nhất
       </h3>
 
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: '24px', height: '180px', paddingTop: '20px' }}>

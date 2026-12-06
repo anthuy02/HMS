@@ -1,21 +1,76 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { FileSpreadsheet } from 'lucide-react';
 import { reportService } from '../../../api/services/report.service';
+import { SearchInput } from '../../../components/common/FormControls';
+import { LuxuryDateRangePicker, formatIsoToDisplayVN } from '../../../components/common/CalendarPicker';
+import { Button } from '../../../components/common/Button';
+import { useNotification } from '../../../app/providers/NotificationProvider';
+import { exportToExcel } from '../../../utils/exportExcel';
+
+type PeriodPreset = 'TODAY' | 'WEEK' | 'MONTH';
 
 interface DailyRevenue {
   date: string;
   amount: number; // in million VND
 }
 
-const DAILY_DATA: DailyRevenue[] = [
-  { date: '22/10', amount: 20 },
-  { date: '23/10', amount: 35 },
-  { date: '24/10', amount: 45 },
-  { date: '25/10', amount: 55 },
-  { date: '26/10', amount: 40 },
-  { date: '27/10', amount: 48 },
-  { date: '28/10', amount: 62 },
-];
+const PERIOD_DATA: Record<
+  PeriodPreset,
+  {
+    range: string;
+    totalRevenue: number;
+    occupancy: number;
+    bookings: number;
+    growth: string;
+    bars: DailyRevenue[];
+  }
+> = {
+  TODAY: {
+    range: 'Hôm nay • 28/10/2026',
+    totalRevenue: 48500000,
+    occupancy: 78,
+    bookings: 24,
+    growth: '↑ 14%',
+    bars: [
+      { date: '08:00', amount: 8 },
+      { date: '10:00', amount: 15 },
+      { date: '12:00', amount: 28 },
+      { date: '14:00', amount: 36 },
+      { date: '16:00', amount: 44 },
+      { date: '18:00', amount: 49 },
+    ],
+  },
+  WEEK: {
+    range: 'Tuần này • 22/10 - 28/10/2026',
+    totalRevenue: 305000000,
+    occupancy: 72,
+    bookings: 124,
+    growth: '↑ 12%',
+    bars: [
+      { date: '22/10', amount: 20 },
+      { date: '23/10', amount: 35 },
+      { date: '24/10', amount: 45 },
+      { date: '25/10', amount: 55 },
+      { date: '26/10', amount: 40 },
+      { date: '27/10', amount: 48 },
+      { date: '28/10', amount: 62 },
+    ],
+  },
+  MONTH: {
+    range: 'Tháng này • 01/10 - 31/10/2026',
+    totalRevenue: 1185000000,
+    occupancy: 81,
+    bookings: 468,
+    growth: '↑ 18%',
+    bars: [
+      { date: 'Tuần 1', amount: 52 },
+      { date: 'Tuần 2', amount: 61 },
+      { date: 'Tuần 3', amount: 68 },
+      { date: 'Tuần 4', amount: 74 },
+    ],
+  },
+};
 
 const TOP_CUSTOMERS = [
   { rank: 1, name: 'Nguyễn Văn A', spent: 3500000 },
@@ -23,30 +78,56 @@ const TOP_CUSTOMERS = [
   { rank: 3, name: 'Lê Minh C', spent: 2500000 },
 ];
 
+const PRESET_RANGES: Record<PeriodPreset, { startDate: string; endDate: string }> = {
+  TODAY: { startDate: '2026-10-28', endDate: '2026-10-28' },
+  WEEK: { startDate: '2026-10-22', endDate: '2026-10-28' },
+  MONTH: { startDate: '2026-10-01', endDate: '2026-10-31' },
+};
+
 export const ExecutiveDashboardPage: React.FC = () => {
+  const { notify } = useNotification();
   const [selectedFilter, setSelectedFilter] = useState('ALL');
-  const [dateRange, setDateRange] = useState('01/10/2026 - 31/10/2026');
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('WEEK');
+  const [customRange, setCustomRange] = useState<{ startDate: string; endDate: string } | null>(null);
 
   const { data: reportData } = useQuery({
     queryKey: ['executive-report'],
     queryFn: reportService.getRevenueReport,
   });
 
-  const totalRevenue = reportData?.totalRevenue ? reportData.totalRevenue : 48500000;
-  const occupancyRate = reportData?.occupancyRate ? reportData.occupancyRate : 72;
-  const totalBookings = 124;
+  const activeDataset = PERIOD_DATA[periodPreset];
+  const activeRange = customRange || PRESET_RANGES[periodPreset];
+  const dateRange = customRange
+    ? `${formatIsoToDisplayVN(customRange.startDate)} - ${formatIsoToDisplayVN(customRange.endDate)}`
+    : activeDataset.range;
+  const totalRevenue = periodPreset === 'TODAY' && reportData?.totalRevenue ? reportData.totalRevenue : activeDataset.totalRevenue;
+  const occupancyRate = periodPreset === 'WEEK' && reportData?.occupancyRate ? reportData.occupancyRate : activeDataset.occupancy;
+  const totalBookings = activeDataset.bookings;
 
   const handleExport = () => {
-    alert('Đang tải xuống báo cáo tổng hợp doanh thu và công suất phòng (.xlsx)...');
+    exportToExcel(
+      `bao-cao-doanh-thu-${periodPreset.toLowerCase()}`,
+      `Báo cáo Doanh thu HMS (${dateRange})`,
+      [
+        { header: 'Mốc Thời Gian', accessor: (row) => row.date },
+        { header: 'Doanh Thu (Triệu VNĐ)', accessor: (row) => row.amount, isNumeric: true },
+      ],
+      activeDataset.bars
+    );
+    notify({
+      title: 'Xuất báo cáo thành công',
+      message: `Đã xuất báo cáo "${dateRange}" sang tệp Excel (.xls).`,
+      type: 'success',
+    });
   };
 
   return (
-    <div style={{ padding: '4px 8px 32px' }}>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       {/* Title */}
       <div style={{ marginBottom: '22px' }}>
         <h1
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
             fontSize: '32px',
             fontWeight: 700,
             color: '#482e24',
@@ -59,7 +140,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
         </h1>
         <p
           style={{
-            fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             fontSize: '13.5px',
             color: '#73675e',
             margin: 0,
@@ -71,116 +152,100 @@ export const ExecutiveDashboardPage: React.FC = () => {
 
       {/* Control Bar */}
       <div
+        className="hms-fade-up"
         style={{
           display: 'flex',
-          gap: '14px',
+          gap: '12px',
           alignItems: 'center',
           marginBottom: '24px',
           flexWrap: 'wrap',
         }}
       >
-        {/* Search / Category Filter */}
-        <div style={{ position: 'relative', flex: 1, minWidth: '300px' }}>
-          <div
-            style={{
-              position: 'absolute',
-              left: '14px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#95785c',
-              fontSize: '14px',
-            }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </div>
-          <input
-            type="text"
-            placeholder="Chọn loại phòng, hình thức phòng..."
-            value={selectedFilter === 'ALL' ? '' : selectedFilter}
-            onChange={(e) => setSelectedFilter(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '10px 14px 10px 40px',
-              backgroundColor: '#ede5d8',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '13.5px',
-              color: '#482e24',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
+        <SearchInput
+          value={selectedFilter === 'ALL' ? '' : selectedFilter}
+          onChange={(val) => setSelectedFilter(val || 'ALL')}
+          placeholder="Chọn loại phòng, hình thức phòng..."
+          style={{ flex: '1 1 260px', minWidth: '240px' }}
+        />
 
-        {/* Date Range Picker Dropdown */}
-        <div style={{ minWidth: '220px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              backgroundColor: '#ede5d8',
-              borderRadius: '8px',
-              fontSize: '13px',
-              color: '#482e24',
-              cursor: 'pointer',
-              fontWeight: 500,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                <line x1="16" y1="2" x2="16" y2="6"></line>
-                <line x1="8" y1="2" x2="8" y2="6"></line>
-                <line x1="3" y1="10" x2="21" y2="10"></line>
-              </svg>
-              <span>{dateRange}</span>
-            </div>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </div>
-        </div>
-
-        {/* Export Report Button */}
-        <button
-          onClick={handleExport}
+        {/* Quick Period Selectors: Hôm nay / Tuần này / Tháng này */}
+        <div
           style={{
             display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 20px',
-            backgroundColor: '#482e24',
-            color: '#f8f5ec',
-            border: 'none',
-            borderRadius: '8px',
-            fontSize: '13.5px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(72, 46, 36, 0.2)',
-            transition: 'background-color 0.15s ease',
+            gap: '4px',
+            backgroundColor: '#ede5d8',
+            padding: '4px',
+            borderRadius: '10px',
           }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#362118')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#482e24')}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
-          </svg>
-          <span>Xuất báo cáo</span>
-        </button>
+          {(
+            [
+              { key: 'TODAY', label: 'Hôm nay' },
+              { key: 'WEEK', label: 'Tuần này' },
+              { key: 'MONTH', label: 'Tháng này' },
+            ] as { key: PeriodPreset; label: string }[]
+          ).map((preset) => {
+            const active = !customRange && periodPreset === preset.key;
+            return (
+              <button
+                key={preset.key}
+                type="button"
+                onClick={() => {
+                  setPeriodPreset(preset.key);
+                  setCustomRange(null);
+                }}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: '7px',
+                  border: 'none',
+                  backgroundColor: active ? '#482e24' : 'transparent',
+                  color: active ? '#f8f5ec' : '#482e24',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Date Range Pill */}
+        <LuxuryDateRangePicker
+          variant="filter"
+          startDate={activeRange.startDate}
+          endDate={activeRange.endDate}
+          displayText={dateRange}
+          allowClear={false}
+          onChange={(range) => {
+            if (range.startDate && range.endDate) {
+              setCustomRange(range);
+            }
+          }}
+          presets={[
+            { label: 'Hôm nay', ...PRESET_RANGES.TODAY },
+            { label: 'Tuần này', ...PRESET_RANGES.WEEK },
+            { label: 'Tháng này', ...PRESET_RANGES.MONTH },
+          ]}
+          containerStyle={{ minWidth: '240px' }}
+          style={{ backgroundColor: '#ede5d8', border: '1px solid #e2d7c6' }}
+        />
+
+        {/* Export Report Button */}
+        <Button variant="primary" icon={<FileSpreadsheet size={15} />} onClick={handleExport}>
+          Xuất báo cáo
+        </Button>
       </div>
 
       {/* TOP ROW: Revenue Bar Chart (Left) + KPI Summary (Right) */}
       <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '20px', marginBottom: '20px' }}>
         {/* Doanh thu theo ngày - Bar Chart */}
         <div
+          className="hms-card-interactive hms-fade-up"
           style={{
+            animationDelay: '80ms',
             backgroundColor: '#ffffff',
             borderRadius: '16px',
             padding: '24px 26px',
@@ -243,13 +308,13 @@ export const ExecutiveDashboardPage: React.FC = () => {
               <div style={{ position: 'absolute', top: '75%', left: 0, right: 0, height: '1px', backgroundColor: '#f5efe6' }} />
 
               {/* Bars */}
-              {DAILY_DATA.map((item, idx) => {
+              {activeDataset.bars.map((item, idx) => {
                 const maxVal = 80;
                 const barHeightPercent = (item.amount / maxVal) * 100;
 
                 return (
                   <div
-                    key={idx}
+                    key={`${periodPreset}-${idx}`}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -260,8 +325,10 @@ export const ExecutiveDashboardPage: React.FC = () => {
                     }}
                   >
                     <div
+                      className="hms-bar-grow"
                       title={`${item.date}: ${item.amount} triệu`}
                       style={{
+                        animationDelay: `${idx * 65}ms`,
                         width: '26px',
                         height: `${barHeightPercent}%`,
                         backgroundColor: '#b88d57',
@@ -292,7 +359,9 @@ export const ExecutiveDashboardPage: React.FC = () => {
 
         {/* KPI Summary Card */}
         <div
+          className="hms-card-interactive hms-fade-up"
           style={{
+            animationDelay: '140ms',
             backgroundColor: '#ffffff',
             borderRadius: '16px',
             padding: '24px 26px',
@@ -308,7 +377,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <div style={{ fontSize: '13px', color: '#8c7e74', fontWeight: 500 }}>Tổng doanh thu</div>
             <div
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
                 fontSize: '26px',
                 fontWeight: 700,
                 color: '#362118',
@@ -326,7 +395,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <div style={{ fontSize: '13px', color: '#8c7e74', fontWeight: 500 }}>Công suất phòng</div>
             <div
               style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
+                fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
                 fontSize: '24px',
                 fontWeight: 700,
                 color: '#362118',
@@ -345,7 +414,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', marginTop: '4px' }}>
               <span
                 style={{
-                  fontFamily: "'Playfair Display', Georgia, serif",
+                  fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
                   fontSize: '24px',
                   fontWeight: 700,
                   color: '#362118',
@@ -366,7 +435,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
                   fontWeight: 700,
                 }}
               >
-                ↑ 12%
+                {activeDataset.growth}
               </span>
             </div>
           </div>
@@ -377,7 +446,9 @@ export const ExecutiveDashboardPage: React.FC = () => {
       <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '20px' }}>
         {/* Doanh thu theo loại phòng - Donut Chart */}
         <div
+          className="hms-card-interactive hms-fade-up"
           style={{
+            animationDelay: '200ms',
             backgroundColor: '#ffffff',
             borderRadius: '16px',
             padding: '24px 26px',
@@ -464,7 +535,9 @@ export const ExecutiveDashboardPage: React.FC = () => {
 
         {/* Top Khách hàng */}
         <div
+          className="hms-card-interactive hms-fade-up"
           style={{
+            animationDelay: '260ms',
             backgroundColor: '#ffffff',
             borderRadius: '16px',
             padding: '24px 26px',
@@ -484,10 +557,12 @@ export const ExecutiveDashboardPage: React.FC = () => {
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {TOP_CUSTOMERS.map((cust) => (
+            {TOP_CUSTOMERS.map((cust, cIdx) => (
               <div
                 key={cust.rank}
+                className="hms-row-animate"
                 style={{
+                  animationDelay: `${280 + cIdx * 60}ms`,
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',

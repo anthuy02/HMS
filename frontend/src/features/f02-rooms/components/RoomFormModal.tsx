@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Room, RoomType, RoomStatus } from '../../../types/room.types';
+import { BedDouble } from 'lucide-react';
+import { Room, RoomType } from '../../../types/room.types';
 import { roomService } from '../../../api/services/room.service';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { Modal, ModalSection } from '../../../components/common/Modal';
+import { LuxuryInput, LuxurySelect } from '../../../components/common/FormControls';
+import { Button } from '../../../components/common/Button';
+import { useNotification } from '../../../app/providers/NotificationProvider';
 
 interface RoomFormModalProps {
   isOpen: boolean;
@@ -12,8 +17,9 @@ interface RoomFormModalProps {
 
 export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onClose, onSuccess }) => {
   const { user } = useAuth();
+  const { notify } = useNotification();
   const currentRole = user?.role || 'ADMIN';
-  const isManager = currentRole === 'MANAGER';
+  const canEditRoom = currentRole === 'MANAGER' || currentRole === 'ADMIN';
   const isCreate = !room;
 
   const [roomNumber, setRoomNumber] = useState('');
@@ -45,12 +51,21 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
 
   if (!isOpen) return null;
 
+  const hasChanges =
+    isCreate ||
+    Boolean(
+      room &&
+        (Number(pricePerNight) !== room.pricePerNight ||
+          Number(maxCapacity) !== room.maxCapacity ||
+          description.trim() !== (room.description || '').trim())
+    );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (!isCreate && !isManager) {
-      setError('Quy tắc [BR-101, BR-75]: Chỉ có MANAGER mới được quyền chỉnh sửa giá phòng! ADMIN chỉ có quyền xem.');
+    if (!isCreate && !canEditRoom) {
+      setError('Chỉ có ADMIN hoặc MANAGER mới được quyền chỉnh sửa thông tin phòng.');
       return;
     }
 
@@ -69,6 +84,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
           },
           currentRole
         );
+        notify({ title: 'Thêm phòng thành công', message: `Đã tạo Phòng ${roomNumber.trim()} - ${type}.`, type: 'success', addToCenter: true });
       } else if (room) {
         await roomService.updateRoom(
           room.id,
@@ -79,6 +95,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
           },
           currentRole
         );
+        notify({ title: 'Cập nhật phòng thành công', message: `Đã lưu thay đổi cho Phòng ${room.roomNumber}.`, type: 'success' });
       }
       onSuccess();
     } catch (err: any) {
@@ -89,305 +106,157 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(72, 46, 36, 0.4)',
-        backdropFilter: 'blur(3px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000,
-        padding: '16px',
-      }}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isCreate ? 'Thêm phòng mới' : `Chỉnh sửa phòng ${room?.roomNumber}`}
+      badge={isCreate ? 'CREATE ROOM' : 'EDIT ROOM'}
+      subtitle={isCreate ? 'Nhập thông tin cơ sở buồng phòng và bảng giá' : `Loại phòng hiện tại: ${room?.type}`}
+      maxWidth="500px"
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+            Hủy
+          </Button>
+          {(isCreate || canEditRoom) && (
+            <Button type="submit" form="room-form-modal" variant="primary" isLoading={loading} disabled={loading || (!isCreate && !hasChanges)}>
+              {isCreate ? 'Tạo phòng mới' : 'Lưu thay đổi'}
+            </Button>
+          )}
+        </>
+      }
     >
-      <div
-        style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '16px',
-          width: '100%',
-          maxWidth: '480px',
-          padding: '28px',
-          boxShadow: '0 20px 40px rgba(72, 46, 36, 0.15)',
-          border: '1px solid #ebd9c8',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
-          <div>
-            <h3
-              style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
-                fontSize: '20px',
-                fontWeight: 700,
-                color: '#482e24',
-                margin: '0 0 4px',
-              }}
-            >
-              {isCreate ? 'Thêm phòng mới' : `Chỉnh sửa phòng ${room?.roomNumber}`}
-            </h3>
-            <p style={{ fontSize: '12px', color: '#8c7e74', margin: 0 }}>
-              {isCreate ? 'Nhập thông tin cơ sở buồng phòng và bảng giá' : `Loại phòng hiện tại: ${room?.type}`}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'none',
-              border: 'none',
-              fontSize: '20px',
-              color: '#8c7e74',
-              cursor: 'pointer',
-              lineHeight: 1,
-            }}
-          >
-            ✕
-          </button>
+      {!isCreate && !canEditRoom && (
+        <div
+          style={{
+            padding: '10px 14px',
+            backgroundColor: '#fffbeb',
+            color: '#b45309',
+            borderRadius: '8px',
+            fontSize: '12px',
+            marginBottom: '14px',
+            border: '1px solid #fef3c7',
+            lineHeight: 1.4,
+          }}
+        >
+          Chỉ <b>ADMIN</b> và <b>MANAGER</b> được quyền cập nhật giá phòng. Vai trò hiện tại của bạn: {currentRole}.
         </div>
+      )}
 
-        {!isCreate && !isManager && (
-          <div
-            style={{
-              padding: '10px 14px',
-              backgroundColor: '#fffbeb',
-              color: '#b45309',
-              borderRadius: '8px',
-              fontSize: '12px',
-              marginBottom: '16px',
-              border: '1px solid #fef3c7',
-              lineHeight: 1.4,
-            }}
-          >
-            ⚠️ <b>Quy tắc BR-101:</b> Giá phòng chỉ do <b>MANAGER</b> cập nhật. Vai trò hiện tại của bạn ({currentRole}) chỉ có quyền XEM.
-          </div>
-        )}
+      {error && (
+        <div
+          style={{
+            padding: '10px 14px',
+            backgroundColor: '#fef2f2',
+            color: '#ba1a1a',
+            borderRadius: '8px',
+            fontSize: '12px',
+            marginBottom: '14px',
+            border: '1px solid #fecaca',
+          }}
+        >
+          {error}
+        </div>
+      )}
 
-        {error && (
-          <div
-            style={{
-              padding: '10px 14px',
-              backgroundColor: '#fef2f2',
-              color: '#ba1a1a',
-              borderRadius: '8px',
-              fontSize: '12px',
-              marginBottom: '16px',
-              border: '1px solid #fecaca',
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {isCreate && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                  Số phòng *
-                </label>
-                <input
-                  required
-                  placeholder="Ví dụ: 104, 203..."
-                  value={roomNumber}
-                  onChange={(e) => setRoomNumber(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #ebd9c8',
-                    backgroundColor: '#fdfbf7',
-                    fontSize: '13px',
-                    color: '#482e24',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                  Tầng
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={floor}
-                  onChange={(e) => setFloor(Number(e.target.value))}
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #ebd9c8',
-                    backgroundColor: '#fdfbf7',
-                    fontSize: '13px',
-                    color: '#482e24',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {isCreate && (
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                Hạng phòng (Room Type)
-              </label>
-              <select
-                value={type}
-                onChange={(e) => {
-                  const t = e.target.value as RoomType;
-                  setType(t);
-                  if (t === 'STANDARD') {
-                    setPricePerNight(1000000);
-                    setMaxCapacity(2);
-                  } else if (t === 'DELUXE') {
-                    setPricePerNight(1500000);
-                    setMaxCapacity(3);
-                  } else if (t === 'SUITE') {
-                    setPricePerNight(2500000);
-                    setMaxCapacity(4);
-                  }
-                }}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #ebd9c8',
-                  backgroundColor: '#fdfbf7',
-                  fontSize: '13px',
-                  color: '#482e24',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                }}
-              >
-                <option value="STANDARD">Standard - Tiêu chuẩn (600k - 1tr)</option>
-                <option value="DELUXE">Deluxe - Cao cấp (1tr - 1.5tr)</option>
-                <option value="SUITE">Suite - Hoàng gia (1.8tr - 2.5tr)</option>
-              </select>
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                Đơn giá 1 đêm (VNĐ) {!isCreate && !isManager && '(Khóa)'}
-              </label>
-              <input
-                type="number"
-                step={50000}
-                min={100000}
+      <form id="room-form-modal" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {isCreate && (
+          <ModalSection title="Thông tin phòng mới" icon={<BedDouble size={14} color="#5c4638" />}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+              <LuxuryInput
+                label="Số phòng"
+                requiredMark
                 required
-                disabled={!isCreate && !isManager}
-                value={pricePerNight}
-                onChange={(e) => setPricePerNight(Number(e.target.value))}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #ebd9c8',
-                  backgroundColor: !isCreate && !isManager ? '#f3eee8' : '#fdfbf7',
-                  fontSize: '13px',
-                  color: '#482e24',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                }}
+                placeholder="Ví dụ: 104, 203..."
+                value={roomNumber}
+                onChange={(e) => setRoomNumber(e.target.value)}
               />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                Sức chứa tối đa (người)
-              </label>
-              <input
+              <LuxuryInput
+                label="Tầng"
                 type="number"
                 min={1}
-                max={6}
-                required
-                disabled={!isCreate && !isManager}
-                value={maxCapacity}
-                onChange={(e) => setMaxCapacity(Number(e.target.value))}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #ebd9c8',
-                  backgroundColor: !isCreate && !isManager ? '#f3eee8' : '#fdfbf7',
-                  fontSize: '13px',
-                  color: '#482e24',
-                  outline: 'none',
-                  boxSizing: 'border-box',
-                }}
+                max={20}
+                value={floor}
+                onChange={(e) => setFloor(Number(e.target.value))}
               />
             </div>
-          </div>
 
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-              Mô tả &amp; Tiện nghi phòng
-            </label>
-            <textarea
-              rows={2}
-              disabled={!isCreate && !isManager}
-              placeholder="Ví dụ: Giường King, view ban công, bồn tắm nằm..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                border: '1px solid #ebd9c8',
-                backgroundColor: !isCreate && !isManager ? '#f3eee8' : '#fdfbf7',
-                fontSize: '13px',
-                color: '#482e24',
-                outline: 'none',
-                boxSizing: 'border-box',
-                resize: 'none',
+            <LuxurySelect
+              label="Hạng phòng"
+              value={type}
+              onChange={(e) => {
+                const t = e.target.value as RoomType;
+                setType(t);
+                if (t === 'STANDARD') {
+                  setPricePerNight(1000000);
+                  setMaxCapacity(2);
+                } else if (t === 'DELUXE') {
+                  setPricePerNight(1500000);
+                  setMaxCapacity(3);
+                } else if (t === 'SUITE') {
+                  setPricePerNight(2500000);
+                  setMaxCapacity(4);
+                }
               }}
+              options={[
+                { value: 'STANDARD', label: 'Standard - Tiêu chuẩn' },
+                { value: 'DELUXE', label: 'Deluxe - Cao cấp' },
+                { value: 'SUITE', label: 'Suite - Hoàng gia' },
+              ]}
+            />
+          </ModalSection>
+        )}
+
+        <ModalSection title="Đơn giá & Sức chứa">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <LuxuryInput
+              label="Đơn giá 1 đêm"
+              type="number"
+              step={50000}
+              min={100000}
+              required
+              disabled={!isCreate && !canEditRoom}
+              value={pricePerNight}
+              onChange={(e) => setPricePerNight(Number(e.target.value))}
+            />
+            <LuxuryInput
+              label="Sức chứa tối đa"
+              type="number"
+              min={1}
+              max={6}
+              required
+              disabled={!isCreate && !canEditRoom}
+              value={maxCapacity}
+              onChange={(e) => setMaxCapacity(Number(e.target.value))}
             />
           </div>
+        </ModalSection>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                padding: '9px 18px',
-                borderRadius: '8px',
-                border: '1px solid #ebd9c8',
-                backgroundColor: '#ffffff',
-                color: '#6d5b52',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Hủy
-            </button>
-            {(isCreate || isManager) && (
-              <button
-                type="submit"
-                disabled={loading}
-                style={{
-                  padding: '9px 20px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: '#482e24',
-                  color: '#f8f5ec',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 12px rgba(72, 46, 36, 0.2)',
-                }}
-              >
-                {loading ? 'Đang lưu...' : isCreate ? 'Tạo phòng mới' : 'Lưu thay đổi'}
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-    </div>
+        <div>
+          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
+            Mô tả &amp; Tiện nghi phòng
+          </label>
+          <textarea
+            rows={2}
+            disabled={!isCreate && !canEditRoom}
+            placeholder="Ví dụ: Giường King, view ban công, bồn tắm nằm..."
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '9px 12px',
+              borderRadius: '8px',
+              border: '1px solid #dfd5c5',
+              backgroundColor: !isCreate && !canEditRoom ? '#f3eee8' : '#ffffff',
+              fontSize: '13px',
+              color: '#362118',
+              outline: 'none',
+              boxSizing: 'border-box',
+              resize: 'none',
+            }}
+          />
+        </div>
+      </form>
+    </Modal>
   );
 };

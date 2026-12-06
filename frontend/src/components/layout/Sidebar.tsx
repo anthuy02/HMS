@@ -180,7 +180,7 @@ export const Sidebar: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <span
             style={{
-              fontFamily: '"Playfair Display", Georgia, serif',
+              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
               fontSize: '19px',
               fontWeight: 700,
               color: '#f2ede4',
@@ -192,7 +192,7 @@ export const Sidebar: React.FC = () => {
           </span>
           <span
             style={{
-              fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
               fontSize: '9px',
               fontWeight: 600,
               letterSpacing: '1.6px',
@@ -210,7 +210,7 @@ export const Sidebar: React.FC = () => {
       <div
         style={{
           padding: '12px 20px 8px 20px',
-          fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+          fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
           fontSize: '11px',
           fontWeight: 700,
           letterSpacing: '1.2px',
@@ -251,7 +251,7 @@ export const Sidebar: React.FC = () => {
                   gap: '12px',
                   padding: '10px 14px',
                   borderRadius: '10px',
-                  fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", -apple-system, sans-serif',
+                  fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
                   fontSize: '13.5px',
                   fontWeight: active ? 600 : 500,
                   textDecoration: 'none',
@@ -315,7 +315,7 @@ export const Sidebar: React.FC = () => {
         {/* Slogan */}
         <div
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
             fontSize: '9.5px',
             fontWeight: 600,
             letterSpacing: '1.4px',
@@ -330,7 +330,7 @@ export const Sidebar: React.FC = () => {
         {/* Copyright */}
         <div
           style={{
-            fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             fontSize: '8px',
             letterSpacing: '0.6px',
             color: '#796459',
