@@ -6,9 +6,10 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
   });
 
   test('TC_AUTH_01: ADMIN (admin01) đăng nhập thành công và truy cập được Quản trị hệ thống & Người dùng (/users, /system-settings)', async ({ page }) => {
-    await page.fill('input[placeholder*="admin01"]', 'admin01');
+    await page.fill('input[name="username"]', 'admin01');
     await page.fill('input[type="password"]', 'Hotel@2026');
     await page.click('button[type="submit"]');
+    await page.waitForURL((url) => !url.pathname.includes('/login'));
 
     // Chuyển hướng thành công và có thể vào /users
     await page.goto('/users');
@@ -21,9 +22,10 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
   });
 
   test('TC_AUTH_04: Lễ tân (letan01 - RECEPTIONIST) truy cập trái quyền /users bị điều hướng sang 403 Forbidden', async ({ page }) => {
-    await page.fill('input[placeholder*="admin01"]', 'letan01');
+    await page.fill('input[name="username"]', 'letan01');
     await page.fill('input[type="password"]', 'Hotel@2026');
     await page.click('button[type="submit"]');
+    await page.waitForURL((url) => !url.pathname.includes('/login'));
 
     // Cố tình truy cập trực tiếp URL chỉ dành cho ADMIN
     await page.goto('/users');
@@ -34,9 +36,10 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
   });
 
   test('TC_AUTH_05: Buồng phòng (donphong01 - HOUSEKEEPER) không thể truy cập Báo cáo Doanh thu (/reports)', async ({ page }) => {
-    await page.fill('input[placeholder*="admin01"]', 'donphong01');
+    await page.fill('input[name="username"]', 'donphong01');
     await page.fill('input[type="password"]', 'Hotel@2026');
     await page.click('button[type="submit"]');
+    await page.waitForURL((url) => !url.pathname.includes('/login'));
 
     await page.goto('/reports');
     await expect(page.locator('h2')).toContainText('Truy cập Bị từ chối');

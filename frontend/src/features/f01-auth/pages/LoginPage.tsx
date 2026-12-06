@@ -122,7 +122,9 @@ export const LoginPage: React.FC = () => {
               Tên đăng nhập
             </label>
             <input
+              name="username"
               type="text"
+              autoComplete="username"
               placeholder="Nhập tên đăng nhập"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
