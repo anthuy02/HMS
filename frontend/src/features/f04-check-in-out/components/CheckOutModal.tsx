@@ -4,6 +4,9 @@ import { stayService } from '../../../api/services/stay.service';
 import { calculateLateCheckOutFee } from '../../../utils/dateValidation';
 import { CurrencyDisplay } from '../../../components/common/CurrencyDisplay';
 import { Invoice } from '../../../types/billing.types';
+import { Modal, ModalSection } from '../../../components/common/Modal';
+import { LuxuryInput } from '../../../components/common/FormControls';
+import { Button } from '../../../components/common/Button';
 
 interface CheckOutModalProps {
   isOpen: boolean;
@@ -23,7 +26,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
   if (!isOpen) return null;
 
   // Giả lập tính toán phụ thu theo giờ nhập
-  const mockDailyRate = (reservation.totalPrice || reservation.snapNightlyRate || 600000) / 2; // ước tính đơn giá ngày
+  const mockDailyRate = (reservation.totalPrice || reservation.snapNightlyRate || 600000) / 2;
   const [h, m] = actualTime.split(':').map(Number);
   const mockDate = new Date();
   mockDate.setHours(h || 12, m || 0, 0, 0);
@@ -44,51 +47,51 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
   };
 
   return (
-    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div style={{ backgroundColor: '#fff', borderRadius: '10px', width: '100%', maxWidth: '460px', padding: '24px' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>
-          [BR04 / BR-65] Trả Phòng {reservation.roomNumber} &amp; Chuyển sang CLEANING
-        </h3>
-        <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '16px' }}>
-          Giờ trả phòng tiêu chuẩn là 12:00 PM. Trả muộn sẽ tự động áp dụng biểu phí phụ thu (BR-43) và kích hoạt nhiệm vụ dọn phòng.
-        </p>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`Trả Phòng ${reservation.roomNumber || ''} & Chuyển sang CLEANING`}
+      badge="BR-04 • BR-65"
+      subtitle="Giờ trả phòng tiêu chuẩn là 12:00 PM. Trả muộn tự động áp dụng phụ thu và kích hoạt nhiệm vụ dọn phòng."
+      maxWidth="500px"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={loading}>
+            Hủy
+          </Button>
+          <Button variant="danger" onClick={handleConfirmCheckout} isLoading={loading}>
+            Xác nhận Check-out
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <div style={{ padding: '10px 14px', backgroundColor: '#fee2e2', color: '#dc2626', borderRadius: '8px', fontSize: '13px', marginBottom: '12px' }}>
+          {error}
+        </div>
+      )}
 
-        {error && <div style={{ padding: '8px 12px', backgroundColor: '#fee2e2', color: '#dc2626', borderRadius: '6px', fontSize: '13px', marginBottom: '14px' }}>{error}</div>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <LuxuryInput
+          label="Giờ trả phòng thực tế"
+          type="time"
+          value={actualTime}
+          onChange={(e) => setActualTime(e.target.value)}
+        />
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600 }}>Giờ trả phòng thực tế</label>
-            <input
-              type="time"
-              value={actualTime}
-              onChange={(e) => setActualTime(e.target.value)}
-              style={{ width: '100%', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px' }}
-            />
-          </div>
-
-          <div style={{ padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-              <span>Chính sách phụ thu quá giờ [BR04 / BR-43]:</span>
+        <ModalSection title="Tính phụ thu quá giờ">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', color: '#482e24' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>Chính sách phụ thu quá giờ:</span>
               <b>{lateInfo.percentage}% đơn vị ngày</b>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Tiền phụ thu trả muộn:</span>
-              <CurrencyDisplay amount={lateInfo.surcharge} color={lateInfo.surcharge > 0 ? '#dc2626' : '#16a34a'} />
+              <CurrencyDisplay amount={lateInfo.surcharge} color={lateInfo.surcharge > 0 ? '#ba1a1a' : '#15803d'} />
             </div>
           </div>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-          <button onClick={onClose} style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}>Hủy</button>
-          <button
-            onClick={handleConfirmCheckout}
-            disabled={loading}
-            style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#dc2626', color: '#fff', fontWeight: 600 }}
-          >
-            {loading ? 'Đang xử lý...' : 'Xác nhận Check-out (CLEANING)'}
-          </button>
-        </div>
+        </ModalSection>
       </div>
-    </div>
+    </Modal>
   );
 };

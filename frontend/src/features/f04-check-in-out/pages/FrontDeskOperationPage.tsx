@@ -1,12 +1,18 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Coffee, AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
-import { stayService } from '../../../api/services/stay.service';
-import { roomService } from '../../../api/services/room.service';
+import { serviceHkService } from '../../../api/services/serviceHk.service';
 import { Reservation } from '../../../types/reservation.types';
 import { CheckInModal } from '../components/CheckInModal';
 import { CheckOutModal } from '../components/CheckOutModal';
+import { Modal, ModalSection } from '../../../components/common/Modal';
+import { SearchInput, LuxurySelect, LuxuryInput, QuantityStepper, Pagination } from '../../../components/common/FormControls';
+import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
+import { Button } from '../../../components/common/Button';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { useNotification } from '../../../app/providers/NotificationProvider';
 
 interface CheckInRow {
   id: string;
@@ -37,18 +43,30 @@ export const FrontDeskOperationPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { notify } = useNotification();
 
   // Active Tab: CHECK_IN (default) vs CHECK_OUT
   const initialTab = (searchParams.get('tab') as 'CHECK_IN' | 'CHECK_OUT') || 'CHECK_IN';
   const [activeTab, setActiveTab] = useState<'CHECK_IN' | 'CHECK_OUT'>(initialTab);
 
-  // Search & Filter state
+  // Search, Filter & Pagination state
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDate, setSelectedDate] = useState('28/10/2026');
+  const [selectedDate, setSelectedDate] = useState('2026-10-28');
+  const [checkInPage, setCheckInPage] = useState(1);
+  const [checkOutPage, setCheckOutPage] = useState(1);
+  const PAGE_SIZE = 6;
 
   // Modals
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
+  const [confirmFallbackCheckOut, setConfirmFallbackCheckOut] = useState<CheckOutRow | null>(null);
+  const [serviceTargetRow, setServiceTargetRow] = useState<CheckOutRow | null>(null);
+  const [serviceMode, setServiceMode] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
+  const [serviceCode, setServiceCode] = useState('MB01');
+  const [serviceQty, setServiceQty] = useState(1);
+  const [damageAmount, setDamageAmount] = useState(200000);
+  const [damageNote, setDamageNote] = useState('');
+  const [serviceSubmitting, setServiceSubmitting] = useState(false);
 
   // TanStack Queries
   const { data: reservations = [] } = useQuery({
@@ -56,10 +74,15 @@ export const FrontDeskOperationPage: React.FC = () => {
     queryFn: reservationService.getReservations,
   });
 
-  const { data: rooms = [] } = useQuery({
-    queryKey: ['rooms'],
-    queryFn: roomService.getRooms,
+  const { data: catalogItems = [] } = useQuery({
+    queryKey: ['services-catalog'],
+    queryFn: serviceHkService.getCatalogItems,
   });
+
+  useEffect(() => {
+    setCheckInPage(1);
+    setCheckOutPage(1);
+  }, [searchQuery, selectedDate]);
 
   // 1. Dataset for Check-in (Exact 4 rows from Figma Image 1)
   const defaultCheckInRows: CheckInRow[] = [
@@ -127,8 +150,12 @@ export const FrontDeskOperationPage: React.FC = () => {
     if (matched) {
       setSelectedCheckInRes(matched);
     } else {
-      // Mock instant check-in for prototype
-      alert(`Xác nhận Check-in thành công cho khách ${row.customerName} (Phòng ${row.roomNumber})! Phòng chuyển sang OCCUPIED.`);
+      notify({
+        title: 'Check-in thành công',
+        message: `Khách ${row.customerName} đã nhận Phòng ${row.roomNumber}. Phòng chuyển sang OCCUPIED.`,
+        type: 'success',
+        addToCenter: true,
+      });
     }
   };
 
@@ -138,38 +165,102 @@ export const FrontDeskOperationPage: React.FC = () => {
     if (matched) {
       setSelectedCheckOutRes(matched);
     } else {
-      // Direct prompt or action
-      const confirmCheckOut = window.confirm(`Xác nhận trả phòng ${row.roomNumber} cho khách ${row.customerName}?\nPhòng sẽ tự động chuyển sang CLEANING để dọn dẹp.`);
-      if (confirmCheckOut) {
-        alert(`Check-out thành công phòng ${row.roomNumber}! Đã lập bảng kê hóa đơn và kích hoạt nhiệm vụ dọn phòng.`);
-        navigate('/billing/INV-001');
+      setConfirmFallbackCheckOut(row);
+    }
+  };
+
+  const handleOpenQuickService = (row: CheckOutRow) => {
+    setServiceTargetRow(row);
+    setServiceMode('CATALOG');
+    setServiceQty(1);
+    setDamageAmount(200000);
+    setDamageNote('');
+  };
+
+  const handleQuickServiceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!serviceTargetRow) return;
+    setServiceSubmitting(true);
+    try {
+      if (serviceMode === 'CATALOG') {
+        const picked = catalogItems.find((c) => c.code === serviceCode);
+        await serviceHkService.orderService(serviceTargetRow.roomNumber, serviceCode, serviceQty);
+        notify({
+          title: 'Đã thêm dịch vụ vào phòng',
+          message: `Đã cộng ${serviceQty}× ${picked?.name || serviceCode} vào hóa đơn Phòng ${serviceTargetRow.roomNumber}.`,
+          type: 'success',
+          addToCenter: true,
+        });
+      } else {
+        await serviceHkService.recordDamage(serviceTargetRow.roomNumber, damageAmount, damageNote.trim() || 'Hư hại tài sản');
+        notify({
+          title: 'Đã ghi nhận Bồi thường hư hao',
+          message: `Cập nhật ${damageAmount.toLocaleString('vi-VN')}đ cho Phòng ${serviceTargetRow.roomNumber}.`,
+          type: 'warning',
+          addToCenter: true,
+        });
       }
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      setServiceTargetRow(null);
+    } catch (err: any) {
+      notify({ title: 'Không thể ghi nhận', message: err?.message || 'Vui lòng kiểm tra trạng thái phòng OCCUPIED.', type: 'error' });
+    } finally {
+      setServiceSubmitting(false);
     }
   };
 
   // Filtered check-in items
   const filteredCheckInRows = useMemo(() => {
-    if (!searchQuery.trim()) return defaultCheckInRows;
+    let baseRows: CheckInRow[] = defaultCheckInRows;
+    if (selectedDate && selectedDate !== '2026-10-28') {
+      baseRows = reservations
+        .filter((r) => r.checkInDate === selectedDate && r.status !== 'CANCELLED')
+        .map((r) => ({
+          id: r.id,
+          reservationCode: r.reservationCode,
+          customerName: r.guestInfo.fullName,
+          roomNumber: r.roomNumber || 'Chờ gán',
+          time: r.hourlyStartTime || '14:00',
+          rawRes: r,
+        }));
+    }
+    if (!searchQuery.trim()) return baseRows;
     const q = searchQuery.toLowerCase();
-    return defaultCheckInRows.filter(
+    return baseRows.filter(
       (r) =>
         r.reservationCode.toLowerCase().includes(q) ||
         r.customerName.toLowerCase().includes(q) ||
         r.roomNumber.includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, selectedDate, reservations]);
 
   // Filtered check-out items
   const filteredCheckOutRows = useMemo(() => {
-    if (!searchQuery.trim()) return defaultCheckOutRows;
+    let baseRows: CheckOutRow[] = defaultCheckOutRows;
+    if (selectedDate && selectedDate !== '2026-10-28') {
+      baseRows = reservations
+        .filter((r) => r.checkOutDate === selectedDate && r.status !== 'CANCELLED')
+        .map((r) => ({
+          id: r.id,
+          reservationCode: r.reservationCode,
+          customerName: r.guestInfo.fullName,
+          roomNumber: r.roomNumber || '---',
+          scheduledTime: '12:00',
+          timeSubtitle: r.checkOutDate.split('-').reverse().join('/'),
+          stayStatus: r.status === 'CHECKED_OUT' ? 'CHECKED_OUT' : 'STAYING',
+          stayStatusLabel: r.status === 'CHECKED_OUT' ? 'Đã check-out' : 'Đang ở',
+          rawRes: r,
+        }));
+    }
+    if (!searchQuery.trim()) return baseRows;
     const q = searchQuery.toLowerCase();
-    return defaultCheckOutRows.filter(
+    return baseRows.filter(
       (r) =>
         r.reservationCode.toLowerCase().includes(q) ||
         r.customerName.toLowerCase().includes(q) ||
         r.roomNumber.includes(q)
     );
-  }, [searchQuery]);
+  }, [searchQuery, selectedDate, reservations]);
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -179,7 +270,7 @@ export const FrontDeskOperationPage: React.FC = () => {
       <div style={{ marginBottom: '16px' }}>
         <h1
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
             fontSize: '32px',
             fontWeight: 700,
             color: '#482e24',
@@ -192,7 +283,7 @@ export const FrontDeskOperationPage: React.FC = () => {
         </h1>
         <p
           style={{
-            fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             fontSize: '13.5px',
             color: '#73675e',
             margin: 0,
@@ -264,69 +355,33 @@ export const FrontDeskOperationPage: React.FC = () => {
       {/* ─────────────────────────────────────────────────────────────
           3. SEARCH & DATE FILTER BAR (Matching Figma)
          ───────────────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-        {/* Search input with search icon */}
-        <div style={{ position: 'relative', flex: '1 1 360px', minWidth: '260px' }}>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#8c7a6b"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
-          >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm kiếm mã đặt phòng, khách hàng..."
-            style={{
-              width: '100%',
-              padding: '9px 12px 9px 36px',
-              backgroundColor: '#faf7f2',
-              border: '1px solid #ede8de',
-              borderRadius: '8px',
-              fontSize: '13px',
-              color: '#482e24',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
+      <div className="hms-fade-up" style={{ animationDelay: '60ms', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Tìm kiếm mã đặt phòng, khách hàng..."
+        />
 
         {/* Date Selector */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 14px',
-            backgroundColor: '#faf7f2',
-            border: '1px solid #ede8de',
-            borderRadius: '8px',
-            fontSize: '13px',
-            color: '#482e24',
-            fontWeight: 500,
-            cursor: 'pointer',
-          }}
-        >
-          <span>{selectedDate}</span>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#95785c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
-        </div>
+        <LuxuryDatePicker
+          variant="filter"
+          value={selectedDate}
+          onChange={setSelectedDate}
+          allowClear
+          placeholder="Tất cả ngày"
+          containerStyle={{ minWidth: '165px' }}
+        />
 
-        {/* Filter Button [⛛ Lọc] */}
+        {/* Reload / Reset Button */}
         <button
+          type="button"
+          onClick={() => {
+            setSearchQuery('');
+            setSelectedDate('2026-10-28');
+            setCheckInPage(1);
+            setCheckOutPage(1);
+            queryClient.invalidateQueries({ queryKey: ['reservations'] });
+          }}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -340,12 +395,13 @@ export const FrontDeskOperationPage: React.FC = () => {
             fontWeight: 600,
             cursor: 'pointer',
             boxShadow: '0 2px 6px rgba(72, 46, 36, 0.2)',
+            transition: 'background-color 0.15s ease',
           }}
+          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#362118')}
+          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#482e24')}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-          </svg>
-          Lọc
+          <RefreshCw size={14} />
+          Tải lại
         </button>
       </div>
 
@@ -354,7 +410,9 @@ export const FrontDeskOperationPage: React.FC = () => {
          ───────────────────────────────────────────────────────────── */}
       {activeTab === 'CHECK_IN' && (
         <div
+          className="hms-fade-up"
           style={{
+            animationDelay: '120ms',
             backgroundColor: '#ffffff',
             borderRadius: '12px',
             border: '1px solid #ede8de',
@@ -384,10 +442,14 @@ export const FrontDeskOperationPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredCheckInRows.map((r) => (
+                {filteredCheckInRows
+                  .slice((checkInPage - 1) * PAGE_SIZE, checkInPage * PAGE_SIZE)
+                  .map((r, rowIdx) => (
                   <tr
                     key={r.id}
+                    className="hms-row-animate"
                     style={{
+                      animationDelay: `${rowIdx * 40}ms`,
                       borderBottom: '1px solid #f6f2ec',
                       transition: 'background-color 0.12s ease',
                     }}
@@ -445,6 +507,15 @@ export const FrontDeskOperationPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Synchronized Pagination Footer for Check-in table */}
+          <Pagination
+            currentPage={checkInPage}
+            totalItems={filteredCheckInRows.length}
+            pageSize={PAGE_SIZE}
+            itemLabel="phòng nhận trong ngày"
+            onPageChange={setCheckInPage}
+          />
         </div>
       )}
 
@@ -607,7 +678,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                       {r.stayStatus === 'STAYING' && (
                         <div style={{ display: 'inline-flex', gap: '8px' }}>
                           <button
-                            onClick={() => navigate('/service-orders')}
+                            onClick={() => handleOpenQuickService(r)}
                             style={{
                               padding: '6px 14px',
                               backgroundColor: '#f5efe6',
@@ -705,81 +776,14 @@ export const FrontDeskOperationPage: React.FC = () => {
             </table>
           </div>
 
-          {/* Pagination Footer for Check-out table */}
-          <div
-            style={{
-              padding: '14px 20px',
-              backgroundColor: '#ffffff',
-              borderTop: '1px solid #ede8de',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px',
-            }}
-          >
-            <span style={{ fontSize: '12.5px', color: '#73675e', fontFamily: '"Nimbus Sans", sans-serif' }}>
-              Hiển thị <b>4</b> trên <b>18</b> phòng trả trong ngày
-            </span>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid #ede8de',
-                  backgroundColor: '#faf7f2',
-                  color: '#8c7a6b',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                }}
-              >
-                Trước
-              </button>
-              <button
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  backgroundColor: '#301910',
-                  color: '#ffffff',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                1
-              </button>
-              <button
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '6px',
-                  border: '1px solid #ede8de',
-                  backgroundColor: '#faf7f2',
-                  color: '#482e24',
-                  fontSize: '12.5px',
-                  cursor: 'pointer',
-                }}
-              >
-                2
-              </button>
-              <button
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid #ede8de',
-                  backgroundColor: '#faf7f2',
-                  color: '#482e24',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                }}
-              >
-                Sau
-              </button>
-            </div>
-          </div>
+          {/* Synchronized Pagination Footer for Check-out table */}
+          <Pagination
+            currentPage={checkOutPage}
+            totalItems={filteredCheckOutRows.length}
+            pageSize={PAGE_SIZE}
+            itemLabel="phòng trả trong ngày"
+            onPageChange={setCheckOutPage}
+          />
         </div>
       )}
 
@@ -792,10 +796,16 @@ export const FrontDeskOperationPage: React.FC = () => {
           reservation={selectedCheckInRes}
           onClose={() => setSelectedCheckInRes(null)}
           onSuccess={() => {
+            const rn = selectedCheckInRes.roomNumber;
             setSelectedCheckInRes(null);
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
             queryClient.invalidateQueries({ queryKey: ['rooms'] });
-            alert(`Check-in thành công cho phòng ${selectedCheckInRes.roomNumber}!`);
+            notify({
+              title: 'Check-in thành công',
+              message: `Phòng ${rn || ''} đã hoàn tất nhận phòng.`,
+              type: 'success',
+              addToCenter: true,
+            });
           }}
         />
       )}
@@ -810,10 +820,156 @@ export const FrontDeskOperationPage: React.FC = () => {
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
             queryClient.invalidateQueries({ queryKey: ['rooms'] });
             queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
+            notify({
+              title: 'Check-out thành công',
+              message: `Đã lập hóa đơn ${invoice.invoiceNumber} và tạo nhiệm vụ dọn phòng.`,
+              type: 'success',
+              addToCenter: true,
+              link: `/billing/${invoice.id}`,
+            });
             navigate(`/billing/${invoice.id}`);
           }}
         />
       )}
+
+      {/* Quick Add Service & Damage Modal */}
+      <Modal
+        isOpen={Boolean(serviceTargetRow)}
+        onClose={() => setServiceTargetRow(null)}
+        title={`Thêm Dịch vụ • Phòng ${serviceTargetRow?.roomNumber || ''}`}
+        subtitle={`Khách hàng: ${serviceTargetRow?.customerName || ''} • ${serviceTargetRow?.reservationCode || ''}`}
+        badge="BR-34 • BR-36"
+        maxWidth="540px"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              icon={<ExternalLink size={14} />}
+              onClick={() => {
+                setServiceTargetRow(null);
+                navigate('/service-orders');
+              }}
+            >
+              Mở trang Dịch vụ
+            </Button>
+            <div style={{ flex: 1 }} />
+            <Button type="button" variant="outline" onClick={() => setServiceTargetRow(null)}>
+              Hủy
+            </Button>
+            <Button type="submit" form="fd-quick-service-form" variant="primary" isLoading={serviceSubmitting}>
+              {serviceMode === 'CATALOG' ? 'Thêm vào hóa đơn' : 'Ghi nhận hư hao'}
+            </Button>
+          </>
+        }
+      >
+        <form id="fd-quick-service-form" onSubmit={handleQuickServiceSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={() => setServiceMode('CATALOG')}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: serviceMode === 'CATALOG' ? '1.5px solid #482e24' : '1px solid #e3d8c7',
+                backgroundColor: serviceMode === 'CATALOG' ? '#482e24' : '#ffffff',
+                color: serviceMode === 'CATALOG' ? '#f8f5ec' : '#482e24',
+                fontWeight: 700,
+                fontSize: '12.5px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              <Coffee size={15} /> Minibar &amp; Giặt ủi
+            </button>
+            <button
+              type="button"
+              onClick={() => setServiceMode('DAMAGE')}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                border: serviceMode === 'DAMAGE' ? '1.5px solid #ba1a1a' : '1px solid #e3d8c7',
+                backgroundColor: serviceMode === 'DAMAGE' ? '#ba1a1a' : '#ffffff',
+                color: serviceMode === 'DAMAGE' ? '#ffffff' : '#ba1a1a',
+                fontWeight: 700,
+                fontSize: '12.5px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              <AlertTriangle size={15} /> Bồi thường hư hao
+            </button>
+          </div>
+
+          {serviceMode === 'CATALOG' ? (
+            <ModalSection title="Chọn món dịch vụ">
+              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px', alignItems: 'end' }}>
+                <LuxurySelect
+                  label="Mặt hàng dịch vụ"
+                  value={serviceCode}
+                  onChange={(e) => setServiceCode(e.target.value)}
+                  options={catalogItems.map((item) => ({
+                    value: item.code,
+                    label: `[${item.code}] ${item.name} — ${item.unitPrice.toLocaleString('vi-VN')}đ`,
+                  }))}
+                />
+                <QuantityStepper label="Số lượng" value={serviceQty} min={1} max={99} onChange={setServiceQty} />
+              </div>
+            </ModalSection>
+          ) : (
+            <ModalSection title="Ghi nhận hư hại tài sản">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <LuxuryInput
+                  label="Tiền bồi thường"
+                  requiredMark
+                  type="number"
+                  min={10000}
+                  step={10000}
+                  required
+                  value={damageAmount}
+                  onChange={(e) => setDamageAmount(Number(e.target.value))}
+                />
+                <LuxuryInput
+                  label="Mô tả hư hại"
+                  requiredMark
+                  required
+                  placeholder="Ví dụ: Vỡ ly thủy tinh, hỏng điều khiển TV..."
+                  value={damageNote}
+                  onChange={(e) => setDamageNote(e.target.value)}
+                />
+              </div>
+            </ModalSection>
+          )}
+        </form>
+      </Modal>
+
+      {/* Fallback Check-out Confirmation Modal */}
+      <ConfirmModal
+        isOpen={Boolean(confirmFallbackCheckOut)}
+        title={`Xác nhận Check-out Phòng ${confirmFallbackCheckOut?.roomNumber || ''}`}
+        message={`Xác nhận trả phòng cho khách ${confirmFallbackCheckOut?.customerName || ''}? Phòng sẽ tự động chuyển sang CLEANING để dọn dẹp.`}
+        confirmText="Xác nhận Check-out"
+        isDangerous
+        onConfirm={() => {
+          const rm = confirmFallbackCheckOut?.roomNumber;
+          setConfirmFallbackCheckOut(null);
+          notify({
+            title: `Check-out thành công phòng ${rm}`,
+            message: 'Đã lập bảng kê hóa đơn và kích hoạt nhiệm vụ dọn phòng.',
+            type: 'success',
+            addToCenter: true,
+          });
+          navigate('/billing/INV-001');
+        }}
+        onCancel={() => setConfirmFallbackCheckOut(null)}
+      />
     </div>
   );
 };

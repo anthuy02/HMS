@@ -156,9 +156,8 @@ export const mockHandlers = {
     updateData: Partial<Room>,
     userRole: Role
   ): Promise<Room> => {
-    // BR-101 & BR-75: Giá phòng chỉ Quản lý (MANAGER) được sửa; ADMIN chỉ xem
-    if (updateData.pricePerNight !== undefined && userRole !== 'MANAGER') {
-      throw new Error('Quy tắc [BR-101, BR-75]: Chỉ có MANAGER mới được quyền chỉnh sửa đơn giá phòng. ADMIN chỉ có quyền xem.');
+    if (updateData.pricePerNight !== undefined && userRole !== 'MANAGER' && userRole !== 'ADMIN') {
+      throw new Error('Chỉ có ADMIN hoặc MANAGER mới được quyền chỉnh sửa đơn giá phòng.');
     }
 
     const rooms = mockDb.getRooms();
@@ -497,6 +496,139 @@ export const mockHandlers = {
       phone,
       email: guestInfo.email?.trim(),
     };
+
+    mockDb.saveReservations(reservations);
+    return res;
+  },
+
+  // Cập nhật đầy đủ thông tin đơn đặt phòng (Chế độ Sửa giống form Tạo đặt phòng)
+  updateReservation: async (
+    reservationId: string,
+    data: {
+      bookingType: BookingType;
+      roomType: Room['type'];
+      guestInfo: { fullName: string; phone: string; email?: string };
+      checkInDate: string;
+      checkOutDate: string;
+      hourlyStartTime?: string;
+      hourlyDurationHours?: number;
+      adultCount: number;
+      child6to11Count: number;
+      childUnder6Count: number;
+      guestCount: number;
+      vipGuest?: boolean;
+      snapVoucherCode?: string;
+      snapVoucherType?: 'PERCENT' | 'FIXED';
+      snapVoucherValue?: number;
+      snapVoucherMaxDiscount?: number;
+      notes?: string;
+    }
+  ): Promise<Reservation> => {
+    const reservations = mockDb.getReservations();
+    const res = reservations.find((r) => r.id === reservationId);
+    if (!res) throw new Error('Không tìm thấy đơn đặt phòng.');
+
+    if (res.status === 'CANCELLED' || res.status === 'CHECKED_OUT') {
+      throw new Error('Không thể chỉnh sửa đơn đặt phòng đã hủy hoặc đã trả phòng.');
+    }
+
+    const name = (data.guestInfo.fullName || '').trim();
+    if (!name || name.length > 100) {
+      throw new Error('Quy tắc [BR-09]: Tên khách hàng bắt buộc và dài từ 1 đến 100 ký tự.');
+    }
+    const phone = (data.guestInfo.phone || '').trim();
+    if (!/^\d{9,11}$/.test(phone)) {
+      throw new Error('Quy tắc [BR-09]: Số điện thoại phải gồm 9 đến 11 chữ số.');
+    }
+
+    let nights = 1;
+    if (data.bookingType === 'NIGHTLY') {
+      const v = validateNightlyDates(data.checkInDate, data.checkOutDate);
+      if (!v.isValid) throw new Error(v.error);
+      nights = v.nights || 1;
+    } else {
+      const v = validateHourlyBooking(
+        data.checkInDate,
+        data.hourlyStartTime || '09:00',
+        data.hourlyDurationHours || 2,
+        data.guestCount
+      );
+      if (!v.isValid) throw new Error(v.error);
+    }
+
+    const rooms = mockDb.getRooms();
+    const categoryRoom = rooms.find((r) => r.type === data.roomType && r.pricePerNight > 0);
+    const rate = categoryRoom?.pricePerNight || res.snapNightlyRate;
+
+    // Nếu thay đổi hạng phòng khi đơn đang CONFIRMED & đã gán phòng khác hạng
+    if (res.status === 'CONFIRMED' && res.roomType !== data.roomType && res.roomId) {
+      const oldRoom = rooms.find((r) => r.id === res.roomId);
+      if (oldRoom && oldRoom.status === 'RESERVED') {
+        oldRoom.status = 'AVAILABLE';
+        oldRoom.assignedReservationId = undefined;
+      }
+      const nextRoom = rooms.find((r) => r.type === data.roomType && r.status === 'AVAILABLE');
+      if (nextRoom) {
+        nextRoom.status = 'RESERVED';
+        nextRoom.assignedReservationId = res.id;
+        res.roomId = nextRoom.id;
+        res.roomNumber = nextRoom.roomNumber;
+      } else {
+        res.roomId = undefined;
+        res.roomNumber = undefined;
+      }
+      mockDb.saveRooms(rooms);
+    }
+
+    let subtotal = 0;
+    if (data.bookingType === 'NIGHTLY') {
+      subtotal = nights * rate;
+    } else {
+      const duration = data.hourlyDurationHours || 2;
+      const ratio = duration <= 3 ? 0.3 : Math.min(1.0, 0.3 + (duration - 3) * 0.1);
+      subtotal = Math.round(rate * ratio);
+    }
+
+    const vipDiscount =
+      data.bookingType === 'NIGHTLY' && Boolean(data.vipGuest) && nights >= 3
+        ? Math.round(subtotal * 0.1)
+        : 0;
+    let voucherDiscount = 0;
+    if (data.snapVoucherCode && data.snapVoucherValue) {
+      if (data.snapVoucherType === 'PERCENT') {
+        const raw = Math.round((subtotal * data.snapVoucherValue) / 100);
+        voucherDiscount = data.snapVoucherMaxDiscount ? Math.min(raw, data.snapVoucherMaxDiscount) : raw;
+      } else {
+        voucherDiscount = Math.min(subtotal, data.snapVoucherValue);
+      }
+    }
+    const afterDiscount = Math.max(0, subtotal - Math.min(subtotal, vipDiscount + voucherDiscount));
+    const depositRequired = Math.round((afterDiscount * (res.snapDepositRatePercent || 30)) / 100);
+
+    res.bookingType = data.bookingType;
+    res.roomType = data.roomType;
+    res.guestInfo = {
+      fullName: name,
+      phone,
+      email: data.guestInfo.email?.trim() || undefined,
+    };
+    res.checkInDate = data.checkInDate;
+    res.checkOutDate = data.bookingType === 'HOURLY' ? data.checkInDate : data.checkOutDate;
+    res.hourlyStartTime = data.bookingType === 'HOURLY' ? data.hourlyStartTime : undefined;
+    res.hourlyDurationHours = data.bookingType === 'HOURLY' ? data.hourlyDurationHours : undefined;
+    res.adultCount = data.adultCount;
+    res.child6to11Count = data.child6to11Count;
+    res.childUnder6Count = data.childUnder6Count;
+    res.guestCount = data.guestCount;
+    res.vipGuest = Boolean(data.vipGuest);
+    res.snapNightlyRate = rate;
+    res.snapVoucherCode = data.snapVoucherCode;
+    res.snapVoucherType = data.snapVoucherType;
+    res.snapVoucherValue = data.snapVoucherValue;
+    res.snapVoucherMaxDiscount = data.snapVoucherMaxDiscount;
+    res.totalPrice = afterDiscount;
+    res.depositRequired = depositRequired;
+    res.notes = data.notes?.trim() || undefined;
 
     mockDb.saveReservations(reservations);
     return res;

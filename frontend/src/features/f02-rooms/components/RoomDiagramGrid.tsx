@@ -49,7 +49,7 @@ export const RoomDiagramGrid: React.FC<RoomDiagramGridProps> = ({
                   </div>
 
                   <div style={{ fontSize: '12px', color: '#64748b' }}>
-                    Loại: <b>{room.type}</b> (Sức chứa tối đa: {room.maxCapacity} khách)
+                    Loại: <b>{room.type}</b> &bull; Sức chứa tối đa: {room.maxCapacity} khách
                   </div>
 
                   {room.maintenanceReason && (

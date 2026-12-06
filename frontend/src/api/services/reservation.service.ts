@@ -42,6 +42,12 @@ export const reservationService = {
     return res.data;
   },
 
+  updateReservation: async (id: string, data: any): Promise<Reservation> => {
+    if (isMock) return mockHandlers.updateReservation(id, data);
+    const res = await axiosClient.put<Reservation>(`/reservations/${id}/guest`, data.guestInfo);
+    return res.data;
+  },
+
   preAssignRoom: async (id: string, roomId: string): Promise<Reservation> => {
     if (isMock) return mockHandlers.preAssignRoom(id, roomId);
     const res = await axiosClient.post<Reservation>(`/reservations/${id}/pre-assign`, { roomId });

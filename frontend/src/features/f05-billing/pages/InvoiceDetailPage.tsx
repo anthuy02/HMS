@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Printer, CreditCard } from 'lucide-react';
 import { billingService } from '../../../api/services/billing.service';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { CurrencyDisplay } from '../../../components/common/CurrencyDisplay';
-import { formatDateVN } from '../../../utils/formatters';
+import { Button } from '../../../components/common/Button';
 import { InvoicePrintView } from '../components/InvoicePrintView';
 import { PaymentModal } from '../components/PaymentModal';
+import { useNotification } from '../../../app/providers/NotificationProvider';
 
 export const InvoiceDetailPage: React.FC = () => {
   const { invoiceId = 'inv-103' } = useParams<{ invoiceId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { notify } = useNotification();
   const [isPrintView, setIsPrintView] = useState(false);
   const [discountPercent, setDiscountPercent] = useState<number>(10);
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
@@ -27,9 +30,13 @@ export const InvoiceDetailPage: React.FC = () => {
     try {
       await billingService.applyDiscount(invoice.id, discountPercent);
       queryClient.invalidateQueries({ queryKey: ['invoice', invoiceId] });
-      alert(`Đã áp dụng chiết khấu ${discountPercent}% thành công!`);
+      notify({
+        title: 'Đã áp dụng chiết khấu',
+        message: `Đã áp dụng chiết khấu ${discountPercent}% thành công!`,
+        type: 'success',
+      });
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi áp dụng chiết khấu');
+      notify({ title: 'Lỗi khi áp dụng chiết khấu', message: err.message || 'Vui lòng kiểm tra tỷ lệ giảm giá.', type: 'error' });
     }
   };
 
@@ -37,7 +44,7 @@ export const InvoiceDetailPage: React.FC = () => {
   if (!invoice) {
     return (
       <div style={{ padding: '32px', textAlign: 'center' }}>
-        <h2 style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: '22px', color: '#362118', marginBottom: '8px' }}>
+        <h2 style={{ fontFamily: '"Tinos", "Times New Roman", Georgia, serif', fontSize: '22px', color: '#362118', marginBottom: '8px' }}>
           Không tìm thấy hóa đơn mã: {invoiceId}
         </h2>
         <p style={{ fontSize: '13px', color: '#786c65', marginBottom: '20px' }}>
@@ -67,12 +74,12 @@ export const InvoiceDetailPage: React.FC = () => {
   }
 
   return (
-    <div style={{ padding: '4px 8px 32px' }}>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '22px', flexWrap: 'wrap', gap: '16px' }}>
         <div>
           <h1
             style={{
-              fontFamily: '"Playfair Display", Georgia, serif',
+              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
               fontSize: '32px',
               fontWeight: 700,
               color: '#482e24',
@@ -85,7 +92,7 @@ export const InvoiceDetailPage: React.FC = () => {
           </h1>
           <p
             style={{
-              fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
               fontSize: '13.5px',
               color: '#73675e',
               margin: 0,
@@ -94,39 +101,27 @@ export const InvoiceDetailPage: React.FC = () => {
             Phòng {invoice.roomNumber} - Khách hàng: <b>{invoice.guestName}</b> [{invoice.bookingType}]
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => setIsPayModalOpen(true)}
-            style={{
-              padding: '8px 16px',
-              backgroundColor: '#16a34a',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '6px',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Thu tiền / Thanh toán (BR06)
-          </button>
-          <button
-            onClick={() => setIsPrintView(true)}
-            style={{ padding: '8px 16px', backgroundColor: '#475569', color: '#fff', border: 'none', borderRadius: '6px', fontSize: '13px', fontWeight: 600 }}
-          >
-            In Hóa đơn (BILL_03)
-          </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <Button variant="outline" icon={<ArrowLeft size={15} />} onClick={() => navigate('/billing')}>
+            Quay lại
+          </Button>
+          <Button variant="primary" icon={<CreditCard size={15} />} onClick={() => setIsPayModalOpen(true)}>
+            Thu tiền / Thanh toán
+          </Button>
+          <Button variant="secondary" icon={<Printer size={15} />} onClick={() => setIsPrintView(true)}>
+            In Hóa đơn
+          </Button>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '20px' }}>
+      <div className="hms-fade-up" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '20px' }}>
         {/* Bảng kê chi tiết các khoản (BR-50) */}
-        <div style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '20px', border: '1px solid #e2e8f0' }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px', borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
-            Bảng kê chi tiết các khoản phí [BR-50]
+        <div style={{ backgroundColor: '#ffffff', borderRadius: '14px', padding: '22px', border: '1px solid #ebd9c8', boxShadow: '0 4px 16px rgba(72, 46, 36, 0.04)' }}>
+          <h3 style={{ fontFamily: '"Tinos", "Times New Roman", Georgia, serif', fontSize: '18px', fontWeight: 700, color: '#482e24', margin: '0 0 14px', borderBottom: '1px solid #f1ebe1', paddingBottom: '10px' }}>
+            Bảng kê chi tiết các khoản phí
           </h3>
 
-          {/* Form nhập chiết khấu (BR-50 step 6, BVA 1) */}
+          {/* Form nhập chiết khấu */}
           <form
             onSubmit={handleApplyDiscount}
             style={{
@@ -134,14 +129,15 @@ export const InvoiceDetailPage: React.FC = () => {
               gap: '10px',
               alignItems: 'center',
               padding: '12px 16px',
-              backgroundColor: '#f8fafc',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
+              backgroundColor: '#faf7f2',
+              borderRadius: '10px',
+              border: '1px solid #eadfd0',
               marginBottom: '16px',
+              flexWrap: 'wrap',
             }}
           >
-            <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>
-              Chiết khấu voucher / giảm giá (%):
+            <label style={{ fontSize: '13px', fontWeight: 600, color: '#482e24' }}>
+              Chiết khấu voucher / giảm giá %:
             </label>
             <input
               type="number"
@@ -149,64 +145,52 @@ export const InvoiceDetailPage: React.FC = () => {
               max="100"
               value={discountPercent}
               onChange={(e) => setDiscountPercent(Number(e.target.value))}
-              style={{ width: '80px', padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+              style={{ width: '84px', padding: '7px 10px', borderRadius: '8px', border: '1px solid #dfd5c5', backgroundColor: '#ffffff', fontSize: '13px', color: '#362118' }}
             />
-            <button
-              type="submit"
-              style={{
-                padding: '6px 16px',
-                backgroundColor: '#482e24',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '6px',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
+            <Button type="submit" size="sm" variant="primary">
               Áp dụng
-            </button>
+            </Button>
           </form>
 
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead>
-              <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
-                <th style={{ padding: '10px' }}>Mô tả</th>
-                <th style={{ padding: '10px', width: '12%' }}>Số lượng</th>
-                <th style={{ padding: '10px', width: '25%' }}>Đơn giá</th>
-                <th style={{ padding: '10px', width: '25%', textAlign: 'right' }}>Thành tiền</th>
+              <tr style={{ backgroundColor: '#ede6da', borderBottom: '1px solid #ebd9c8', textAlign: 'left', color: '#5c4638' }}>
+                <th style={{ padding: '10px 12px' }}>Mô tả</th>
+                <th style={{ padding: '10px 12px', width: '12%' }}>Số lượng</th>
+                <th style={{ padding: '10px 12px', width: '25%' }}>Đơn giá</th>
+                <th style={{ padding: '10px 12px', width: '25%', textAlign: 'right' }}>Thành tiền</th>
               </tr>
             </thead>
             <tbody>
               {invoice.items.map((it) => (
-                <tr key={it.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '10px' }}>
+                <tr key={it.id} style={{ borderBottom: '1px solid #f2ece3' }}>
+                  <td style={{ padding: '11px 12px', color: '#362118', fontWeight: 500 }}>
                     {it.description}
-                    {it.damageNote && <div style={{ fontSize: '11px', color: '#dc2626' }}>Ghi chú: {it.damageNote}</div>}
+                    {it.damageNote && <div style={{ fontSize: '11px', color: '#ba1a1a' }}>Ghi chú: {it.damageNote}</div>}
                   </td>
-                  <td style={{ padding: '10px' }}>{it.quantity}</td>
-                  <td style={{ padding: '10px' }}><CurrencyDisplay amount={it.unitPrice} fontSize="13px" isBold={false} /></td>
-                  <td style={{ padding: '10px', textAlign: 'right' }}><CurrencyDisplay amount={it.total} fontSize="13px" /></td>
+                  <td style={{ padding: '11px 12px' }}>{it.quantity}</td>
+                  <td style={{ padding: '11px 12px' }}><CurrencyDisplay amount={it.unitPrice} fontSize="13px" isBold={false} /></td>
+                  <td style={{ padding: '11px 12px', textAlign: 'right' }}><CurrencyDisplay amount={it.total} fontSize="13px" /></td>
                 </tr>
               ))}
             </tbody>
           </table>
 
           {/* Lịch sử giao dịch */}
-          <h4 style={{ fontSize: '14px', fontWeight: 700, marginTop: '24px', marginBottom: '10px' }}>
+          <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#482e24', marginTop: '24px', marginBottom: '10px' }}>
             Lịch sử giao dịch thanh toán / hoàn tiền qua Gateway:
           </h4>
           {invoice.payments.length === 0 ? (
-            <p style={{ fontSize: '13px', color: '#94a3b8' }}>Chưa có giao dịch thanh toán.</p>
+            <p style={{ fontSize: '13px', color: '#8c7a6b' }}>Chưa có giao dịch thanh toán.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {invoice.payments.map((p) => (
-                <div key={p.id} style={{ padding: '8px 12px', backgroundColor: '#f8fafc', borderRadius: '6px', fontSize: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div key={p.id} style={{ padding: '10px 14px', backgroundColor: '#faf7f2', border: '1px solid #ede5d8', borderRadius: '8px', fontSize: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <b>{p.type}</b> ({p.method}) - {new Date(p.transactionDate).toLocaleString('vi-VN')}
-                    <div style={{ color: '#64748b' }}>Key: {p.idempotencyKey} | Ghi chú: {p.note}</div>
+                    <b style={{ color: '#482e24' }}>{p.type}</b> &bull; {p.method} - {new Date(p.transactionDate).toLocaleString('vi-VN')}
+                    <div style={{ color: '#786c65' }}>Key: {p.idempotencyKey} | Ghi chú: {p.note}</div>
                   </div>
-                  <CurrencyDisplay amount={p.amount} color={p.type.includes('REFUND') ? '#0284c7' : '#16a34a'} />
+                  <CurrencyDisplay amount={p.amount} color={p.type.includes('REFUND') ? '#0284c7' : '#15803d'} />
                 </div>
               ))}
             </div>
@@ -214,64 +198,64 @@ export const InvoiceDetailPage: React.FC = () => {
         </div>
 
         {/* Cột tổng hợp 11 bước (BR-50) */}
-        <div style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '20px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ backgroundColor: '#fdfbf7', borderRadius: '14px', padding: '22px', border: '1px solid #ebd9c8', boxShadow: '0 4px 16px rgba(72, 46, 36, 0.04)', display: 'flex', flexDirection: 'column', gap: '12px', alignSelf: 'start' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600 }}>Trạng thái:</span>
+            <span style={{ fontSize: '14px', fontWeight: 700, color: '#482e24' }}>Trạng thái:</span>
             <StatusBadge status={invoice.status} />
           </div>
 
-          <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
+          <div style={{ borderTop: '1px solid #eadfd0', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '12.5px', color: '#482e24' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>1. Tiền phòng (roomCharge):</span>
-              <CurrencyDisplay amount={invoice.roomCharge} isBold={false} fontSize="12px" />
+              <span>1. Tiền phòng:</span>
+              <CurrencyDisplay amount={invoice.roomCharge} isBold={false} fontSize="12.5px" />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>2. Phụ thu ngày lễ (+20%):</span>
-              <CurrencyDisplay amount={invoice.holidaySurcharge} isBold={false} fontSize="12px" />
+              <span>2. Phụ thu ngày lễ +20%:</span>
+              <CurrencyDisplay amount={invoice.holidaySurcharge} isBold={false} fontSize="12.5px" />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>3. Phụ thu nhận sớm:</span>
-              <CurrencyDisplay amount={invoice.earlyCheckInSurcharge} isBold={false} fontSize="12px" />
+              <CurrencyDisplay amount={invoice.earlyCheckInSurcharge} isBold={false} fontSize="12.5px" />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>3. Phụ thu trả muộn:</span>
-              <CurrencyDisplay amount={invoice.lateCheckOutSurcharge} isBold={false} fontSize="12px" />
+              <CurrencyDisplay amount={invoice.lateCheckOutSurcharge} isBold={false} fontSize="12.5px" />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}>
               <span>4. Giảm giá chiết khấu:</span>
-              <span>- <CurrencyDisplay amount={invoice.discount} color="#16a34a" fontSize="12px" /></span>
+              <span>- <CurrencyDisplay amount={invoice.discount} color="#15803d" fontSize="12.5px" /></span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, borderTop: '1px dashed #e2e8f0', paddingTop: '4px' }}>
-              <span>5. Base tính phí DV (serviceFeeBase):</span>
-              <CurrencyDisplay amount={invoice.serviceFeeBase} fontSize="12px" />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>6. Phí dịch vụ (5%):</span>
-              <CurrencyDisplay amount={invoice.serviceFee} isBold={false} fontSize="12px" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, borderTop: '1px dashed #dfd5c5', paddingTop: '6px' }}>
+              <span>5. Base tính phí dịch vụ:</span>
+              <CurrencyDisplay amount={invoice.serviceFeeBase} fontSize="12.5px" />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>7. Dịch vụ (Minibar/Laundry/Damage):</span>
-              <CurrencyDisplay amount={invoice.extraServicesTotal} isBold={false} fontSize="12px" />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, borderTop: '1px dashed #e2e8f0', paddingTop: '4px' }}>
-              <span>8. Thuế suất cơ sở (taxable):</span>
-              <CurrencyDisplay amount={invoice.taxableAmount} fontSize="12px" />
+              <span>6. Phí dịch vụ 5%:</span>
+              <CurrencyDisplay amount={invoice.serviceFee} isBold={false} fontSize="12.5px" />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>9. Thuế VAT (10%):</span>
-              <CurrencyDisplay amount={invoice.vatAmount} isBold={false} fontSize="12px" />
+              <span>7. Dịch vụ phát sinh:</span>
+              <CurrencyDisplay amount={invoice.extraServicesTotal} isBold={false} fontSize="12.5px" />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', fontWeight: 800, borderTop: '2px solid #0f172a', paddingTop: '8px' }}>
-              <span>10. TỔNG CỘNG (total):</span>
-              <CurrencyDisplay amount={invoice.totalAmount} fontSize="16px" color="#2563eb" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, borderTop: '1px dashed #dfd5c5', paddingTop: '6px' }}>
+              <span>8. Thuế suất cơ sở:</span>
+              <CurrencyDisplay amount={invoice.taxableAmount} fontSize="12.5px" />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#16a34a', fontSize: '13px' }}>
-              <span>Cọc đã thu (depositPaid):</span>
-              <CurrencyDisplay amount={invoice.depositPaid} color="#16a34a" />
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>9. Thuế VAT 10%:</span>
+              <CurrencyDisplay amount={invoice.vatAmount} isBold={false} fontSize="12.5px" />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', fontWeight: 800, borderTop: '1px solid #e2e8f0', paddingTop: '6px' }}>
-              <span>11. SỐ DƯ TẤT TOÁN (amountDue):</span>
-              <CurrencyDisplay amount={invoice.amountDue} color={invoice.amountDue > 0 ? '#dc2626' : invoice.amountDue < 0 ? '#0284c7' : '#16a34a'} fontSize="15px" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', fontWeight: 800, borderTop: '2px solid #482e24', paddingTop: '10px', marginTop: '4px' }}>
+              <span>10. TỔNG CỘNG:</span>
+              <CurrencyDisplay amount={invoice.totalAmount} fontSize="16px" color="#482e24" />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d', fontSize: '13px' }}>
+              <span>Cọc đã thu:</span>
+              <CurrencyDisplay amount={invoice.depositPaid} color="#15803d" />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '14px', fontWeight: 800, borderTop: '1px solid #dfd5c5', paddingTop: '8px' }}>
+              <span>11. SỐ DƯ TẤT TOÁN:</span>
+              <CurrencyDisplay amount={invoice.amountDue} color={invoice.amountDue > 0 ? '#ba1a1a' : invoice.amountDue < 0 ? '#0284c7' : '#15803d'} fontSize="15px" />
             </div>
           </div>
         </div>

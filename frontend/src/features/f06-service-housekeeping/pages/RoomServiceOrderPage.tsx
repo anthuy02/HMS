@@ -2,9 +2,14 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { serviceHkService } from '../../../api/services/serviceHk.service';
 import { roomService } from '../../../api/services/room.service';
+import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/common/FormControls';
+import { Button } from '../../../components/common/Button';
+import { ModalSection } from '../../../components/common/Modal';
+import { useNotification } from '../../../app/providers/NotificationProvider';
 
 export const RoomServiceOrderPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { notify } = useNotification();
   const [activeTab, setActiveTab] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
 
   // Form Service Catalog
@@ -18,7 +23,6 @@ export const RoomServiceOrderPage: React.FC = () => {
   const [damageNote, setDamageNote] = useState('');
 
   const [loading, setLoading] = useState(false);
-  const [msg, setMsg] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const { data: catalog = [] } = useQuery({
     queryKey: ['services-catalog'],
@@ -34,14 +38,18 @@ export const RoomServiceOrderPage: React.FC = () => {
 
   const handleOrderCatalog = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMsg(null);
     setLoading(true);
     try {
       await serviceHkService.orderService(selectedRoomNumber, selectedServiceCode, quantity);
-      setMsg({ text: `Đã thêm dịch vụ thành công vào hóa đơn phòng ${selectedRoomNumber}!` });
+      notify({
+        title: 'Đã thêm dịch vụ',
+        message: `Đã thêm dịch vụ thành công vào hóa đơn phòng ${selectedRoomNumber}!`,
+        type: 'success',
+        addToCenter: true,
+      });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
     } catch (err: any) {
-      setMsg({ text: err.message || 'Lỗi khi gọi dịch vụ', isError: true });
+      notify({ title: 'Lỗi khi gọi dịch vụ', message: err.message || 'Không thể thêm dịch vụ.', type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -49,26 +57,30 @@ export const RoomServiceOrderPage: React.FC = () => {
 
   const handleRecordDamage = async (e: React.FormEvent) => {
     e.preventDefault();
-    setMsg(null);
     setLoading(true);
     try {
       await serviceHkService.recordDamage(damageRoomNumber, damageAmount, damageNote);
-      setMsg({ text: `Đã ghi nhận bồi thường hư hại tài sản vào phòng ${damageRoomNumber}!` });
+      notify({
+        title: 'Đã ghi nhận hư hao',
+        message: `Đã ghi nhận bồi thường hư hại tài sản vào phòng ${damageRoomNumber}!`,
+        type: 'warning',
+        addToCenter: true,
+      });
       setDamageNote('');
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
     } catch (err: any) {
-      setMsg({ text: err.message || 'Lỗi ghi nhận hư hao', isError: true });
+      notify({ title: 'Lỗi ghi nhận hư hao', message: err.message || 'Không thể ghi nhận hư hao.', type: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ padding: '4px 8px 32px', maxWidth: '800px' }}>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       <div style={{ marginBottom: '22px' }}>
         <h1
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
             fontSize: '32px',
             fontWeight: 700,
             color: '#482e24',
@@ -81,7 +93,7 @@ export const RoomServiceOrderPage: React.FC = () => {
         </h1>
         <p
           style={{
-            fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             fontSize: '13.5px',
             color: '#73675e',
             margin: 0,
@@ -91,146 +103,162 @@ export const RoomServiceOrderPage: React.FC = () => {
         </p>
       </div>
 
-      {msg && (
-        <div style={{ padding: '10px 14px', borderRadius: '6px', marginBottom: '16px', fontSize: '13px', backgroundColor: msg.isError ? '#fee2e2' : '#dcfce7', color: msg.isError ? '#b91c1c' : '#15803d' }}>
-          {msg.text}
-        </div>
-      )}
-
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+      {/* Tabs synchronized with Royal Luxury palette */}
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap' }}>
         <button
+          type="button"
           onClick={() => setActiveTab('CATALOG')}
           style={{
-            padding: '8px 16px',
-            borderRadius: '6px',
-            border: 'none',
-            backgroundColor: activeTab === 'CATALOG' ? '#2563eb' : '#e2e8f0',
-            color: activeTab === 'CATALOG' ? '#fff' : '#475569',
+            padding: '9px 18px',
+            borderRadius: '8px',
+            border: activeTab === 'CATALOG' ? 'none' : '1px solid #ede8de',
+            backgroundColor: activeTab === 'CATALOG' ? '#301910' : '#f5efe6',
+            color: activeTab === 'CATALOG' ? '#ffffff' : '#482e24',
             fontWeight: 600,
             fontSize: '13px',
+            cursor: 'pointer',
           }}
         >
-          Minibar &amp; Giặt ủi (BR-34, 35)
+          Minibar &amp; Giặt ủi
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('DAMAGE')}
           style={{
-            padding: '8px 16px',
-            borderRadius: '6px',
-            border: 'none',
-            backgroundColor: activeTab === 'DAMAGE' ? '#dc2626' : '#e2e8f0',
-            color: activeTab === 'DAMAGE' ? '#fff' : '#475569',
+            padding: '9px 18px',
+            borderRadius: '8px',
+            border: activeTab === 'DAMAGE' ? 'none' : '1px solid #ede8de',
+            backgroundColor: activeTab === 'DAMAGE' ? '#ba1a1a' : '#f5efe6',
+            color: activeTab === 'DAMAGE' ? '#ffffff' : '#482e24',
             fontWeight: 600,
             fontSize: '13px',
+            cursor: 'pointer',
           }}
         >
-          Bồi thường Hư hao (BR-36)
+          Bồi thường Hư hao
         </button>
       </div>
 
       {activeTab === 'CATALOG' ? (
-        <form onSubmit={handleOrderCatalog} style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '24px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Chọn Phòng nhận dịch vụ (OCCUPIED)</label>
-            <select
-              required
-              value={selectedRoomNumber}
-              onChange={(e) => setSelectedRoomNumber(e.target.value)}
-              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            >
-              {occupiedRooms.map((r) => (
-                <option key={r.id} value={r.roomNumber}>Phòng {r.roomNumber} ({r.type})</option>
-              ))}
-            </select>
-          </div>
+        <form
+          onSubmit={handleOrderCatalog}
+          className="hms-fade-up"
+          style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '14px',
+            padding: '24px',
+            border: '1px solid #ede8de',
+            boxShadow: '0 2px 8px rgba(72, 46, 36, 0.04)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px',
+          }}
+        >
+          <ModalSection title="Chi tiết gọi dịch vụ phòng">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <LuxurySelect
+                label="Chọn Phòng nhận dịch vụ"
+                requiredMark
+                required
+                value={selectedRoomNumber}
+                onChange={(e) => setSelectedRoomNumber(e.target.value)}
+                options={occupiedRooms.map((r) => ({
+                  value: r.roomNumber,
+                  label: `Phòng ${r.roomNumber} - ${r.type}`,
+                }))}
+              />
 
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Mặt hàng dịch vụ trong danh mục (BR-110)</label>
-            <select
-              required
-              value={selectedServiceCode}
-              onChange={(e) => setSelectedServiceCode(e.target.value)}
-              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            >
-              {catalog.map((item) => (
-                <option key={item.code} value={item.code}>
-                  [{item.code}] {item.name} - {item.unitPrice.toLocaleString()} ₫
-                </option>
-              ))}
-            </select>
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px', alignItems: 'end' }}>
+                <LuxurySelect
+                  label="Mặt hàng dịch vụ trong danh mục"
+                  requiredMark
+                  required
+                  value={selectedServiceCode}
+                  onChange={(e) => setSelectedServiceCode(e.target.value)}
+                  options={catalog.map((item) => ({
+                    value: item.code,
+                    label: `${item.code} - ${item.name} - ${item.unitPrice.toLocaleString('vi-VN')} ₫`,
+                  }))}
+                />
+                <QuantityStepper label="Số lượng" requiredMark value={quantity} min={1} max={99} onChange={setQuantity} />
+              </div>
+            </div>
+          </ModalSection>
 
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Số lượng (1 - 99)</label>
-            <input
-              type="number"
-              min={1}
-              max={99}
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading || occupiedRooms.length === 0}
-            style={{ padding: '10px', backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 600 }}
-          >
+          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={occupiedRooms.length === 0}>
             {loading ? 'Đang gửi...' : 'Thêm vào Hóa đơn Phòng'}
-          </button>
+          </Button>
         </form>
       ) : (
-        <form onSubmit={handleRecordDamage} style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '24px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Chọn Phòng phát sinh hư hao (OCCUPIED)</label>
-            <select
-              required
-              value={damageRoomNumber}
-              onChange={(e) => setDamageRoomNumber(e.target.value)}
-              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            >
-              {occupiedRooms.map((r) => (
-                <option key={r.id} value={r.roomNumber}>Phòng {r.roomNumber} ({r.type})</option>
-              ))}
-            </select>
-          </div>
+        <form
+          onSubmit={handleRecordDamage}
+          className="hms-fade-up"
+          style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '14px',
+            padding: '24px',
+            border: '1px solid #ede8de',
+            boxShadow: '0 2px 8px rgba(72, 46, 36, 0.04)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '16px',
+          }}
+        >
+          <ModalSection title="Biên bản bồi thường hư hại tài sản">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <LuxurySelect
+                label="Chọn Phòng phát sinh hư hao"
+                requiredMark
+                required
+                value={damageRoomNumber}
+                onChange={(e) => setDamageRoomNumber(e.target.value)}
+                options={occupiedRooms.map((r) => ({
+                  value: r.roomNumber,
+                  label: `Phòng ${r.roomNumber} - ${r.type}`,
+                }))}
+              />
 
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Tiền bồi thường (1 - 50.000.000 VNĐ) [BR-36]</label>
-            <input
-              type="number"
-              min={1}
-              max={50000000}
-              step={10000}
-              required
-              value={damageAmount}
-              onChange={(e) => setDamageAmount(Number(e.target.value))}
-              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            />
-          </div>
+              <LuxuryInput
+                label="Tiền bồi thường"
+                requiredMark
+                type="number"
+                min={1}
+                max={50000000}
+                step={10000}
+                required
+                value={damageAmount}
+                onChange={(e) => setDamageAmount(Number(e.target.value))}
+              />
 
-          <div>
-            <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Ghi chú giải trình (1 - 200 ký tự bắt buộc) [BR-36]</label>
-            <textarea
-              required
-              rows={3}
-              placeholder="Ví dụ: Vỡ ly rượu vang minibar, hỏng điều khiển TV..."
-              value={damageNote}
-              onChange={(e) => setDamageNote(e.target.value)}
-              style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
-            />
-          </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '5px' }}>
+                  Ghi chú giải trình <span style={{ color: '#ba1a1a' }}>*</span>
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  placeholder="Ví dụ: Vỡ ly rượu vang minibar, hỏng điều khiển TV..."
+                  value={damageNote}
+                  onChange={(e) => setDamageNote(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #dfd5c5',
+                    backgroundColor: '#ffffff',
+                    fontSize: '13.5px',
+                    color: '#362118',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+            </div>
+          </ModalSection>
 
-          <button
-            type="submit"
-            disabled={loading || occupiedRooms.length === 0}
-            style={{ padding: '10px', backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: 600 }}
-          >
+          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={occupiedRooms.length === 0}>
             {loading ? 'Đang ghi nhận...' : 'Ghi nhận Khoản bồi thường vào Hóa đơn'}
-          </button>
+          </Button>
         </form>
       )}
     </div>

@@ -20,7 +20,7 @@ export const HousekeepingBoardPage: React.FC = () => {
     try {
       await serviceHkService.startCleaningTask(taskId, currentUserId, currentUserName);
       queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
-      alert('Đã nhận nhiệm vụ dọn phòng (Trạng thái chuyển sang IN_PROGRESS)!');
+      alert('Đã nhận nhiệm vụ dọn phòng.');
     } catch (err: any) {
       alert(err.message || 'Lỗi khi bắt đầu dọn');
     }
@@ -33,18 +33,18 @@ export const HousekeepingBoardPage: React.FC = () => {
       await serviceHkService.completeCleaningTask(taskId);
       queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      alert(`Đã hoàn tất dọn phòng ${roomNumber}! Phòng đã sẵn sàng đón khách mới (AVAILABLE).`);
+      alert(`Đã hoàn tất dọn phòng ${roomNumber}! Phòng đã sẵn sàng đón khách mới.`);
     } catch (err: any) {
       alert(err.message || 'Lỗi khi hoàn tất dọn');
     }
   };
 
   return (
-    <div style={{ padding: '4px 8px 32px' }}>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       <div style={{ marginBottom: '22px' }}>
         <h1
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
             fontSize: '32px',
             fontWeight: 700,
             color: '#482e24',
@@ -57,7 +57,7 @@ export const HousekeepingBoardPage: React.FC = () => {
         </h1>
         <p
           style={{
-            fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             fontSize: '13.5px',
             color: '#73675e',
             margin: 0,

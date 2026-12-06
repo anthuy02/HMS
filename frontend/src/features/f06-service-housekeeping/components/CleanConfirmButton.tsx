@@ -11,7 +11,7 @@ export const CleanConfirmButton: React.FC<CleanConfirmButtonProps> = ({ roomId, 
   const [loading, setLoading] = useState(false);
 
   const handleClean = async () => {
-    if (!window.confirm(`Xác nhận phòng ${roomNumber} đã dọn dẹp sạch sẽ và sẵn sàng đón khách mới (AVAILABLE)?`)) {
+    if (!window.confirm(`Xác nhận phòng ${roomNumber} đã dọn dẹp sạch sẽ và sẵn sàng đón khách mới?`)) {
       return;
     }
     setLoading(true);
@@ -39,7 +39,7 @@ export const CleanConfirmButton: React.FC<CleanConfirmButtonProps> = ({ roomId, 
         fontSize: '12px',
       }}
     >
-      {loading ? 'Đang cập nhật...' : '✓ Xác nhận Đã dọn xong (TC_HK_02)'}
+      {loading ? 'Đang cập nhật...' : '✓ Xác nhận Đã dọn xong'}
     </button>
   );
 };

@@ -31,7 +31,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <h1
             style={{
-              fontFamily: '"Playfair Display", Georgia, serif',
+              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
               fontSize: '32px',
               fontWeight: 700,
               color: '#482e24',
@@ -45,7 +45,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           {badge && (
             <span
               style={{
-                fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+                fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
                 fontSize: '11px',
                 fontWeight: 600,
                 color: '#95785c',
@@ -63,7 +63,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         {subtitle && (
           <p
             style={{
-              fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", -apple-system, sans-serif',
+              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
               fontSize: '14px',
               color: '#73675e',
               marginTop: '6px',

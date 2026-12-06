@@ -5,10 +5,10 @@
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>HMS Hotel - Management System</title>
-    <!-- Google Fonts: Playfair Display (Serif cho Tiêu đề) & Nimbus Sans / Plus Jakarta Sans fallback -->
+    <!-- Google Fonts: Tinos (Times New Roman serif cho Tiêu đề & Số liệu) & Inter (Sans-serif cho Nội dung) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
     <style>
       * {
         box-sizing: border-box;
@@ -23,17 +23,17 @@
         overflow: hidden;
       }
       body {
-        font-family: 'Nimbus Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-family: 'Inter', 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
         background-color: #f8f5ec;
         color: #482e24;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
       }
       .font-playfair {
-        font-family: 'Playfair Display', Georgia, serif;
+        font-family: 'Tinos', 'Times New Roman', Georgia, serif;
       }
       .font-nimbus {
-        font-family: 'Nimbus Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-family: 'Inter', 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       }
       button {
         cursor: pointer;
@@ -56,6 +56,152 @@
       }
       ::-webkit-scrollbar-thumb:hover {
         background: #95785c;
+      }
+
+      /* Royal Luxury UI Animations */
+      @keyframes hmsFadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes hmsFadeUp {
+        from { opacity: 0; translate: 0 12px; }
+        to { opacity: 1; translate: 0 0; }
+      }
+      @keyframes hmsModalIn {
+        from { opacity: 0; transform: translateY(14px) scale(0.975); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes hmsToastIn {
+        from { opacity: 0; transform: translateX(24px) scale(0.96); }
+        to { opacity: 1; transform: translateX(0) scale(1); }
+      }
+      @keyframes hmsGrowY {
+        from { transform: scaleY(0); }
+        to { transform: scaleY(1); }
+      }
+      @keyframes hmsToastProgress {
+        from { width: 100%; }
+        to { width: 0%; }
+      }
+      @keyframes hmsDrawLine {
+        from { stroke-dashoffset: 620; }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes hmsDotPop {
+        from { opacity: 0; transform: scale(0.2); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      @keyframes hmsDonutSweepAmber {
+        from { stroke-dasharray: 0 352; }
+        to { stroke-dasharray: 250 352; }
+      }
+      @keyframes hmsDonutSweepGreen {
+        from { stroke-dasharray: 0 352; }
+        to { stroke-dasharray: 98 352; }
+      }
+      .hms-fade-in {
+        animation: hmsFadeIn 0.25s ease-out both;
+      }
+      .hms-fade-up {
+        animation: hmsFadeUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .hms-line-draw {
+        stroke-dasharray: 620;
+        stroke-dashoffset: 620;
+        animation: hmsDrawLine 1s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+      }
+      .hms-dot-pop {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: hmsDotPop 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .hms-donut-amber {
+        animation: hmsDonutSweepAmber 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.15s both;
+        transition: stroke-width 0.2s ease, opacity 0.2s ease;
+      }
+      .hms-donut-green {
+        animation: hmsDonutSweepGreen 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both;
+        transition: stroke-width 0.2s ease, opacity 0.2s ease;
+      }
+      .hms-overview-section-card {
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease;
+        will-change: transform;
+      }
+      .hms-overview-section-card:hover {
+        transform: translateY(-5px) scale(1.008);
+        box-shadow: 0 14px 30px rgba(72, 46, 36, 0.11) !important;
+        border-color: #d6c2ab !important;
+      }
+      .hms-modal-backdrop {
+        animation: hmsFadeIn 0.2s ease-out both;
+      }
+      .hms-modal-panel {
+        animation: hmsModalIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .hms-card-interactive {
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease;
+        will-change: transform;
+      }
+      .hms-card-interactive:hover {
+        transform: translateY(-5px) scale(1.01);
+        box-shadow: 0 14px 28px rgba(72, 46, 36, 0.12) !important;
+        border-color: #d6c2ab !important;
+      }
+      .hms-overview-kpi-card {
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease, background-color 0.24s ease;
+        will-change: transform;
+      }
+      .hms-overview-kpi-card:hover {
+        transform: translateY(-6px) scale(1.02);
+        box-shadow: 0 16px 32px rgba(72, 46, 36, 0.14) !important;
+        border-color: #c9b396 !important;
+        background-color: #fdfbf7 !important;
+      }
+      .hms-overview-kpi-card .hms-kpi-icon {
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.24s ease;
+      }
+      .hms-overview-kpi-card:hover .hms-kpi-icon {
+        transform: scale(1.12);
+        background-color: #efe3d0 !important;
+      }
+      .hms-row-animate {
+        animation: hmsFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .hms-bar-grow {
+        transform-origin: bottom;
+        animation: hmsGrowY 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      /* Print Support for InvoicePrintView */
+      @media print {
+        html, body, #root {
+          height: auto !important;
+          overflow: visible !important;
+          background: #ffffff !important;
+        }
+        aside, header, .no-print {
+          display: none !important;
+        }
+        main {
+          margin: 0 !important;
+          padding: 0 !important;
+          overflow: visible !important;
+          background: #ffffff !important;
+        }
+        div[style*="margin-left: 260px"] {
+          margin-left: 0 !important;
+          width: 100% !important;
+          height: auto !important;
+          overflow: visible !important;
+        }
+        .hms-print-sheet,
+        .printable-invoice {
+          box-shadow: none !important;
+          border: none !important;
+          max-width: 100% !important;
+          margin: 0 auto !important;
+          padding: 16px !important;
+        }
       }
     </style>
   </head>

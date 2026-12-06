@@ -1,9 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { UserPlus, Lock, Unlock } from 'lucide-react';
 import { authService } from '../../../api/services/auth.service';
 import { User, Role } from '../../../types/rbac.types';
 import { UserFormModal } from '../components/UserFormModal';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { Button } from '../../../components/common/Button';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { SearchInput, Pagination } from '../../../components/common/FormControls';
+import { useNotification } from '../../../app/providers/NotificationProvider';
 
 // Fallback seed accounts matching Figma node 25-2 if empty
 const FIGMA_DEFAULT_USERS: User[] = [
@@ -62,15 +67,16 @@ const FIGMA_DEFAULT_USERS: User[] = [
 export const UserManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user: currentLoggedUser } = useAuth();
+  const { notify } = useNotification();
+  const [toggleTarget, setToggleTarget] = useState<User | null>(null);
 
   // Search & Pagination
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Modals & Menu
+  // Modals
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [activeMenuUserId, setActiveMenuUserId] = useState<string | null>(null);
 
   const { data: dbUsers = [], isLoading } = useQuery({
     queryKey: ['users'],
@@ -117,20 +123,27 @@ export const UserManagementPage: React.FC = () => {
   const handleOpenEditModal = (u: User) => {
     setEditingUser(u);
     setIsModalOpen(true);
-    setActiveMenuUserId(null);
   };
 
-  const handleToggleActive = async (targetUser: User) => {
-    setActiveMenuUserId(null);
-    const actionLabel = targetUser.isActive ? 'khóa' : 'kích hoạt lại';
-    if (!window.confirm(`Bạn có chắc chắn muốn ${actionLabel} tài khoản ${targetUser.fullName}?`)) {
-      return;
-    }
+  const handleToggleActive = (targetUser: User) => {
+    setToggleTarget(targetUser);
+  };
+
+  const handleConfirmToggleActive = async () => {
+    if (!toggleTarget) return;
     try {
-      await authService.toggleUserActive(targetUser.id, currentLoggedUser?.id || '');
+      await authService.toggleUserActive(toggleTarget.id, currentLoggedUser?.id || '');
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      notify({
+        title: toggleTarget.isActive ? 'Đã khóa tài khoản' : 'Đã kích hoạt tài khoản',
+        message: `Tài khoản ${toggleTarget.fullName} đã được cập nhật trạng thái.`,
+        type: toggleTarget.isActive ? 'warning' : 'success',
+        addToCenter: true,
+      });
+      setToggleTarget(null);
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi cập nhật trạng thái');
+      notify({ title: 'Lỗi cập nhật trạng thái', message: err.message || 'Không thể cập nhật tài khoản.', type: 'error' });
+      setToggleTarget(null);
     }
   };
 
@@ -150,13 +163,13 @@ export const UserManagementPage: React.FC = () => {
   };
 
   return (
-    <div style={{ padding: '4px 8px 32px' }}>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       {/* Title & Add Button */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
         <div>
           <h1
             style={{
-              fontFamily: '"Playfair Display", Georgia, serif',
+              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
               fontSize: '32px',
               fontWeight: 700,
               color: '#482e24',
@@ -169,7 +182,7 @@ export const UserManagementPage: React.FC = () => {
           </h1>
           <p
             style={{
-              fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
               fontSize: '13.5px',
               color: '#73675e',
               margin: 0,
@@ -179,75 +192,28 @@ export const UserManagementPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenCreateModal}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 20px',
-            backgroundColor: '#482e24',
-            color: '#f8f5ec',
-            border: 'none',
-            borderRadius: '8px',
-            fontWeight: 600,
-            fontSize: '13.5px',
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(72, 46, 36, 0.2)',
-            transition: 'background-color 0.15s ease',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#362118')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#482e24')}
-        >
-          <span style={{ fontSize: '16px', lineHeight: 1 }}>+</span>
-          <span>Thêm nhân viên</span>
-        </button>
+        <Button variant="primary" icon={<UserPlus size={16} />} onClick={handleOpenCreateModal}>
+          Thêm nhân viên
+        </Button>
       </div>
 
-      {/* Full-width Search Bar */}
-      <div style={{ marginBottom: '20px' }}>
-        <div style={{ position: 'relative', width: '100%' }}>
-          <div
-            style={{
-              position: 'absolute',
-              left: '14px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#95785c',
-              fontSize: '14px',
-            }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </div>
-          <input
-            type="text"
-            placeholder="Tìm kiếm tên, email, vai trò..."
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setCurrentPage(1);
-            }}
-            style={{
-              width: '100%',
-              padding: '11px 16px 11px 40px',
-              backgroundColor: '#ede5d8',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '13.5px',
-              color: '#482e24',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
+      {/* Synchronized Search Bar */}
+      <div className="hms-fade-up" style={{ marginBottom: '20px' }}>
+        <SearchInput
+          value={searchTerm}
+          onChange={(val) => {
+            setSearchTerm(val);
+            setCurrentPage(1);
+          }}
+          placeholder="Tìm kiếm tên, email, vai trò..."
+        />
       </div>
 
       {/* Main Table Card */}
       <div
+        className="hms-fade-up"
         style={{
+          animationDelay: '80ms',
           backgroundColor: '#ffffff',
           borderRadius: '16px',
           boxShadow: '0 4px 20px rgba(72, 46, 36, 0.04)',
@@ -423,14 +389,14 @@ export const UserManagementPage: React.FC = () => {
                           </svg>
                         </button>
 
-                        {/* More Button */}
+                        {/* Lock / Unlock Account Button */}
                         <button
-                          onClick={() => setActiveMenuUserId(activeMenuUserId === emp.id ? null : emp.id)}
-                          title="Tùy chọn khác"
+                          onClick={() => handleToggleActive(emp)}
+                          title={emp.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#6d5b52',
+                            color: emp.isActive ? '#ba1a1a' : '#15803d',
                             cursor: 'pointer',
                             padding: '6px',
                             borderRadius: '4px',
@@ -438,70 +404,11 @@ export const UserManagementPage: React.FC = () => {
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#ede5d8')}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = emp.isActive ? '#fef2f2' : '#f0fdf4')}
                           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                         >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="12" cy="5" r="1.5"></circle>
-                            <circle cx="12" cy="12" r="1.5"></circle>
-                            <circle cx="12" cy="19" r="1.5"></circle>
-                          </svg>
+                          {emp.isActive ? <Lock size={15} /> : <Unlock size={15} />}
                         </button>
-
-                        {/* Dropdown Menu */}
-                        {activeMenuUserId === emp.id && (
-                          <div
-                            style={{
-                              position: 'absolute',
-                              right: 0,
-                              top: '100%',
-                              backgroundColor: '#ffffff',
-                              border: '1px solid #ebd9c8',
-                              borderRadius: '8px',
-                              boxShadow: '0 8px 24px rgba(72, 46, 36, 0.12)',
-                              padding: '6px 0',
-                              zIndex: 100,
-                              minWidth: '180px',
-                              textAlign: 'left',
-                            }}
-                          >
-                            <button
-                              onClick={() => handleOpenEditModal(emp)}
-                              style={{
-                                width: '100%',
-                                padding: '8px 14px',
-                                background: 'none',
-                                border: 'none',
-                                fontSize: '13px',
-                                color: '#482e24',
-                                textAlign: 'left',
-                                cursor: 'pointer',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
-                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                            >
-                              Chỉnh sửa vai trò
-                            </button>
-
-                            <button
-                              onClick={() => handleToggleActive(emp)}
-                              style={{
-                                width: '100%',
-                                padding: '8px 14px',
-                                background: 'none',
-                                border: 'none',
-                                fontSize: '13px',
-                                color: emp.isActive ? '#ba1a1a' : '#15803d',
-                                textAlign: 'left',
-                                cursor: 'pointer',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = emp.isActive ? '#fef2f2' : '#f0fdf4')}
-                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                            >
-                              {emp.isActive ? 'Khóa tài khoản (BR-94)' : 'Mở khóa tài khoản'}
-                            </button>
-                          </div>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -511,82 +418,14 @@ export const UserManagementPage: React.FC = () => {
           </tbody>
         </table>
 
-        {/* Table Footer with Pagination */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            padding: '16px 24px',
-            borderTop: '1px solid #f2ece3',
-            gap: '8px',
-          }}
-        >
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid #ebd9c8',
-              backgroundColor: '#ffffff',
-              color: '#6d5b52',
-              fontSize: '13px',
-              cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: currentPage === 1 ? 0.5 : 1,
-            }}
-          >
-            &lt;
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-            <button
-              key={pageNum}
-              onClick={() => setCurrentPage(pageNum)}
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '6px',
-                border: 'none',
-                backgroundColor: currentPage === pageNum ? '#482e24' : 'transparent',
-                color: currentPage === pageNum ? '#ffffff' : '#6d5b52',
-                fontSize: '13px',
-                fontWeight: currentPage === pageNum ? 700 : 500,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {pageNum}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid #ebd9c8',
-              backgroundColor: '#ffffff',
-              color: '#6d5b52',
-              fontSize: '13px',
-              cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: currentPage === totalPages ? 0.5 : 1,
-            }}
-          >
-            &gt;
-          </button>
-        </div>
+        {/* Synchronized Pagination Footer */}
+        <Pagination
+          currentPage={Math.min(currentPage, totalPages)}
+          totalItems={filteredUsers.length}
+          pageSize={pageSize}
+          itemLabel="nhân viên"
+          onPageChange={setCurrentPage}
+        />
       </div>
 
       {/* User Create / Edit Modal */}
@@ -602,6 +441,17 @@ export const UserManagementPage: React.FC = () => {
           setEditingUser(null);
           queryClient.invalidateQueries({ queryKey: ['users'] });
         }}
+      />
+
+      {/* Confirm Toggle User Active Modal */}
+      <ConfirmModal
+        isOpen={Boolean(toggleTarget)}
+        title={toggleTarget?.isActive ? `Khóa tài khoản ${toggleTarget?.fullName}` : `Kích hoạt lại ${toggleTarget?.fullName}`}
+        message={`Bạn có chắc chắn muốn ${toggleTarget?.isActive ? 'khóa' : 'kích hoạt lại'} tài khoản ${toggleTarget?.fullName || ''}?`}
+        confirmText={toggleTarget?.isActive ? 'Xác nhận khóa' : 'Kích hoạt lại'}
+        isDangerous={Boolean(toggleTarget?.isActive)}
+        onConfirm={handleConfirmToggleActive}
+        onCancel={() => setToggleTarget(null)}
       />
     </div>
   );

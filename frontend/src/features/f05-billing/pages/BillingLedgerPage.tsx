@@ -1,10 +1,17 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { billingService } from '../../../api/services/billing.service';
 import { Invoice } from '../../../types/billing.types';
 import { InvoicePrintView } from '../components/InvoicePrintView';
 import { PaymentModal } from '../components/PaymentModal';
+import { Modal, ModalSection } from '../../../components/common/Modal';
+import { SearchInput, LuxurySelect, LuxuryInput, Pagination } from '../../../components/common/FormControls';
+import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
+import { Button } from '../../../components/common/Button';
+import { useNotification } from '../../../app/providers/NotificationProvider';
+import { exportToExcel } from '../../../utils/exportExcel';
 
 // Figma Seed Invoices (node 39-1820)
 const FIGMA_DEFAULT_INVOICES: (Invoice & { roomTypeLabel?: string; stayDurationLabel?: string; displayStatus?: string })[] = [
@@ -205,16 +212,46 @@ const FIGMA_DEFAULT_INVOICES: (Invoice & { roomTypeLabel?: string; stayDurationL
 export const BillingLedgerPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { notify } = useNotification();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
-  const [selectedDate, setSelectedDate] = useState('Hôm nay (28/10)');
+  const [selectedDate, setSelectedDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
   // Modals
   const [printingInvoice, setPrintingInvoice] = useState<Invoice | null>(null);
   const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  const [editDiscountPercent, setEditDiscountPercent] = useState<number>(0);
+  const [initialDiscountPercent, setInitialDiscountPercent] = useState<number>(0);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; openUp: boolean }>({ top: 0, left: 0, openUp: false });
+  const menuPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeMenuId) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuPopoverRef.current && !menuPopoverRef.current.contains(e.target as Node)) {
+        setActiveMenuId(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveMenuId(null);
+    };
+    const handleClose = () => setActiveMenuId(null);
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleClose, true);
+    window.addEventListener('resize', handleClose);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleClose, true);
+      window.removeEventListener('resize', handleClose);
+    };
+  }, [activeMenuId]);
 
   const { data: dbInvoices = [] } = useQuery({
     queryKey: ['invoices'],
@@ -255,9 +292,14 @@ export const BillingLedgerPage: React.FC = () => {
         (selectedStatus === 'PENDING' && statusLabel === 'Chờ quyết toán') ||
         (selectedStatus === 'CANCELLED' && statusLabel === 'Đã hủy');
 
-      return matchSearch && matchStatus;
+      const matchDate =
+        !selectedDate ||
+        inv.checkInDate === selectedDate ||
+        inv.checkOutDate === selectedDate;
+
+      return matchSearch && matchStatus && matchDate;
     });
-  }, [allInvoices, searchTerm, selectedStatus]);
+  }, [allInvoices, searchTerm, selectedStatus, selectedDate]);
 
   // Pagination (6 items matching Figma)
   const pageSize = 6;
@@ -268,7 +310,46 @@ export const BillingLedgerPage: React.FC = () => {
   }, [filteredInvoices, currentPage]);
 
   const handleExportReport = () => {
-    alert('Đang xuất sổ cái hóa đơn định dạng Excel (.xlsx) theo chuẩn kế toán khách sạn...');
+    exportToExcel(
+      'so-cai-hoa-don-hms',
+      'Sổ cái Hóa đơn & Quyết toán',
+      [
+        { header: 'Mã Hóa Đơn', accessor: (inv) => inv.invoiceNumber },
+        { header: 'Phòng', accessor: (inv) => `P.${inv.roomNumber}` },
+        { header: 'Khách Hàng', accessor: (inv) => inv.guestName },
+        { header: 'Ngày Check-in', accessor: (inv) => inv.checkInDate },
+        { header: 'Tổng Tiền (VNĐ)', accessor: (inv) => inv.totalAmount, isNumeric: true },
+        { header: 'Còn Phải Thu (VNĐ)', accessor: (inv) => inv.amountDue, isNumeric: true },
+        { header: 'Trạng Thái', accessor: (inv) => (inv as any).displayStatus || (inv.status === 'ISSUED' ? 'Đã thanh toán' : 'Chờ quyết toán') },
+      ],
+      filteredInvoices
+    );
+    notify({
+      title: 'Xuất Excel thành công',
+      message: `Đã xuất ${filteredInvoices.length} hóa đơn sang tệp bảng tính (.xls).`,
+      type: 'success',
+    });
+  };
+
+  const handleSaveEditInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingInvoice) return;
+    setSavingEdit(true);
+    try {
+      await billingService.applyDiscount(editingInvoice.id, editDiscountPercent);
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      notify({
+        title: 'Đã chỉnh sửa hóa đơn',
+        message: `Cập nhật chiết khấu ${editDiscountPercent}% cho hóa đơn ${editingInvoice.invoiceNumber}.`,
+        type: 'success',
+        addToCenter: true,
+      });
+      setEditingInvoice(null);
+    } catch (err: any) {
+      notify({ title: 'Không thể chỉnh sửa', message: err.message || 'Lỗi cập nhật chiết khấu hóa đơn.', type: 'error' });
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const renderStatusBadge = (inv: Invoice) => {
@@ -318,13 +399,21 @@ export const BillingLedgerPage: React.FC = () => {
     }
   };
 
+  if (printingInvoice) {
+    return (
+      <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
+        <InvoicePrintView invoice={printingInvoice} onBack={() => setPrintingInvoice(null)} />
+      </div>
+    );
+  }
+
   return (
-    <div style={{ padding: '4px 8px 32px' }}>
+    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       {/* Page Title */}
       <div style={{ marginBottom: '22px' }}>
         <h1
           style={{
-            fontFamily: '"Playfair Display", Georgia, serif',
+            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
             fontSize: '32px',
             fontWeight: 700,
             color: '#482e24',
@@ -337,7 +426,7 @@ export const BillingLedgerPage: React.FC = () => {
         </h1>
         <p
           style={{
-            fontFamily: '"Nimbus Sans", "Plus Jakarta Sans", sans-serif',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             fontSize: '13.5px',
             color: '#73675e',
             margin: 0,
@@ -349,6 +438,7 @@ export const BillingLedgerPage: React.FC = () => {
 
       {/* Control Bar: Search + Filters + Export */}
       <div
+        className="hms-fade-up"
         style={{
           display: 'flex',
           gap: '12px',
@@ -357,98 +447,44 @@ export const BillingLedgerPage: React.FC = () => {
           flexWrap: 'wrap',
         }}
       >
-        {/* Search */}
-        <div style={{ position: 'relative', flex: 1, minWidth: '300px' }}>
-          <div
-            style={{
-              position: 'absolute',
-              left: '14px',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#95785c',
-              fontSize: '14px',
-            }}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </div>
-          <input
-            type="text"
-            placeholder="Tìm kiếm theo mã hóa đơn, tên khách, số..."
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setCurrentPage(1);
-            }}
-            style={{
-              width: '100%',
-              padding: '10px 14px 10px 40px',
-              backgroundColor: '#ede5d8',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '13.5px',
-              color: '#482e24',
-              outline: 'none',
-              boxSizing: 'border-box',
-            }}
-          />
-        </div>
-
-        {/* Status Dropdown */}
-        <div style={{ minWidth: '170px' }}>
-          <select
-            value={selectedStatus}
-            onChange={(e) => {
-              setSelectedStatus(e.target.value);
-              setCurrentPage(1);
-            }}
-            style={{
-              width: '100%',
-              padding: '10px 14px',
-              backgroundColor: '#ede5d8',
-              border: 'none',
-              borderRadius: '8px',
-              fontSize: '13px',
-              color: '#482e24',
-              outline: 'none',
-              cursor: 'pointer',
-              fontWeight: 500,
-            }}
-          >
-            <option value="ALL">Trạng thái: Tất cả</option>
-            <option value="PAID">Đã thanh toán</option>
-            <option value="PENDING">Chờ quyết toán</option>
-            <option value="CANCELLED">Đã hủy</option>
-          </select>
-        </div>
-
-        {/* Date Filter Button */}
-        <button
-          onClick={() => {}}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 16px',
-            backgroundColor: '#ede5d8',
-            border: 'none',
-            borderRadius: '8px',
-            fontSize: '13px',
-            color: '#482e24',
-            cursor: 'pointer',
-            fontWeight: 500,
+        <SearchInput
+          value={searchTerm}
+          onChange={(val) => {
+            setSearchTerm(val);
+            setCurrentPage(1);
           }}
-        >
-          <span>{selectedDate}</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-            <line x1="16" y1="2" x2="16" y2="6"></line>
-            <line x1="8" y1="2" x2="8" y2="6"></line>
-            <line x1="3" y1="10" x2="21" y2="10"></line>
-          </svg>
-        </button>
+          placeholder="Tìm kiếm theo mã hóa đơn, tên khách, số phòng..."
+        />
+
+        <LuxurySelect
+          variant="filter"
+          value={selectedStatus}
+          onChange={(e) => {
+            setSelectedStatus(e.target.value);
+            setCurrentPage(1);
+          }}
+          containerStyle={{ minWidth: '190px' }}
+          options={[
+            { value: 'ALL', label: 'Tất cả' },
+            { value: 'PAID', label: 'Đã thanh toán' },
+            { value: 'PENDING', label: 'Chờ quyết toán' },
+            { value: 'CANCELLED', label: 'Đã hủy' },
+          ]}
+        />
+
+        {/* Date Filter */}
+        <LuxuryDatePicker
+          variant="filter"
+          value={selectedDate}
+          onChange={(val) => {
+            setSelectedDate(val);
+            setCurrentPage(1);
+          }}
+          allowClear
+          placeholder="Tất cả ngày"
+          containerStyle={{ minWidth: '170px' }}
+          style={{ backgroundColor: '#faf7f2', border: '1px solid #e6dfd3' }}
+        />
 
         {/* Export Report Button */}
         <button
@@ -481,7 +517,9 @@ export const BillingLedgerPage: React.FC = () => {
 
       {/* Main Table Card */}
       <div
+        className="hms-fade-up"
         style={{
+          animationDelay: '80ms',
           backgroundColor: '#ffffff',
           borderRadius: '16px',
           boxShadow: '0 4px 20px rgba(72, 46, 36, 0.04)',
@@ -575,14 +613,16 @@ export const BillingLedgerPage: React.FC = () => {
                 </td>
               </tr>
             ) : (
-              pagedInvoices.map((inv) => {
+              pagedInvoices.map((inv, rowIdx) => {
                 const roomType = (inv as any).roomTypeLabel || 'Standard';
                 const stayDuration = (inv as any).stayDurationLabel || (inv.bookingType === 'HOURLY' ? 'Theo giờ' : '1 đêm');
 
                 return (
                   <tr
                     key={inv.id}
+                    className="hms-row-animate"
                     style={{
+                      animationDelay: `${rowIdx * 40}ms`,
                       borderBottom: '1px solid #f2ece3',
                       transition: 'background-color 0.15s ease',
                     }}
@@ -652,10 +692,14 @@ export const BillingLedgerPage: React.FC = () => {
                           </svg>
                         </button>
 
-                        {/* View / Edit Button */}
+                        {/* Edit Invoice Button */}
                         <button
-                          onClick={() => navigate(`/billing/${inv.id}`)}
-                          title="Xem chi tiết hóa đơn"
+                          onClick={() => {
+                            setEditingInvoice(inv);
+                            setEditDiscountPercent(0);
+                            setInitialDiscountPercent(0);
+                          }}
+                          title="Chỉnh sửa hóa đơn"
                           style={{
                             background: 'none',
                             border: 'none',
@@ -678,7 +722,21 @@ export const BillingLedgerPage: React.FC = () => {
 
                         {/* More Menu Button */}
                         <button
-                          onClick={() => setActiveMenuId(activeMenuId === inv.id ? null : inv.id)}
+                          onClick={(e) => {
+                            if (activeMenuId === inv.id) {
+                              setActiveMenuId(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const spaceBelow = window.innerHeight - rect.bottom;
+                            const openUp = spaceBelow < 110 && rect.top > 110;
+                            setMenuPos({
+                              top: openUp ? rect.top - 6 : rect.bottom + 6,
+                              left: Math.min(rect.right, window.innerWidth - 12),
+                              openUp,
+                            });
+                            setActiveMenuId(inv.id);
+                          }}
                           title="Tùy chọn khác"
                           style={{
                             background: 'none',
@@ -701,65 +759,74 @@ export const BillingLedgerPage: React.FC = () => {
                           </svg>
                         </button>
 
-                        {/* Popover Menu */}
-                        {activeMenuId === inv.id && (
-                          <div
-                            style={{
-                              position: 'absolute',
-                              right: 0,
-                              top: '100%',
-                              backgroundColor: '#ffffff',
-                              border: '1px solid #ebd9c8',
-                              borderRadius: '8px',
-                              boxShadow: '0 8px 24px rgba(72, 46, 36, 0.12)',
-                              padding: '6px 0',
-                              zIndex: 100,
-                              minWidth: '180px',
-                              textAlign: 'left',
-                            }}
-                          >
-                            <button
-                              onClick={() => {
-                                setPayingInvoice(inv);
-                                setActiveMenuId(null);
-                              }}
+                        {/* Portal Popover Menu (never clipped or overlapped by rows) */}
+                        {activeMenuId === inv.id &&
+                          createPortal(
+                            <div
+                              ref={menuPopoverRef}
+                              className="hms-fade-in"
                               style={{
-                                width: '100%',
-                                padding: '8px 14px',
-                                background: 'none',
-                                border: 'none',
-                                fontSize: '13px',
-                                color: '#482e24',
+                                position: 'fixed',
+                                top: `${menuPos.top}px`,
+                                left: `${menuPos.left}px`,
+                                transform: menuPos.openUp ? 'translate(-100%, -100%)' : 'translateX(-100%)',
+                                backgroundColor: '#fdfbf7',
+                                border: '1px solid #dfd5c5',
+                                borderRadius: '10px',
+                                boxShadow: '0 14px 32px rgba(48, 25, 16, 0.16)',
+                                padding: '6px',
+                                zIndex: 2500,
+                                minWidth: '195px',
                                 textAlign: 'left',
-                                cursor: 'pointer',
                               }}
-                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
-                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                             >
-                              Thu tiền / Quyết toán
-                            </button>
-                            <button
-                              onClick={() => {
-                                setPrintingInvoice(inv);
-                                setActiveMenuId(null);
-                              }}
-                              style={{
-                                width: '100%',
-                                padding: '8px 14px',
-                                background: 'none',
-                                border: 'none',
-                                fontSize: '13px',
-                                color: '#482e24',
-                                textAlign: 'left',
-                                cursor: 'pointer',
-                              }}
-                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
-                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                            >
-                              In phiếu thanh toán
-                            </button>
-                          </div>
-                        )}
+                              <button
+                                onClick={() => {
+                                  setActiveMenuId(null);
+                                  navigate(`/billing/${inv.id}`);
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '8px 12px',
+                                  background: 'none',
+                                  border: 'none',
+                                  borderRadius: '6px',
+                                  fontSize: '12.5px',
+                                  color: '#482e24',
+                                  fontWeight: 600,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f5efe6')}
+                                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                              >
+                                Xem chi tiết bảng kê
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setPayingInvoice(inv);
+                                  setActiveMenuId(null);
+                                }}
+                                style={{
+                                  width: '100%',
+                                  padding: '8px 12px',
+                                  background: 'none',
+                                  border: 'none',
+                                  borderRadius: '6px',
+                                  fontSize: '12.5px',
+                                  color: '#15803d',
+                                  fontWeight: 600,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                }}
+                                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#eaf6ee')}
+                                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                              >
+                                Thu tiền / Quyết toán
+                              </button>
+                            </div>,
+                            document.body
+                          )}
                       </div>
                     </td>
                   </tr>
@@ -769,115 +836,69 @@ export const BillingLedgerPage: React.FC = () => {
           </tbody>
         </table>
 
-        {/* Pagination */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            padding: '16px 24px',
-            borderTop: '1px solid #f2ece3',
-            gap: '8px',
-          }}
-        >
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid #ebd9c8',
-              backgroundColor: '#ffffff',
-              color: '#6d5b52',
-              fontSize: '13px',
-              cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: currentPage === 1 ? 0.5 : 1,
-            }}
-          >
-            &lt;
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-            <button
-              key={pageNum}
-              onClick={() => setCurrentPage(pageNum)}
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '6px',
-                border: 'none',
-                backgroundColor: currentPage === pageNum ? '#482e24' : 'transparent',
-                color: currentPage === pageNum ? '#ffffff' : '#6d5b52',
-                fontSize: '13px',
-                fontWeight: currentPage === pageNum ? 700 : 500,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {pageNum}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '6px',
-              border: '1px solid #ebd9c8',
-              backgroundColor: '#ffffff',
-              color: '#6d5b52',
-              fontSize: '13px',
-              cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: currentPage === totalPages ? 0.5 : 1,
-            }}
-          >
-            &gt;
-          </button>
-        </div>
+        {/* Synchronized Pagination */}
+        <Pagination
+          currentPage={Math.min(currentPage, totalPages)}
+          totalItems={filteredInvoices.length}
+          pageSize={pageSize}
+          itemLabel="hóa đơn"
+          onPageChange={setCurrentPage}
+        />
       </div>
 
-      {/* Print View Modal */}
-      {printingInvoice && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(72, 46, 36, 0.4)',
-            backdropFilter: 'blur(3px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '16px',
-              maxWidth: '680px',
-              width: '100%',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: '24px',
-              boxShadow: '0 20px 40px rgba(72, 46, 36, 0.2)',
-            }}
-          >
-            <InvoicePrintView invoice={printingInvoice} onBack={() => setPrintingInvoice(null)} />
-          </div>
-        </div>
-      )}
+      {/* Edit Invoice Modal (Chỉnh sửa chiết khấu) */}
+      <Modal
+        isOpen={Boolean(editingInvoice)}
+        onClose={() => setEditingInvoice(null)}
+        title={`Chỉnh sửa Hóa đơn ${editingInvoice?.invoiceNumber || ''}`}
+        badge="EDIT INVOICE"
+        subtitle={`Khách hàng: ${editingInvoice?.guestName || ''} • P.${editingInvoice?.roomNumber || ''}`}
+        maxWidth="460px"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const targetId = editingInvoice?.id;
+                setEditingInvoice(null);
+                if (targetId) navigate(`/billing/${targetId}`);
+              }}
+            >
+              Mở trang chi tiết
+            </Button>
+            <div style={{ flex: 1 }} />
+            <Button type="button" variant="outline" onClick={() => setEditingInvoice(null)}>
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              form="billing-edit-form"
+              variant="primary"
+              isLoading={savingEdit}
+              disabled={savingEdit || editDiscountPercent === initialDiscountPercent}
+            >
+              Lưu chỉnh sửa
+            </Button>
+          </>
+        }
+      >
+        <form id="billing-edit-form" onSubmit={handleSaveEditInvoice}>
+          <ModalSection title="Điều chỉnh tỷ lệ chiết khấu">
+            <LuxuryInput
+              label="Mức chiết khấu %"
+              requiredMark
+              type="number"
+              min={0}
+              max={100}
+              required
+              value={editDiscountPercent}
+              onChange={(e) => setEditDiscountPercent(Number(e.target.value))}
+            />
+          </ModalSection>
+        </form>
+      </Modal>
 
       {/* Payment Modal */}
       {payingInvoice && (
