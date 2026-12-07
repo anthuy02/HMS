@@ -16,6 +16,8 @@
         <archunit.version>1.3.0</archunit.version>
         <jacoco.version>0.8.12</jacoco.version>
         <pitest.version>1.16.1</pitest.version>
+        <!-- Khóa lint bổ sung theo JDK; profile jdk21-lint điền ",-this-escape" khi build bằng JDK 21 trở lên -->
+        <lint.extra></lint.extra>
     </properties>
 
     <dependencies>
@@ -38,7 +40,7 @@
 
     <build>
         <plugins>
-            <!-- Compiler plugin: Java 21, bắt lỗi cảnh báo nhưng loại trừ serial/this-escape -->
+            <!-- Compiler plugin: Java 17, bắt lỗi cảnh báo nhưng loại trừ serial (và this-escape khi build bằng JDK 21+) -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -46,7 +48,7 @@
                 <configuration>
                     <compilerArgs>
                         <arg>-Werror</arg>
-                        <arg>-Xlint:all,-serial,-this-escape</arg>
+                        <arg>-Xlint:all,-serial${lint.extra}</arg>
                     </compilerArgs>
                 </configuration>
             </plugin>
@@ -123,7 +125,7 @@
                         <param>com.hms.domain.*</param>
                     </targetTests>
                     <excludedTestClasses>
-                        <param>*ArchTest</param>
+                        <param>*ArchitectureTest</param>
                     </excludedTestClasses>
                     <mutators>
                         <mutator>STRONGER</mutator>
@@ -138,4 +140,17 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Khóa lint this-escape chỉ có từ JDK 21; javac của JDK 17 không nhận khóa này -->
+        <profile>
+            <id>jdk21-lint</id>
+            <activation>
+                <jdk>[21,)</jdk>
+            </activation>
+            <properties>
+                <lint.extra>,-this-escape</lint.extra>
+            </properties>
+        </profile>
+    </profiles>
 </project>
