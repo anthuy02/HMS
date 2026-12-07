@@ -81,6 +81,11 @@ class CancellationPolicyTest {
         assertEquals(Duration.ofHours(24).minusSeconds(1), h235959);
         assertVndEquals(150_000, policy.calcRefund(deposit, h235959));
 
+        // H = 23:59:00 -> 50% (mục 5 kế hoạch tổng)
+        Duration h2359 = policy.calculateRemainingTimeUntilCheckIn(res, vn(2026, 10, 14, 14, 1, 0), ZONE);
+        assertEquals(Duration.ofHours(23).plusMinutes(59), h2359);
+        assertVndEquals(150_000, policy.calcRefund(deposit, h2359));
+
         // H = 12:00:00 -> 50%
         Duration h12 = policy.calculateRemainingTimeUntilCheckIn(res, vn(2026, 10, 15, 2, 0, 0), ZONE);
         assertEquals(Duration.ofHours(12), h12);
@@ -89,6 +94,11 @@ class CancellationPolicyTest {
         // H = 11:59:59 -> 0%
         Duration h115959 = policy.calculateRemainingTimeUntilCheckIn(res, vn(2026, 10, 15, 2, 0, 1), ZONE);
         assertVndEquals(0, policy.calcRefund(deposit, h115959));
+
+        // H = 11:59:00 -> 0% (mục 5 kế hoạch tổng)
+        Duration h1159 = policy.calculateRemainingTimeUntilCheckIn(res, vn(2026, 10, 15, 2, 1, 0), ZONE);
+        assertEquals(Duration.ofHours(11).plusMinutes(59), h1159);
+        assertVndEquals(0, policy.calcRefund(deposit, h1159));
 
         // H = 0:00:00 -> 0%
         Duration h0 = policy.calculateRemainingTimeUntilCheckIn(res, vn(2026, 10, 15, 14, 0, 0), ZONE);

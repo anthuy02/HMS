@@ -38,6 +38,9 @@ public final class ServiceCatalogItem {
         if (name == null || name.trim().isEmpty() || name.trim().length() > 100) {
             throw new ValidationException(ErrorCode.INVALID_SERVICE_CHARGE, "Tên dịch vụ phải từ 1 đến 100 ký tự");
         }
+        if (category == null) { // BR-110, TODO(OPEN-36): loại phải là MINIBAR hoặc LAUNDRY
+            throw new ValidationException(ErrorCode.INVALID_SERVICE_CHARGE, "Loại dịch vụ phải là MINIBAR hoặc LAUNDRY");
+        }
         if (!Money.isWholeVnd(unitPrice) || unitPrice.compareTo(BigDecimal.ONE) < 0 || unitPrice.compareTo(BigDecimal.valueOf(5000000)) > 0) {
             throw new ValidationException(ErrorCode.INVALID_SERVICE_CHARGE, "Đơn giá dịch vụ phải là số nguyên từ 1 đến 5.000.000 đ");
         }

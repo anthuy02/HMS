@@ -11,12 +11,4 @@ public class InvalidConfigException extends DomainException {
     public InvalidConfigException(ErrorCode errorCode) {
         super(errorCode);
     }
-
-    public InvalidConfigException(String message) {
-        super(ErrorCode.INVALID_CONFIG, message);
-    }
-
-    public InvalidConfigException() {
-        super(ErrorCode.INVALID_CONFIG);
-    }
 }
