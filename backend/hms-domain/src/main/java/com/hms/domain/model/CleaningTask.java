@@ -36,6 +36,19 @@ public final class CleaningTask {
         return new CleaningTask(id, roomId, reservationId, null, CleaningTaskStatus.PENDING, createdAt, null, 0L);
     }
 
+    public static CleaningTask reconstitute(
+        UUID id,
+        UUID roomId,
+        UUID reservationId,
+        UUID assignedHousekeeperId,
+        CleaningTaskStatus status,
+        Instant createdAt,
+        Instant completedAt,
+        long version
+    ) {
+        return new CleaningTask(id, roomId, reservationId, assignedHousekeeperId, status, createdAt, completedAt, version);
+    }
+
     /**
      * Chuyển trạng thái nhiệm vụ dọn phòng theo vòng đời BR-112.
      * Lưu ý (BR-112, BR-65): Khi nhiệm vụ chuyển sang DONE, việc chuyển phòng

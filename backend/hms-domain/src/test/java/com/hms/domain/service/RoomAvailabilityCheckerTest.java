@@ -96,4 +96,16 @@ class RoomAvailabilityCheckerTest {
         // 2 đơn tương lai chồng nhau đêm 11-12 -> maxDemand = 2 > 1 -> false
         assertFalse(checker.canReduceSupply(1, List.of(nightly(10, 12), nightly(11, 13))));
     }
+
+    @Test
+    @DisplayName("BR-61, BR-69 (PG-F04): maxConcurrentDemand không bị ghi đè bởi điểm xét sau có nhu cầu thấp hơn")
+    void maxConcurrentDemand_doesNotOverwritePeakWithLowerLaterCount() {
+        List<TimeInterval> peakFirstThenLower = List.of(nightly(10, 11), nightly(10, 11), nightly(12, 13));
+
+        // BR-61: 2 phòng, đỉnh đêm 10-11 là 2 đơn, đêm 12-13 là 1 đơn -> yêu cầu đêm 10-13 hết phòng (false)
+        assertFalse(checker.isAvailable(2, peakFirstThenLower, nightly(10, 13)));
+
+        // BR-69: newSupply = 1 < đỉnh 2 đơn -> không được giảm nguồn cung (false)
+        assertFalse(checker.canReduceSupply(1, peakFirstThenLower));
+    }
 }

@@ -516,7 +516,7 @@ def main():
     root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     br_index_file = os.path.join(root_dir, "docs", "BR_INDEX.csv")
     deferred_csv_file = os.path.join(root_dir, "tools", "br_deferred.csv")
-    source_dir = os.path.join(root_dir, "src", "main", "java", "com", "hms", "domain")
+    source_dir = os.path.join(root_dir, "src", "main", "java", "com", "hms")
 
     canonical_brs, summaries = get_canonical_brs(br_index_file)
     try:
