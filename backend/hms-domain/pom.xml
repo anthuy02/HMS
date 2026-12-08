@@ -120,10 +120,16 @@
                 <configuration>
                     <targetClasses>
                         <param>com.hms.domain.*</param>
+                        <param>com.hms.application.*</param>
                     </targetClasses>
                     <targetTests>
                         <param>com.hms.domain.*</param>
+                        <param>com.hms.application.*</param>
                     </targetTests>
+                    <!-- Fake in-memory là mã kiểm thử, không đột biến -->
+                    <excludedClasses>
+                        <param>com.hms.application.fake.*</param>
+                    </excludedClasses>
                     <excludedTestClasses>
                         <param>*ArchitectureTest</param>
                     </excludedTestClasses>
