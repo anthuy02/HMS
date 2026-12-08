@@ -14,6 +14,11 @@ import java.util.Objects;
  */
 public class RoomAvailabilityChecker {
 
+    /**
+     * Tính số suất phòng còn lại của một loại phòng trên khoảng thời gian yêu cầu (BR-60, BR-61).
+     * <p>
+     * Kết quả có thể âm khi nhu cầu đã vượt nguồn cung khả dụng; bên gọi coi giá trị {@code <= 0} là hết phòng.
+     */
     @Requirement({"BR-60", "BR-61"})
     public int countAvailable(int activeSupply, List<TimeInterval> existingOccupied, TimeInterval requested) {
         Objects.requireNonNull(existingOccupied, "Danh sách khoảng chiếm phòng không được null");
@@ -28,7 +33,7 @@ public class RoomAvailabilityChecker {
             }
         }
         int maxDemand = maxConcurrentDemand(overlapping);
-        return Math.max(0, activeSupply - maxDemand);
+        return activeSupply - maxDemand; // BR-61: số suất còn lại, âm khi nhu cầu đã vượt nguồn cung
     }
 
     @Requirement({"BR-60", "BR-61"})

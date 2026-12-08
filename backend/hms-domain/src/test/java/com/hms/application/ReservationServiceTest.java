@@ -755,4 +755,30 @@ class ReservationServiceTest {
         assertEquals("317e3872206d8094198f4217078b6e68fe5f545fe4ec47287a21b4108c2b7390", actual);
         assertTrue(actual.matches("^[0-9a-f]{64}$"));
     }
+
+    @Test
+    @DisplayName("RS-18: searchAvailability ném 409 ROOM_NOT_AVAILABLE khi nguồn cung giảm dưới nhu cầu hiện có (BR-61, BR-63, P7-F01)")
+    void rs18_searchAvailability_throws409WhenSupplyDropsBelowDemand() {
+        Room r201 = Room.create(UUID.randomUUID(), "201", deluxeType.getId());
+        Room r202 = Room.create(UUID.randomUUID(), "202", deluxeType.getId());
+        roomRepo.seed(r201);
+        roomRepo.seed(r202);
+
+        // 2 đơn CONFIRMED cho đêm 10-11 khi loại phòng còn 2 phòng khả dụng
+        service.create(nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 11), null), ACTOR_ID, "K-RS18-1");
+        service.create(nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 11), null), ACTOR_ID, "K-RS18-2");
+
+        // Sau đó 1 phòng chuyển OUT_OF_SERVICE -> activeSupply = 1, maxDemand = 2 -> countAvailable = -1 <= 0
+        roomRepo.seed(Room.reconstitute(
+            r202.getId(), "202", deluxeType.getId(), RoomStatus.OUT_OF_SERVICE, "Bảo trì đột xuất", false, false, 1L
+        ));
+
+        TimeInterval night10To11 = Reservation.occupancyIntervalOf(
+            BookingType.NIGHTLY, LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 11), null, null, ZONE
+        );
+        RoomNotAvailableException ex = assertThrows(RoomNotAvailableException.class,
+            () -> service.searchAvailability(deluxeType.getId(), night10To11));
+        assertEquals(ErrorCode.ROOM_NOT_AVAILABLE, ex.getErrorCode());
+        assertEquals(409, ex.getErrorCode().getHttpStatus());
+    }
 }

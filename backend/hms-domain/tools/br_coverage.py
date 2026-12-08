@@ -550,7 +550,7 @@ def main():
     print("                     HMS SUT - BÁO CÁO ĐỘ PHỦ BUSINESS RULES                    ")
     print("================================================================================")
     print(f"Tổng số Business Rules chuẩn hóa (BR_INDEX.csv): {total_canonical}")
-    print(f"Số lượng BR đã gắn @Requirement trong domain:    {len(covered_brs)}")
+    print(f"Số lượng BR đã gắn @Requirement trong mã nguồn:  {len(covered_brs)}")
     print(f"Số annotation @Requirement đã gán Lớp#method:    {total_annotations}")
     print(f"Tỉ lệ phủ mã nguồn:                              {coverage_percent:.1f}%")
     print("--------------------------------------------------------------------------------")
@@ -561,7 +561,7 @@ def main():
             members_str = ", ".join(sorted(set(mapped_brs[br])))
             print(f"  + {br:<7}: {members_str}")
     else:
-        print("\nHiện chưa có BR nào được gắn @Requirement trong domain.")
+        print("\nHiện chưa có BR nào được gắn @Requirement trong mã nguồn.")
 
     print(f"\nSố lượng BR CHƯA có code: {len(uncovered_brs)}/{total_canonical}")
     if uncovered_brs:

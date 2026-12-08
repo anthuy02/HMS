@@ -10,6 +10,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -107,5 +108,14 @@ class RoomAvailabilityCheckerTest {
 
         // BR-69: newSupply = 1 < đỉnh 2 đơn -> không được giảm nguồn cung (false)
         assertFalse(checker.canReduceSupply(1, peakFirstThenLower));
+    }
+
+    @Test
+    @DisplayName("BR-61 (P7-F01): countAvailable trả giá trị âm khi nhu cầu vượt nguồn cung; isAvailable trả false")
+    void countAvailable_returnsNegativeWhenDemandExceedsSupply() {
+        List<TimeInterval> threeBookings = List.of(nightly(10, 11), nightly(10, 11), nightly(10, 11));
+
+        assertEquals(-1, checker.countAvailable(2, threeBookings, nightly(10, 11)));
+        assertFalse(checker.isAvailable(2, threeBookings, nightly(10, 11)));
     }
 }
