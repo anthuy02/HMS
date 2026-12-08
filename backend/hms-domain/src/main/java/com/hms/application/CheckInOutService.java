@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -104,9 +105,7 @@ public class CheckInOutService {
         // P7P-F12: Gọi guard NGOÀI try để lỗi 400 / 422 / 409 và DUPLICATE_REPLAY không chạm markIncomplete
         IdempotencyGuard.Decision decision = idempotencyGuard.begin(idempotencyKey, requestHash, now);
         if (decision.isReplay()) {
-            UUID savedId = UUID.fromString(decision.existingRecord().getResponseBodyJson());
-            return reservationRepo.findById(savedId)
-                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+            return IdempotencyPayloadCodec.decodeReservation(decision.existingRecord().getResponseBodyJson());
         }
 
         Instant lockedNow = decision.lockedTimestamp();
@@ -139,7 +138,9 @@ public class CheckInOutService {
 
                 roomRepo.saveWithVersion(room);
                 Reservation saved = reservationRepo.saveWithVersion(res);
-                idempotencyStore.saveCompletedResponse(idempotencyKey, HTTP_OK, saved.getId().toString());
+                idempotencyStore.saveCompletedResponse(
+                    idempotencyKey, HTTP_OK, IdempotencyPayloadCodec.encodeReservation(saved)
+                );
                 return saved;
             });
         } catch (RuntimeException ex) {
@@ -185,8 +186,9 @@ public class CheckInOutService {
 
         // BR-11, BR-91: Thời điểm check-out t được chốt ở lần gọi đầu tiên của idempotencyKey
         Instant checkoutTimestamp = decision.lockedTimestamp();
+        String savedStep2 = decision.existingRecord().getResponseBodyJson();
         try {
-            // Bước 1 BR-91: Kiểm tra trạng thái đơn, hóa đơn (BR-83, BR-86) và phòng
+            // Bước 1 BR-91: Kiểm tra trạng thái đơn, hóa đơn (BR-83, BR-86), giao dịch check-out dở dang (OPEN-44) và phòng
             // TODO(OPEN-39): Không tìm thấy đơn hoặc phòng ném EntityNotFoundException (404)
             Reservation preview = reservationRepo.findById(reservationId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
@@ -197,18 +199,30 @@ public class CheckInOutService {
                     "Đơn đặt phòng không ở trạng thái CHECKED_IN hoặc hóa đơn đã được phát hành"
                 );
             }
+            Optional<PaymentTransaction> pendingCheckoutTx =
+                paymentTxRepo.findSucceededCheckoutWithoutInvoice(reservationId);
+            if (pendingCheckoutTx.isPresent()
+                && !pendingCheckoutTx.get().getIdempotencyKey().equals(idempotencyKey)) {
+                // TODO(OPEN-44): Đơn đã có giao dịch check-out SUCCEEDED chưa gắn hóa đơn với key khác -> 409
+                throw new ConflictException(
+                    ErrorCode.INVALID_OPERATION_STATE,
+                    "Đơn đặt phòng đã có giao dịch check-out thành công đang chờ hoàn tất với Idempotency-Key khác"
+                );
+            }
             roomRepo.findById(preview.getAssignedRoomId())
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy phòng đang lưu trú"));
 
-            // Bước 2 BR-91: Tính hóa đơn tại thời điểm t đã chốt và kiểm số tiền thanh toán (BR-50, BR-85)
-            List<ServiceChargeLine> services = serviceChargeRepo.findByReservationId(reservationId);
-            InvoiceDraft draft = billingService.calculateInvoice(preview, services, checkoutTimestamp, zone);
-            paymentPolicy.validateExactAmount(draft.amountDue(), paymentAmount);
+            // Bước 2 BR-91: Tính và chốt InvoiceDraft cùng Idempotency-Key (BR-50, BR-85, OPEN-45, OPEN-47)
+            InvoiceDraft draft = resolveOrSaveCheckOutStep2(
+                savedStep2, idempotencyKey, preview, paymentAmount, checkoutTimestamp, zone
+            );
 
             // Bước 3 BR-91: Gọi gateway và ghi PaymentTransaction trong giao dịch riêng (BR-84, OPEN-38, OPEN-41)
-            executeCheckoutPaymentIfNeeded(reservationId, actorId, idempotencyKey, draft.amountDue(), now);
+            Optional<PaymentTransaction> checkoutTx = executeCheckoutPaymentIfNeeded(
+                reservationId, actorId, idempotencyKey, draft.amountDue(), now
+            );
 
-            // Bước 4 BR-91: Trong một giao dịch duy nhất: hóa đơn ISSUED + đổi trạng thái đơn/phòng + CleaningTask
+            // Bước 4 BR-91: Trong một giao dịch duy nhất: hóa đơn ISSUED + gắn invoiceId + đổi trạng thái đơn/phòng + CleaningTask
             return txRunner.runInNewTx(() -> {
                 Reservation res = reservationRepo.findById(reservationId)
                     .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
@@ -217,6 +231,11 @@ public class CheckInOutService {
 
                 Invoice invoice = Invoice.issueFrom(UUID.randomUUID(), draft, actorId, checkoutTimestamp);
                 Invoice savedInvoice = invoiceRepo.save(invoice);
+
+                if (checkoutTx.isPresent()) {
+                    // P8-V06: Gắn invoiceId vào giao dịch check-out trong cùng giao dịch phát hành hóa đơn (OPEN-41)
+                    paymentTxRepo.save(checkoutTx.get().withInvoiceId(savedInvoice.getId()));
+                }
 
                 // OPEN-37 mục 5: checkOut không đổi depositPaid
                 res.checkOut(checkoutTimestamp);
@@ -239,7 +258,30 @@ public class CheckInOutService {
         }
     }
 
-    private void executeCheckoutPaymentIfNeeded(
+    private InvoiceDraft resolveOrSaveCheckOutStep2(
+        String savedStep2,
+        String idempotencyKey,
+        Reservation preview,
+        BigDecimal paymentAmount,
+        Instant checkoutTimestamp,
+        ZoneId zone
+    ) {
+        if (savedStep2 != null) {
+            // TODO(OPEN-45), TODO(OPEN-47): RESUME_INCOMPLETE dùng lại InvoiceDraft bước 2 đã lưu
+            return IdempotencyPayloadCodec.decodeInvoiceDraft(savedStep2);
+        }
+        List<ServiceChargeLine> services = serviceChargeRepo.findByReservationId(preview.getId());
+        InvoiceDraft draft = billingService.calculateInvoice(preview, services, checkoutTimestamp, zone);
+        paymentPolicy.validateExactAmount(draft.amountDue(), paymentAmount);
+        // TODO(OPEN-45), P8P-F05: Lưu dữ liệu bước 2 trong giao dịch độc lập
+        txRunner.runInNewTx(() -> {
+            idempotencyStore.saveInProgressData(idempotencyKey, IdempotencyPayloadCodec.encodeInvoiceDraft(draft));
+            return null;
+        });
+        return draft;
+    }
+
+    private Optional<PaymentTransaction> executeCheckoutPaymentIfNeeded(
         UUID reservationId,
         UUID actorId,
         String idempotencyKey,
@@ -249,14 +291,15 @@ public class CheckInOutService {
         int cmp = amountDue.compareTo(BigDecimal.ZERO);
         if (cmp == 0) {
             // BR-84: amountDue = 0 -> không gọi gateway
-            return;
+            return Optional.empty();
         }
-        if (paymentTxRepo.findSucceededByKey(idempotencyKey).isPresent()) {
+        Optional<PaymentTransaction> existing = paymentTxRepo.findSucceededByKey(idempotencyKey);
+        if (existing.isPresent()) {
             // TODO(OPEN-41): Đã có giao dịch SUCCEEDED cho key này -> retry bỏ qua gateway
-            return;
+            return existing;
         }
         String txId = TX_ID_PREFIX + idempotencyKey;
-        GatewayResult gw = txRunner.runInNewTx(() -> {
+        PaymentTransaction tx = txRunner.runInNewTx(() -> {
             final GatewayResult result;
             final TransactionType txType;
             final BigDecimal txAmount;
@@ -270,15 +313,15 @@ public class CheckInOutService {
                 result = paymentGateway.refund(txId, txAmount);
             }
             TransactionStatus txStatus = result.success() ? TransactionStatus.SUCCEEDED : TransactionStatus.FAILED;
-            PaymentTransaction tx = PaymentTransaction.create(
+            PaymentTransaction created = PaymentTransaction.create(
                 txId, reservationId, null, actorId, txType, txAmount, txStatus, idempotencyKey, now
             );
-            paymentTxRepo.save(tx);
-            return result;
+            return paymentTxRepo.save(created);
         });
-        if (!gw.success()) {
+        if (tx.getStatus() != TransactionStatus.SUCCEEDED) {
             // TODO(OPEN-38): Gateway lỗi trả HTTP 502 sau khi đã ghi giao dịch FAILED
             throw new PaymentGatewayException("Thanh toán lúc check-out qua cổng thanh toán thất bại");
         }
+        return Optional.of(tx);
     }
 }

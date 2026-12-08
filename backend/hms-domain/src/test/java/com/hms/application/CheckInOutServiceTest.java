@@ -27,6 +27,7 @@ import com.hms.domain.model.GuestInfo;
 import com.hms.domain.model.Invoice;
 import com.hms.domain.model.InvoiceDraft;
 import com.hms.domain.model.InvoiceStatus;
+import com.hms.domain.model.PaymentTransaction;
 import com.hms.domain.model.Reservation;
 import com.hms.domain.model.ReservationStatus;
 import com.hms.domain.model.Room;
@@ -35,6 +36,7 @@ import com.hms.domain.model.RoomType;
 import com.hms.domain.model.ServiceChargeLine;
 import com.hms.domain.model.SystemConfig;
 import com.hms.domain.model.TransactionStatus;
+import com.hms.domain.model.TransactionType;
 import com.hms.domain.model.Voucher;
 import com.hms.domain.model.VoucherType;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +55,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CheckInOutServiceTest {
 
@@ -106,7 +109,7 @@ class CheckInOutServiceTest {
         voucherRepo = new InMemoryVoucherRepository();
         invoiceRepo = new InMemoryInvoiceRepository();
         serviceChargeRepo = new InMemoryServiceChargeRepository();
-        paymentTxRepo = new InMemoryPaymentTransactionRepository();
+        paymentTxRepo = new InMemoryPaymentTransactionRepository(reservationRepo, invoiceRepo);
         cleaningTaskRepo = new InMemoryCleaningTaskRepository();
         paymentGateway = new FakePaymentGateway();
         idempotencyStore = new InMemoryIdempotencyStore();
@@ -115,6 +118,7 @@ class CheckInOutServiceTest {
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo, systemConfigRepo,
             voucherRepo, invoiceRepo, serviceChargeRepo, paymentTxRepo, cleaningTaskRepo, idempotencyStore
         );
+        roomTypeRepo.setTransactionChecker(txRunner::isInTransaction);
 
         reservationService = new ReservationService(
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo, systemConfigRepo,
@@ -675,5 +679,185 @@ class CheckInOutServiceTest {
 
         // Kiểm luôn hợp đồng port markIncomplete trên trạng thái khác IN_PROGRESS -> IllegalStateException
         assertThrows(IllegalStateException.class, () -> idempotencyStore.markIncomplete("NON_EXISTENT_KEY"));
+    }
+
+    @Test
+    @DisplayName("P8-T01 (P8-V01, OPEN-44, P8P-F07): checkOut lỗi bước 4 -> key khác bị 409 không gọi gateway (cả nhánh thu và hoàn); key cũ hoàn tất")
+    void p8v01_checkOut_differentKeyAfterStep4FailureThrows409AndSameKeyCompletes() {
+        // Biến thể 1: nhánh thu (CHECKOUT_CHARGE, amountDue = +855.000)
+        Reservation resCharge = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null, "K-V01-CR1"
+        );
+        clock.setNow(vn(2026, 4, 15, 14, 0, 0));
+        service.checkIn(resCharge.getId(), r201.getId(), ACTOR_ID, "K-V01-IN1");
+        clock.setNow(vn(2026, 4, 16, 11, 0, 0));
+
+        cleaningTaskRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class,
+            () -> service.checkOut(resCharge.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-V01-1"));
+        int chargesAfterFail = paymentGateway.getChargeCount();
+        int txCountAfterFail = paymentTxRepo.count();
+        assertEquals(0, invoiceRepo.count());
+
+        // (1a) Gửi lại bằng key khác -> 409 INVALID_OPERATION_STATE, không gọi gateway, không tạo tx mới
+        ConflictException exChargeDiffKey = assertThrows(ConflictException.class,
+            () -> service.checkOut(resCharge.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-V01-2"));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exChargeDiffKey.getErrorCode());
+        assertEquals(chargesAfterFail, paymentGateway.getChargeCount());
+        assertEquals(txCountAfterFail, paymentTxRepo.count());
+        assertEquals(0, invoiceRepo.count());
+
+        // (1b) Retry cùng key cũ -> hoàn tất, không gọi gateway lần 2, gắn invoiceId
+        Invoice invCharge = service.checkOut(resCharge.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-V01-1");
+        assertEquals(chargesAfterFail, paymentGateway.getChargeCount());
+        assertEquals(ReservationStatus.CHECKED_OUT, reservationRepo.findById(resCharge.getId()).orElseThrow().getStatus());
+        assertEquals(RoomStatus.CLEANING, roomRepo.findById(r201.getId()).orElseThrow().getStatus());
+        assertEquals(1, invoiceRepo.count());
+        assertEquals(1, cleaningTaskRepo.count());
+        assertEquals(invCharge.getId(), paymentTxRepo.findByKey("K-V01-1").orElseThrow().getInvoiceId());
+
+        // Biến thể 2: nhánh hoàn (CHECKOUT_REFUND, amountDue < 0, P8P-F07)
+        clock.setNow(vn(2026, 4, 1, 10, 0, 0));
+        systemConfigRepo.setConfig(SystemConfig.create(
+            BigDecimal.valueOf(100), BigDecimal.ZERO, BigDecimal.ZERO, clock.now()
+        ));
+        voucherRepo.seed(Voucher.create(
+            "OFF50K", VoucherType.FIXED, BigDecimal.valueOf(50_000), null,
+            1, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)
+        ));
+        Reservation resRefund = createNightly(
+            standardType.getId(), LocalDate.of(2026, 4, 18), LocalDate.of(2026, 4, 19), "OFF50K", "K-V01-CR2"
+        );
+        clock.setNow(vn(2026, 4, 18, 14, 0, 0));
+        service.checkIn(resRefund.getId(), r101.getId(), ACTOR_ID, "K-V01-IN2");
+        clock.setNow(vn(2026, 4, 19, 11, 0, 0));
+
+        cleaningTaskRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class,
+            () -> service.checkOut(resRefund.getId(), null, ACTOR_ID, "K-V01-R1"));
+        int refundsAfterFail = paymentGateway.getRefundCount();
+        int txCountAfterRefundFail = paymentTxRepo.count();
+
+        // (2a) Key khác -> 409, refundCount không tăng, không tạo tx mới
+        ConflictException exRefundDiffKey = assertThrows(ConflictException.class,
+            () -> service.checkOut(resRefund.getId(), null, ACTOR_ID, "K-V01-R2"));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exRefundDiffKey.getErrorCode());
+        assertEquals(refundsAfterFail, paymentGateway.getRefundCount());
+        assertEquals(txCountAfterRefundFail, paymentTxRepo.count());
+
+        // (2b) Key cũ -> hoàn tất, refundCount không tăng, giao dịch CHECKOUT_REFUND gắn invoiceId
+        Invoice invRefund = service.checkOut(resRefund.getId(), null, ACTOR_ID, "K-V01-R1");
+        assertEquals(refundsAfterFail, paymentGateway.getRefundCount());
+        PaymentTransaction refundTx = paymentTxRepo.findByKey("K-V01-R1").orElseThrow();
+        assertEquals(TransactionType.CHECKOUT_REFUND, refundTx.getType());
+        assertEquals(invRefund.getId(), refundTx.getInvoiceId());
+    }
+
+    @Test
+    @DisplayName("P8-T03c (P8-V03, OPEN-45, OPEN-47): checkOut retry sau khi thêm dịch vụ dùng lại InvoiceDraft bước 2 đã lưu")
+    void p8v03_checkOut_retryAfterExtraServiceAddedUsesSavedStep2InvoiceDraft() {
+        Reservation res = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null, "K-V03-CO-CR"
+        );
+        clock.setNow(vn(2026, 4, 15, 14, 0, 0));
+        service.checkIn(res.getId(), r201.getId(), ACTOR_ID, "K-V03-CO-IN");
+        clock.setNow(vn(2026, 4, 16, 11, 0, 0));
+
+        // Lần 1: amountDue = 855.000, bước 3 thu thành công, bước 4 lỗi
+        cleaningTaskRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class,
+            () -> service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-V03-CO"));
+        int chargesAfterFirst = paymentGateway.getChargeCount();
+
+        // Thêm dịch vụ sau khi bước 2 đã chốt (OPEN-45, OPEN-47)
+        serviceChargeRepo.seed(ServiceChargeLine.create(
+            UUID.randomUUID(), res.getId(), ACTOR_ID, ChargeLineType.MINIBAR, "MB01",
+            1, BigDecimal.valueOf(100_000), null
+        ));
+
+        // Lần 2: retry cùng key -> dùng lại InvoiceDraft bước 2 (extraServicesTotal = 0, amountDue = 855.000), không gọi gateway lần 2
+        Invoice inv = service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-V03-CO");
+        assertEquals(chargesAfterFirst, paymentGateway.getChargeCount());
+        assertVndEquals(0, inv.getExtraServicesTotal());
+        assertVndEquals(855_000, inv.getAmountDue());
+    }
+
+    @Test
+    @DisplayName("P8-T05 (P8-V05, BR-90, D4): replay checkIn sau khi đơn đã CHECKED_OUT vẫn trả bản chụp CHECKED_IN lần đầu")
+    void p8v05_checkInReplayAfterCheckOutReturnsCheckedInSnapshot() {
+        Reservation created = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null, "K-V05-IN-CR"
+        );
+        clock.setNow(vn(2026, 4, 15, 14, 0, 0));
+        Reservation checkedIn = service.checkIn(created.getId(), r201.getId(), ACTOR_ID, "K-V05-IN");
+        assertEquals(ReservationStatus.CHECKED_IN, checkedIn.getStatus());
+
+        clock.setNow(vn(2026, 4, 16, 11, 0, 0));
+        service.checkOut(created.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-V05-IN-OUT");
+        assertEquals(ReservationStatus.CHECKED_OUT, reservationRepo.findById(created.getId()).orElseThrow().getStatus());
+
+        // Replay checkIn trong 24h (14:00 ngày 15 -> 11:00 ngày 16 vẫn < 24h)
+        Reservation replayCheckIn = service.checkIn(created.getId(), r201.getId(), ACTOR_ID, "K-V05-IN");
+        assertEquals(ReservationStatus.CHECKED_IN, replayCheckIn.getStatus());
+        assertNull(replayCheckIn.getActualCheckOutTime());
+        assertEquals(r201.getId(), replayCheckIn.getAssignedRoomId());
+        assertEquals(checkedIn.getActualCheckInTime(), replayCheckIn.getActualCheckInTime());
+    }
+
+    @Test
+    @DisplayName("P8-T06 (P8-V06): checkOut gắn invoiceId cho CHECKOUT_CHARGE và CHECKOUT_REFUND; amountDue=0 không tạo giao dịch")
+    void p8v06_checkOut_linksInvoiceIdForChargeAndRefundAndSkipsTxWhenZero() {
+        systemConfigRepo.setConfig(SystemConfig.create(
+            BigDecimal.valueOf(100), BigDecimal.ZERO, BigDecimal.ZERO, clock.now()
+        ));
+        voucherRepo.seed(Voucher.create(
+            "OFF10K", VoucherType.FIXED, BigDecimal.valueOf(10_000), null,
+            1, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)
+        ));
+
+        // (a) amountDue > 0 (CHECKOUT_CHARGE): thêm minibar 50.000
+        Reservation resPos = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 11), null, "K-V06-POS-CR"
+        );
+        clock.setNow(vn(2026, 4, 10, 14, 0, 0));
+        service.checkIn(resPos.getId(), r201.getId(), ACTOR_ID, "K-V06-POS-IN");
+        serviceChargeRepo.seed(ServiceChargeLine.create(
+            UUID.randomUUID(), resPos.getId(), ACTOR_ID, ChargeLineType.MINIBAR, "MB01",
+            1, BigDecimal.valueOf(50_000), null
+        ));
+        clock.setNow(vn(2026, 4, 11, 11, 0, 0));
+        Invoice invPos = service.checkOut(resPos.getId(), BigDecimal.valueOf(50_000), ACTOR_ID, "K-V06-POS-OUT");
+        PaymentTransaction txPos = paymentTxRepo.findByKey("K-V06-POS-OUT").orElseThrow();
+        assertEquals(TransactionType.CHECKOUT_CHARGE, txPos.getType());
+        assertEquals(TransactionStatus.SUCCEEDED, txPos.getStatus());
+        assertEquals(invPos.getId(), txPos.getInvoiceId());
+        assertEquals(resPos.getId(), txPos.getReservationId());
+
+        // (b) amountDue < 0 (CHECKOUT_REFUND): áp voucher 10.000 khi đã cọc 100%
+        clock.setNow(vn(2026, 4, 1, 10, 0, 0));
+        Reservation resNeg = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 12), LocalDate.of(2026, 4, 13), "OFF10K", "K-V06-NEG-CR"
+        );
+        clock.setNow(vn(2026, 4, 12, 14, 0, 0));
+        service.checkIn(resNeg.getId(), r202.getId(), ACTOR_ID, "K-V06-NEG-IN");
+        clock.setNow(vn(2026, 4, 13, 11, 0, 0));
+        Invoice invNeg = service.checkOut(resNeg.getId(), null, ACTOR_ID, "K-V06-NEG-OUT");
+        PaymentTransaction txNeg = paymentTxRepo.findByKey("K-V06-NEG-OUT").orElseThrow();
+        assertEquals(TransactionType.CHECKOUT_REFUND, txNeg.getType());
+        assertEquals(TransactionStatus.SUCCEEDED, txNeg.getStatus());
+        assertEquals(invNeg.getId(), txNeg.getInvoiceId());
+        assertEquals(resNeg.getId(), txNeg.getReservationId());
+
+        // (c) amountDue == 0: không tạo PaymentTransaction mới
+        clock.setNow(vn(2026, 4, 1, 10, 0, 0));
+        Reservation resZero = createNightly(
+            standardType.getId(), LocalDate.of(2026, 4, 14), LocalDate.of(2026, 4, 15), null, "K-V06-ZERO-CR"
+        );
+        clock.setNow(vn(2026, 4, 14, 14, 0, 0));
+        service.checkIn(resZero.getId(), r101.getId(), ACTOR_ID, "K-V06-ZERO-IN");
+        clock.setNow(vn(2026, 4, 15, 11, 0, 0));
+        Invoice invZero = service.checkOut(resZero.getId(), null, ACTOR_ID, "K-V06-ZERO-OUT");
+        assertVndEquals(0, invZero.getAmountDue());
+        assertTrue(paymentTxRepo.findByKey("K-V06-ZERO-OUT").isEmpty());
     }
 }

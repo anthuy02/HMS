@@ -9,7 +9,6 @@ import com.hms.domain.exception.PaymentGatewayException;
 import com.hms.domain.exception.RoomNotAvailableException;
 import com.hms.domain.model.BookingType;
 import com.hms.domain.model.Holiday;
-import com.hms.domain.model.IdempotencyRecord;
 import com.hms.domain.model.PaymentTransaction;
 import com.hms.domain.model.PricingSnapshot;
 import com.hms.domain.model.Reservation;
@@ -52,6 +51,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -161,92 +161,88 @@ public class ReservationService {
         // P7P-F12: Gọi guard NGOÀI try để lỗi 400 / 422 / 409 và DUPLICATE_REPLAY không chạm markIncomplete
         IdempotencyGuard.Decision decision = idempotencyGuard.begin(idempotencyKey, requestHash, now);
         if (decision.isReplay()) {
-            return loadSavedReservation(decision.existingRecord());
+            return IdempotencyPayloadCodec.decodeReservation(decision.existingRecord().getResponseBodyJson());
         }
 
         UUID reservationId = UUID.nameUUIDFromBytes(
             (RES_ID_SEED_PREFIX + idempotencyKey).getBytes(StandardCharsets.UTF_8)
         );
         Instant lockedNow = decision.lockedTimestamp();
+        String savedStep2 = decision.existingRecord().getResponseBodyJson();
 
         try {
-            int nights = 0;
-            int hours = 0;
-            LocalTime hourlyStart = null;
-            Integer hourlyDuration = null;
-            final LocalDate effectiveCheckOutDate;
-
-            if (cmd.bookingType() == BookingType.NIGHTLY) {
-                stayValidator.validateNightly(cmd.checkInDate(), cmd.checkOutDate(), lockedNow, zone);
-                nights = (int) ChronoUnit.DAYS.between(cmd.checkInDate(), cmd.checkOutDate());
-                effectiveCheckOutDate = cmd.checkOutDate();
-            } else {
-                stayValidator.validateHourly(
-                    cmd.checkInDate(), cmd.hourlyStartTime(), cmd.hourlyDurationHours(), lockedNow, zone
-                );
-                hours = cmd.hourlyDurationHours();
-                hourlyStart = cmd.hourlyStartTime();
-                hourlyDuration = Integer.valueOf(cmd.hourlyDurationHours());
-                effectiveCheckOutDate = cmd.checkInDate(); // BR-04: HOURLY thuê trong cùng một ngày
-            }
-
-            TimeInterval requestedInterval = Reservation.occupancyIntervalOf(
-                cmd.bookingType(), cmd.checkInDate(), effectiveCheckOutDate, hourlyStart, hourlyDuration, zone
-            );
-
-            // TODO(OPEN-39): Không tìm thấy loại phòng ném EntityNotFoundException (404)
-            RoomType roomType = roomTypeRepo.findByIdForUpdate(cmd.roomTypeId())
-                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy loại phòng"));
-
-            GuestCounts counts = classifyChildren(cmd.adultCount(), cmd.childBirthDates(), cmd.checkInDate());
-            capacityValidator.validateCapacity(
-                cmd.bookingType(), counts.adults(), counts.child6To11(), counts.childUnder6(), roomType.getMaxCapacity()
-            );
-
-            int activeSupply = roomRepo.countActiveSupplyByType(cmd.roomTypeId());
-            List<Reservation> active = reservationRepo.findActiveByRoomTypeInPeriod(cmd.roomTypeId(), requestedInterval);
-            List<TimeInterval> occupied = new ArrayList<>();
-            for (Reservation r : active) {
-                occupied.add(r.getOccupancyInterval(zone));
-            }
-            if (!roomAvailabilityChecker.isAvailable(activeSupply, occupied, requestedInterval)) {
-                throw new RoomNotAvailableException("Không còn phòng trống khả dụng cho loại phòng yêu cầu");
-            }
-
-            SystemConfig config = systemConfigRepo.get();
-            Set<MonthDay> holidays = loadHolidaySet();
-            Voucher voucher = resolveVoucherForCreate(cmd.voucherCode());
-            PricingSnapshot snapshot = pricingSnapshotFactory.build(
-                cmd.bookingType(), cmd.checkInDate(), effectiveCheckOutDate,
-                roomType.getNightlyRate(), config, holidays, voucher
-            );
-            validateVoucherApplicableIfPresent(voucher, snapshot, cmd.bookingType(), cmd.checkInDate(), nights);
-
-            BigDecimal roomCharge = billingService.calcRoomCharge(
-                cmd.bookingType(), nights, hours, roomType.getNightlyRate()
-            );
-            BigDecimal depositRequired = billingService.calcDepositRequired(roomCharge, config.getDepositRatePercent());
-
-            executeDepositChargeIfNeeded(reservationId, actorId, idempotencyKey, depositRequired, now);
-
-            final int finalAdults = counts.adults();
-            final int finalChild6To11 = counts.child6To11();
-            final int finalChildUnder6 = counts.childUnder6();
-            final LocalTime finalHourlyStart = hourlyStart;
-            final Integer finalHourlyDuration = hourlyDuration;
-
+            // TODO(OPEN-46): Giao dịch ngoài bao trọn khóa loại phòng (findByIdForUpdate), kiểm tồn và lưu đơn
             return txRunner.runInNewTx(() -> {
+                // Bước 1 BR-91: Kiểm trạng thái, khóa loại phòng và kiểm tồn phòng (chạy lại ở mọi lần retry, OPEN-45, OPEN-47)
+                int nights = 0;
+                int hours = 0;
+                LocalTime hourlyStart = null;
+                Integer hourlyDuration = null;
+                final LocalDate effectiveCheckOutDate;
+
+                if (cmd.bookingType() == BookingType.NIGHTLY) {
+                    stayValidator.validateNightly(cmd.checkInDate(), cmd.checkOutDate(), lockedNow, zone);
+                    nights = (int) ChronoUnit.DAYS.between(cmd.checkInDate(), cmd.checkOutDate());
+                    effectiveCheckOutDate = cmd.checkOutDate();
+                } else {
+                    stayValidator.validateHourly(
+                        cmd.checkInDate(), cmd.hourlyStartTime(), cmd.hourlyDurationHours(), lockedNow, zone
+                    );
+                    hours = cmd.hourlyDurationHours();
+                    hourlyStart = cmd.hourlyStartTime();
+                    hourlyDuration = Integer.valueOf(cmd.hourlyDurationHours());
+                    effectiveCheckOutDate = cmd.checkInDate(); // BR-04: HOURLY thuê trong cùng một ngày
+                }
+
+                TimeInterval requestedInterval = Reservation.occupancyIntervalOf(
+                    cmd.bookingType(), cmd.checkInDate(), effectiveCheckOutDate, hourlyStart, hourlyDuration, zone
+                );
+
+                // TODO(OPEN-39), TODO(OPEN-46): Khóa loại phòng trong giao dịch ngoài
+                RoomType roomType = roomTypeRepo.findByIdForUpdate(cmd.roomTypeId())
+                    .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy loại phòng"));
+
+                int activeSupply = roomRepo.countActiveSupplyByType(cmd.roomTypeId());
+                List<Reservation> active = reservationRepo.findActiveByRoomTypeInPeriod(cmd.roomTypeId(), requestedInterval);
+                List<TimeInterval> occupied = new ArrayList<>();
+                for (Reservation r : active) {
+                    occupied.add(r.getOccupancyInterval(zone));
+                }
+                if (!roomAvailabilityChecker.isAvailable(activeSupply, occupied, requestedInterval)) {
+                    // TODO(OPEN-47): Hết suất khi retry dù đã thu cọc -> trả 409, không gọi gateway, không tự hoàn
+                    throw new RoomNotAvailableException("Không còn phòng trống khả dụng cho loại phòng yêu cầu");
+                }
+
+                // Bước 2 BR-91: Tính và chốt dữ liệu bước 2 cùng Idempotency-Key (OPEN-45)
+                IdempotencyPayloadCodec.CreateStep2Data step2 = resolveOrSaveCreateStep2(
+                    savedStep2, idempotencyKey, cmd, roomType, nights, hours,
+                    effectiveCheckOutDate, hourlyStart, hourlyDuration
+                );
+
+                // Bước 3 BR-91: Gọi gateway và ghi PaymentTransaction(reservationId=null) trong giao dịch lồng REQUIRES_NEW (OPEN-46)
+                Optional<PaymentTransaction> depositTx = executeDepositChargeIfNeeded(
+                    actorId, idempotencyKey, step2.depositRequired(), now
+                );
+
+                // Bước 4 BR-91: Lưu đơn, gắn reservationId vào giao dịch cọc và lưu bản chụp kết quả (OPEN-45, OPEN-46, D4)
                 Reservation res = Reservation.create(
                     reservationId, cmd.bookingType(), cmd.roomTypeId(), actorId,
-                    cmd.guest(), cmd.vipGuest(), finalAdults, finalChild6To11, finalChildUnder6,
-                    cmd.checkInDate(), effectiveCheckOutDate, finalHourlyStart, finalHourlyDuration,
-                    depositRequired, snapshot, lockedNow
+                    cmd.guest(), cmd.vipGuest(), step2.adultCount(), step2.child6To11Count(), step2.childUnder6Count(),
+                    step2.checkInDate(), step2.effectiveCheckOutDate(), step2.hourlyStartTime(), step2.hourlyDurationHours(),
+                    step2.depositRequired(), step2.snapshot(), lockedNow
                 );
-                if (depositRequired.compareTo(BigDecimal.ZERO) > 0) { // BR-26: mốc mở (depositRequired > 0 mới ghi thu cọc)
-                    res.recordDepositCharge(depositRequired);
+                if (depositTx.isPresent()) {
+                    // TODO(OPEN-45): Số tiền ghi vào depositPaid luôn bằng số tiền giao dịch SUCCEEDED (BR-26)
+                    res.recordDepositCharge(depositTx.get().getAmount());
                 }
                 Reservation saved = reservationRepo.saveWithVersion(res);
-                idempotencyStore.saveCompletedResponse(idempotencyKey, HTTP_CREATED, saved.getId().toString());
+                if (depositTx.isPresent()) {
+                    // TODO(OPEN-46): Gắn reservationId vào giao dịch DEPOSIT_CHARGE ngay trong giao dịch ngoài sau khi lưu đơn
+                    paymentTxRepo.save(depositTx.get().withReservationId(saved.getId()));
+                }
+                idempotencyStore.saveCompletedResponse(
+                    idempotencyKey, HTTP_CREATED, IdempotencyPayloadCodec.encodeReservation(saved)
+                );
                 return saved;
             });
         } catch (RuntimeException ex) {
@@ -267,25 +263,35 @@ public class ReservationService {
         // P7P-F12: Gọi guard NGOÀI try để lỗi 400 / 422 / 409 và DUPLICATE_REPLAY không chạm markIncomplete
         IdempotencyGuard.Decision decision = idempotencyGuard.begin(idempotencyKey, requestHash, now);
         if (decision.isReplay()) {
-            return loadSavedReservation(decision.existingRecord());
+            return IdempotencyPayloadCodec.decodeReservation(decision.existingRecord().getResponseBodyJson());
         }
 
         Instant lockedNow = decision.lockedTimestamp();
+        String savedStep2 = decision.existingRecord().getResponseBodyJson();
         try {
+            // Bước 1 BR-91: Kiểm trạng thái đơn và mốc no-show (chạy lại ở mọi lần retry, OPEN-45, TODO(OPEN-47))
             // TODO(OPEN-39): Không tìm thấy đơn ném EntityNotFoundException (404)
             Reservation preview = reservationRepo.findById(reservationId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
-            BigDecimal refundAmount = preview.previewCancelRefund(lockedNow, zone, cancellationPolicy);
+            BigDecimal computedRefund = preview.previewCancelRefund(lockedNow, zone, cancellationPolicy);
 
-            executeDepositRefundIfNeeded(reservationId, actorId, idempotencyKey, refundAmount, now);
+            // Bước 2 BR-91: Chốt số tiền hoàn cùng Idempotency-Key (OPEN-45)
+            BigDecimal refundAmount = resolveOrSaveCancelStep2(savedStep2, idempotencyKey, computedRefund);
 
+            // Bước 3 BR-91: Gọi gateway hoàn cọc và ghi PaymentTransaction trong giao dịch riêng
+            Optional<PaymentTransaction> refundTx = executeDepositRefundIfNeeded(
+                reservationId, actorId, idempotencyKey, refundAmount, now
+            );
+
+            // Bước 4 BR-91: Cập nhật đơn, trả phòng và lưu bản chụp kết quả (D4)
             return txRunner.runInNewTx(() -> {
                 Reservation res = reservationRepo.findById(reservationId)
                     .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
                 UUID oldAssignedRoomId = res.getAssignedRoomId();
                 res.cancel(lockedNow, zone, cancellationPolicy);
-                if (refundAmount.compareTo(BigDecimal.ZERO) > 0) { // BR-21, BR-26: mốc mở (refundAmount > 0 mới ghi hoàn)
-                    res.recordDepositRefund(refundAmount);
+                if (refundTx.isPresent()) {
+                    // TODO(OPEN-45): Ghi hoàn đúng bằng số tiền giao dịch SUCCEEDED (BR-26)
+                    res.recordDepositRefund(refundTx.get().getAmount());
                 }
                 if (oldAssignedRoomId != null) {
                     Room room = roomRepo.findById(oldAssignedRoomId)
@@ -294,7 +300,9 @@ public class ReservationService {
                     roomRepo.saveWithVersion(room);
                 }
                 Reservation saved = reservationRepo.saveWithVersion(res);
-                idempotencyStore.saveCompletedResponse(idempotencyKey, HTTP_OK, saved.getId().toString());
+                idempotencyStore.saveCompletedResponse(
+                    idempotencyKey, HTTP_OK, IdempotencyPayloadCodec.encodeReservation(saved)
+                );
                 return saved;
             });
         } catch (RuntimeException ex) {
@@ -316,77 +324,66 @@ public class ReservationService {
         // P7P-F12: Gọi guard NGOÀI try để lỗi 400 / 422 / 409 và DUPLICATE_REPLAY không chạm markIncomplete
         IdempotencyGuard.Decision decision = idempotencyGuard.begin(idempotencyKey, requestHash, now);
         if (decision.isReplay()) {
-            return loadSavedReservation(decision.existingRecord());
+            return IdempotencyPayloadCodec.decodeReservation(decision.existingRecord().getResponseBodyJson());
         }
 
         Instant lockedNow = decision.lockedTimestamp();
+        String savedStep2 = decision.existingRecord().getResponseBodyJson();
         try {
-            // Bước 1 BR-25: Kiểm điều kiện đơn và khoảng ngày mới
-            // TODO(OPEN-39): Không tìm thấy đơn ném EntityNotFoundException (404)
-            Reservation preview = reservationRepo.findById(reservationId)
-                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
-            preview.validateCanReschedule(lockedNow, zone, cancellationPolicy);
-            stayValidator.validateNightly(cmd.newCheckInDate(), cmd.newCheckOutDate(), lockedNow, zone);
-            int newNights = (int) ChronoUnit.DAYS.between(cmd.newCheckInDate(), cmd.newCheckOutDate());
-
-            // Bước 2 BR-25: Khóa loại phòng
-            RoomType roomType = roomTypeRepo.findByIdForUpdate(preview.getRoomTypeId())
-                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy loại phòng"));
-
-            // Voucher theo OPEN-7, OPEN-35 và chốt lại snapshot mới (BR-55)
-            SystemConfig config = systemConfigRepo.get();
-            Set<MonthDay> holidays = loadHolidaySet();
-            Voucher voucher = resolveVoucherForReschedule(cmd.voucherCode(), preview.getSnapshot());
-            PricingSnapshot newSnapshot = pricingSnapshotFactory.build(
-                BookingType.NIGHTLY, cmd.newCheckInDate(), cmd.newCheckOutDate(),
-                roomType.getNightlyRate(), config, holidays, voucher
-            );
-            validateVoucherApplicableIfPresent(
-                voucher, newSnapshot, BookingType.NIGHTLY, cmd.newCheckInDate(), newNights
-            );
-
-            // Bước 3 BR-25: Kiểm còn phòng, loại trừ chính đơn đang đổi
-            TimeInterval newInterval = Reservation.occupancyIntervalOf(
-                BookingType.NIGHTLY, cmd.newCheckInDate(), cmd.newCheckOutDate(), null, null, zone
-            );
-            int activeSupply = roomRepo.countActiveSupplyByType(preview.getRoomTypeId());
-            List<Reservation> active = reservationRepo.findActiveByRoomTypeInPeriod(
-                preview.getRoomTypeId(), newInterval
-            );
-            List<TimeInterval> occupiedExcludingSelf = new ArrayList<>();
-            for (Reservation r : active) {
-                if (!r.getId().equals(reservationId)) {
-                    occupiedExcludingSelf.add(r.getOccupancyInterval(zone));
-                }
-            }
-            if (!roomAvailabilityChecker.isAvailable(activeSupply, occupiedExcludingSelf, newInterval)) {
-                throw new RoomNotAvailableException("Không còn phòng trống khả dụng cho khoảng ngày đổi lịch");
-            }
-
-            // Bước 4 BR-25: Thu hoặc hoàn chênh lệch cọc trong giao dịch riêng (BR-91, OPEN-8, OPEN-37, OPEN-41)
-            BigDecimal newRoomCharge = billingService.calcRoomCharge(
-                BookingType.NIGHTLY, newNights, 0, roomType.getNightlyRate()
-            );
-            BigDecimal newDepositRequired = billingService.calcDepositRequired(
-                newRoomCharge, config.getDepositRatePercent()
-            );
-            BigDecimal delta = paymentPolicy.calcRefundOrCollect(preview.getDepositPaid(), newDepositRequired);
-            executeReschedulePaymentIfNeeded(reservationId, actorId, idempotencyKey, delta, now);
-
-            // Bước 5 BR-25: Thay khoảng ngày, chốt lại snapshot, cập nhật depositPaid và bỏ gán phòng
+            // TODO(OPEN-46): Giao dịch ngoài bao trọn khóa loại phòng (findByIdForUpdate), kiểm tồn và lưu đơn
             return txRunner.runInNewTx(() -> {
+                // Bước 1 BR-91 / BR-25: Kiểm điều kiện đơn, khoảng ngày mới, khóa loại phòng và kiểm tồn phòng
+                // TODO(OPEN-39): Không tìm thấy đơn ném EntityNotFoundException (404)
                 Reservation res = reservationRepo.findById(reservationId)
                     .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+                res.validateCanReschedule(lockedNow, zone, cancellationPolicy);
+                stayValidator.validateNightly(cmd.newCheckInDate(), cmd.newCheckOutDate(), lockedNow, zone);
+                int newNights = (int) ChronoUnit.DAYS.between(cmd.newCheckInDate(), cmd.newCheckOutDate());
+
+                // TODO(OPEN-46): Khóa loại phòng trong giao dịch ngoài
+                RoomType roomType = roomTypeRepo.findByIdForUpdate(res.getRoomTypeId())
+                    .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy loại phòng"));
+
+                // Kiểm còn phòng, loại trừ chính đơn đang đổi
+                TimeInterval newInterval = Reservation.occupancyIntervalOf(
+                    BookingType.NIGHTLY, cmd.newCheckInDate(), cmd.newCheckOutDate(), null, null, zone
+                );
+                int activeSupply = roomRepo.countActiveSupplyByType(res.getRoomTypeId());
+                List<Reservation> active = reservationRepo.findActiveByRoomTypeInPeriod(
+                    res.getRoomTypeId(), newInterval
+                );
+                List<TimeInterval> occupiedExcludingSelf = new ArrayList<>();
+                for (Reservation r : active) {
+                    if (!r.getId().equals(reservationId)) {
+                        occupiedExcludingSelf.add(r.getOccupancyInterval(zone));
+                    }
+                }
+                if (!roomAvailabilityChecker.isAvailable(activeSupply, occupiedExcludingSelf, newInterval)) {
+                    // TODO(OPEN-47): Hết suất khi retry dù đã có giao dịch SUCCEEDED -> trả 409, không tự hoàn
+                    throw new RoomNotAvailableException("Không còn phòng trống khả dụng cho khoảng ngày đổi lịch");
+                }
+
+                // Bước 2 BR-91: Chốt snapshot mới, depositRequired mới và chênh lệch cọc (OPEN-45)
+                IdempotencyPayloadCodec.RescheduleStep2Data step2 = resolveOrSaveRescheduleStep2(
+                    savedStep2, idempotencyKey, res, cmd, roomType, newNights
+                );
+
+                // Bước 3 BR-91: Thu hoặc hoàn chênh lệch cọc trong giao dịch lồng REQUIRES_NEW (OPEN-46)
+                Optional<PaymentTransaction> paymentTx = executeReschedulePaymentIfNeeded(
+                    reservationId, actorId, idempotencyKey, step2.delta(), now
+                );
+
+                // Bước 4 BR-91: Cập nhật đơn, depositPaid, trả phòng và lưu bản chụp kết quả (OPEN-45, OPEN-46, D4)
                 UUID oldAssignedRoomId = res.getAssignedRoomId();
                 res.reschedule(
-                    cmd.newCheckInDate(), cmd.newCheckOutDate(), newSnapshot, newDepositRequired,
+                    cmd.newCheckInDate(), cmd.newCheckOutDate(), step2.newSnapshot(), step2.newDepositRequired(),
                     lockedNow, zone, cancellationPolicy
                 );
-                int cmp = delta.compareTo(BigDecimal.ZERO);
+                int cmp = step2.delta().compareTo(BigDecimal.ZERO);
                 if (cmp > 0) { // BR-25, BR-26: mốc mở (delta > 0 -> thu thêm chênh lệch)
-                    res.recordDepositCharge(delta);
+                    res.recordDepositCharge(paymentTx.orElseThrow().getAmount());
                 } else if (cmp < 0) { // BR-25, BR-26: mốc mở (delta < 0 -> hoàn chênh lệch)
-                    res.recordDepositRefund(delta.abs());
+                    res.recordDepositRefund(paymentTx.orElseThrow().getAmount());
                 }
                 if (oldAssignedRoomId != null) {
                     Room room = roomRepo.findById(oldAssignedRoomId)
@@ -395,7 +392,9 @@ public class ReservationService {
                     roomRepo.saveWithVersion(room);
                 }
                 Reservation saved = reservationRepo.saveWithVersion(res);
-                idempotencyStore.saveCompletedResponse(idempotencyKey, HTTP_OK, saved.getId().toString());
+                idempotencyStore.saveCompletedResponse(
+                    idempotencyKey, HTTP_OK, IdempotencyPayloadCodec.encodeReservation(saved)
+                );
                 return saved;
             });
         } catch (RuntimeException ex) {
@@ -500,38 +499,144 @@ public class ReservationService {
         return result;
     }
 
-    private void executeDepositChargeIfNeeded(
-        UUID reservationId,
+    private IdempotencyPayloadCodec.CreateStep2Data resolveOrSaveCreateStep2(
+        String savedStep2,
+        String idempotencyKey,
+        CreateReservationCmd cmd,
+        RoomType roomType,
+        int nights,
+        int hours,
+        LocalDate effectiveCheckOutDate,
+        LocalTime hourlyStart,
+        Integer hourlyDuration
+    ) {
+        if (savedStep2 != null) {
+            // TODO(OPEN-45): RESUME_INCOMPLETE dùng lại dữ liệu bước 2 đã lưu, không tính lại từ dữ liệu hiện tại
+            return IdempotencyPayloadCodec.decodeCreateStep2(savedStep2);
+        }
+        GuestCounts counts = classifyChildren(cmd.adultCount(), cmd.childBirthDates(), cmd.checkInDate());
+        capacityValidator.validateCapacity(
+            cmd.bookingType(), counts.adults(), counts.child6To11(), counts.childUnder6(), roomType.getMaxCapacity()
+        );
+
+        SystemConfig config = systemConfigRepo.get();
+        Set<MonthDay> holidays = loadHolidaySet();
+        Voucher voucher = resolveVoucherForCreate(cmd.voucherCode());
+        PricingSnapshot snapshot = pricingSnapshotFactory.build(
+            cmd.bookingType(), cmd.checkInDate(), effectiveCheckOutDate,
+            roomType.getNightlyRate(), config, holidays, voucher
+        );
+        validateVoucherApplicableIfPresent(voucher, snapshot, cmd.bookingType(), cmd.checkInDate(), nights);
+
+        BigDecimal roomCharge = billingService.calcRoomCharge(
+            cmd.bookingType(), nights, hours, roomType.getNightlyRate()
+        );
+        BigDecimal depositRequired = billingService.calcDepositRequired(roomCharge, config.getDepositRatePercent());
+
+        IdempotencyPayloadCodec.CreateStep2Data computed = new IdempotencyPayloadCodec.CreateStep2Data(
+            depositRequired, snapshot, cmd.checkInDate(), effectiveCheckOutDate,
+            hourlyStart, hourlyDuration, counts.adults(), counts.child6To11(), counts.childUnder6()
+        );
+        // TODO(OPEN-45), P8P-F05: Lưu dữ liệu bước 2 trong giao dịch độc lập
+        txRunner.runInNewTx(() -> {
+            idempotencyStore.saveInProgressData(idempotencyKey, IdempotencyPayloadCodec.encodeCreateStep2(computed));
+            return null;
+        });
+        return computed;
+    }
+
+    private BigDecimal resolveOrSaveCancelStep2(
+        String savedStep2,
+        String idempotencyKey,
+        BigDecimal computedRefund
+    ) {
+        if (savedStep2 != null) {
+            // TODO(OPEN-45): RESUME_INCOMPLETE dùng lại số tiền hoàn bước 2 đã lưu
+            return IdempotencyPayloadCodec.decodeCancelStep2(savedStep2);
+        }
+        // TODO(OPEN-45), P8P-F05: Lưu dữ liệu bước 2 trong giao dịch độc lập
+        txRunner.runInNewTx(() -> {
+            idempotencyStore.saveInProgressData(idempotencyKey, IdempotencyPayloadCodec.encodeCancelStep2(computedRefund));
+            return null;
+        });
+        return computedRefund;
+    }
+
+    private IdempotencyPayloadCodec.RescheduleStep2Data resolveOrSaveRescheduleStep2(
+        String savedStep2,
+        String idempotencyKey,
+        Reservation res,
+        RescheduleCmd cmd,
+        RoomType roomType,
+        int newNights
+    ) {
+        if (savedStep2 != null) {
+            // TODO(OPEN-45): RESUME_INCOMPLETE dùng lại dữ liệu bước 2 đã lưu, không tính lại từ dữ liệu hiện tại
+            return IdempotencyPayloadCodec.decodeRescheduleStep2(savedStep2);
+        }
+        SystemConfig config = systemConfigRepo.get();
+        Set<MonthDay> holidays = loadHolidaySet();
+        Voucher voucher = resolveVoucherForReschedule(cmd.voucherCode(), res.getSnapshot());
+        PricingSnapshot newSnapshot = pricingSnapshotFactory.build(
+            BookingType.NIGHTLY, cmd.newCheckInDate(), cmd.newCheckOutDate(),
+            roomType.getNightlyRate(), config, holidays, voucher
+        );
+        validateVoucherApplicableIfPresent(
+            voucher, newSnapshot, BookingType.NIGHTLY, cmd.newCheckInDate(), newNights
+        );
+
+        BigDecimal newRoomCharge = billingService.calcRoomCharge(
+            BookingType.NIGHTLY, newNights, 0, roomType.getNightlyRate()
+        );
+        BigDecimal newDepositRequired = billingService.calcDepositRequired(
+            newRoomCharge, config.getDepositRatePercent()
+        );
+        BigDecimal delta = paymentPolicy.calcRefundOrCollect(res.getDepositPaid(), newDepositRequired);
+
+        IdempotencyPayloadCodec.RescheduleStep2Data computed = new IdempotencyPayloadCodec.RescheduleStep2Data(
+            newSnapshot, newDepositRequired, delta
+        );
+        // TODO(OPEN-45), P8P-F05: Lưu dữ liệu bước 2 trong giao dịch độc lập
+        txRunner.runInNewTx(() -> {
+            idempotencyStore.saveInProgressData(idempotencyKey, IdempotencyPayloadCodec.encodeRescheduleStep2(computed));
+            return null;
+        });
+        return computed;
+    }
+
+    private Optional<PaymentTransaction> executeDepositChargeIfNeeded(
         UUID actorId,
         String idempotencyKey,
         BigDecimal depositRequired,
         Instant now
     ) {
         if (depositRequired.compareTo(BigDecimal.ZERO) <= 0) { // BR-26: mốc đóng (<= 0 không gọi gateway)
-            return;
+            return Optional.empty();
         }
-        if (paymentTxRepo.findSucceededByKey(idempotencyKey).isPresent()) {
+        Optional<PaymentTransaction> existing = paymentTxRepo.findSucceededByKey(idempotencyKey);
+        if (existing.isPresent()) {
             // TODO(OPEN-41): Đã có giao dịch SUCCEEDED cho key này -> retry bỏ qua gateway
-            return;
+            return existing;
         }
         String txId = TX_ID_PREFIX + idempotencyKey; // TODO(OPEN-41): transactionId = "TX-" + idempotencyKey
-        GatewayResult gw = txRunner.runInNewTx(() -> {
+        PaymentTransaction tx = txRunner.runInNewTx(() -> {
             GatewayResult result = paymentGateway.charge(txId, depositRequired);
             TransactionStatus txStatus = result.success() ? TransactionStatus.SUCCEEDED : TransactionStatus.FAILED;
-            PaymentTransaction tx = PaymentTransaction.create(
-                txId, reservationId, null, actorId,
+            // TODO(OPEN-46): Giao dịch DEPOSIT_CHARGE ghi reservationId = null trong bước 3 (ck_txn_reservation_required)
+            PaymentTransaction created = PaymentTransaction.create(
+                txId, null, null, actorId,
                 TransactionType.DEPOSIT_CHARGE, depositRequired, txStatus, idempotencyKey, now
             );
-            paymentTxRepo.save(tx);
-            return result;
+            return paymentTxRepo.save(created);
         });
-        if (!gw.success()) {
+        if (tx.getStatus() != TransactionStatus.SUCCEEDED) {
             // TODO(OPEN-38): Gateway lỗi trả HTTP 502 sau khi đã ghi giao dịch FAILED
             throw new PaymentGatewayException("Thu tiền cọc qua cổng thanh toán thất bại");
         }
+        return Optional.of(tx);
     }
 
-    private void executeDepositRefundIfNeeded(
+    private Optional<PaymentTransaction> executeDepositRefundIfNeeded(
         UUID reservationId,
         UUID actorId,
         String idempotencyKey,
@@ -539,30 +644,31 @@ public class ReservationService {
         Instant now
     ) {
         if (refundAmount.compareTo(BigDecimal.ZERO) <= 0) { // BR-21, BR-26: mốc đóng (<= 0 không gọi gateway)
-            return;
+            return Optional.empty();
         }
-        if (paymentTxRepo.findSucceededByKey(idempotencyKey).isPresent()) {
+        Optional<PaymentTransaction> existing = paymentTxRepo.findSucceededByKey(idempotencyKey);
+        if (existing.isPresent()) {
             // TODO(OPEN-41): Đã có giao dịch SUCCEEDED cho key này -> retry bỏ qua gateway
-            return;
+            return existing;
         }
         String txId = TX_ID_PREFIX + idempotencyKey;
-        GatewayResult gw = txRunner.runInNewTx(() -> {
+        PaymentTransaction tx = txRunner.runInNewTx(() -> {
             GatewayResult result = paymentGateway.refund(txId, refundAmount);
             TransactionStatus txStatus = result.success() ? TransactionStatus.SUCCEEDED : TransactionStatus.FAILED;
-            PaymentTransaction tx = PaymentTransaction.create(
+            PaymentTransaction created = PaymentTransaction.create(
                 txId, reservationId, null, actorId,
                 TransactionType.DEPOSIT_REFUND, refundAmount, txStatus, idempotencyKey, now
             );
-            paymentTxRepo.save(tx);
-            return result;
+            return paymentTxRepo.save(created);
         });
-        if (!gw.success()) {
+        if (tx.getStatus() != TransactionStatus.SUCCEEDED) {
             // TODO(OPEN-38): Gateway lỗi trả HTTP 502 sau khi đã ghi giao dịch FAILED
             throw new PaymentGatewayException("Hoàn tiền cọc qua cổng thanh toán thất bại");
         }
+        return Optional.of(tx);
     }
 
-    private void executeReschedulePaymentIfNeeded(
+    private Optional<PaymentTransaction> executeReschedulePaymentIfNeeded(
         UUID reservationId,
         UUID actorId,
         String idempotencyKey,
@@ -571,14 +677,15 @@ public class ReservationService {
     ) {
         int cmp = delta.compareTo(BigDecimal.ZERO);
         if (cmp == 0) {
-            return;
+            return Optional.empty();
         }
-        if (paymentTxRepo.findSucceededByKey(idempotencyKey).isPresent()) {
+        Optional<PaymentTransaction> existing = paymentTxRepo.findSucceededByKey(idempotencyKey);
+        if (existing.isPresent()) {
             // TODO(OPEN-41): Đã có giao dịch SUCCEEDED cho key này -> retry bỏ qua gateway
-            return;
+            return existing;
         }
         String txId = TX_ID_PREFIX + idempotencyKey;
-        GatewayResult gw = txRunner.runInNewTx(() -> {
+        PaymentTransaction tx = txRunner.runInNewTx(() -> {
             final GatewayResult result;
             final TransactionType txType;
             final BigDecimal txAmount;
@@ -592,22 +699,16 @@ public class ReservationService {
                 result = paymentGateway.refund(txId, txAmount);
             }
             TransactionStatus txStatus = result.success() ? TransactionStatus.SUCCEEDED : TransactionStatus.FAILED;
-            PaymentTransaction tx = PaymentTransaction.create(
+            PaymentTransaction created = PaymentTransaction.create(
                 txId, reservationId, null, actorId, txType, txAmount, txStatus, idempotencyKey, now
             );
-            paymentTxRepo.save(tx);
-            return result;
+            return paymentTxRepo.save(created);
         });
-        if (!gw.success()) {
+        if (tx.getStatus() != TransactionStatus.SUCCEEDED) {
             // TODO(OPEN-38): Gateway lỗi trả HTTP 502 sau khi đã ghi giao dịch FAILED
             throw new PaymentGatewayException("Thanh toán chênh lệch cọc khi đổi lịch thất bại");
         }
-    }
-
-    private Reservation loadSavedReservation(IdempotencyRecord record) {
-        UUID savedId = UUID.fromString(record.getResponseBodyJson());
-        return reservationRepo.findById(savedId)
-            .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng đã lưu"));
+        return Optional.of(tx);
     }
 
     private static String canonicalCreate(CreateReservationCmd cmd) {

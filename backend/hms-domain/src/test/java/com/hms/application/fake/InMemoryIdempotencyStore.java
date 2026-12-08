@@ -24,10 +24,12 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore, Snapsho
     }
 
     private final Map<String, Entry> entries = new HashMap<>();
+    private long mutationCount = 0L;
 
     public void seedInProgress(String key, String requestHash, Instant lockedTimestamp, Instant createdAt) {
         IdempotencyRecord rec = IdempotencyRecord.create(key, requestHash, 0, null, lockedTimestamp, createdAt);
         entries.put(key, new Entry(rec, EntryState.IN_PROGRESS));
+        mutationCount++;
     }
 
     public EntryState getState(String key) {
@@ -46,6 +48,7 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore, Snapsho
         if (existing == null || existing.record().isExpired(now)) {
             IdempotencyRecord fresh = IdempotencyRecord.create(key, requestHash, 0, null, lockedTimestamp, now);
             entries.put(key, new Entry(fresh, EntryState.IN_PROGRESS));
+            mutationCount++;
             return new IdempotencyCheckResult(IdempotencyOutcome.NEW_REQUEST, fresh);
         }
 
@@ -57,13 +60,33 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore, Snapsho
         if (existing.state() == EntryState.IN_PROGRESS) {
             return new IdempotencyCheckResult(IdempotencyOutcome.IN_PROGRESS_409, rec);
         } else if (existing.state() == EntryState.INCOMPLETE) {
-            // Giữ nguyên lockedTimestamp và createdAt của lần gọi đầu, chuyển lại IN_PROGRESS
+            // Giữ nguyên lockedTimestamp, createdAt và responseBodyJson bước 2 của lần gọi đầu, chuyển lại IN_PROGRESS
             entries.put(key, new Entry(rec, EntryState.IN_PROGRESS));
+            mutationCount++;
             return new IdempotencyCheckResult(IdempotencyOutcome.RESUME_INCOMPLETE, rec);
         } else {
             // COMPLETED
             return new IdempotencyCheckResult(IdempotencyOutcome.DUPLICATE_REPLAY, rec);
         }
+    }
+
+    @Override
+    public void saveInProgressData(String key, String dataJson) {
+        Entry existing = entries.get(key);
+        if (existing == null || existing.state() != EntryState.IN_PROGRESS) {
+            throw new IllegalStateException("saveInProgressData chỉ hợp lệ khi bản ghi đang ở IN_PROGRESS: " + key);
+        }
+        IdempotencyRecord prev = existing.record();
+        IdempotencyRecord updated = IdempotencyRecord.create(
+            prev.getIdempotencyKey(),
+            prev.getRequestHash(),
+            0,
+            dataJson,
+            prev.getLockedTimestamp(),
+            prev.getCreatedAt()
+        );
+        entries.put(key, new Entry(updated, EntryState.IN_PROGRESS));
+        mutationCount++;
     }
 
     @Override
@@ -82,6 +105,7 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore, Snapsho
             prev.getCreatedAt()
         );
         entries.put(key, new Entry(completed, EntryState.COMPLETED));
+        mutationCount++;
     }
 
     @Override
@@ -91,6 +115,12 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore, Snapsho
             throw new IllegalStateException("markIncomplete chỉ hợp lệ khi bản ghi đang ở IN_PROGRESS: " + key);
         }
         entries.put(key, new Entry(existing.record(), EntryState.INCOMPLETE));
+        mutationCount++;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

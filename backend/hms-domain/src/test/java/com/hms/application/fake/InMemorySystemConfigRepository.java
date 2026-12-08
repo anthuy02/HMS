@@ -18,8 +18,16 @@ public final class InMemorySystemConfigRepository implements SystemConfigReposit
         Instant.parse("2026-01-01T00:00:00Z")
     );
 
+    private long mutationCount = 0L;
+
     public void setConfig(SystemConfig config) {
         this.config = config;
+        mutationCount++;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

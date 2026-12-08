@@ -34,6 +34,20 @@ public final class PaymentTransaction {
         return new PaymentTransaction(transactionId, reservationId, invoiceId, createdByUserId, type, amount, status, idempotencyKey, createdAt);
     }
 
+    public PaymentTransaction withReservationId(UUID reservationId) {
+        return new PaymentTransaction(
+            this.transactionId, reservationId, this.invoiceId, this.createdByUserId,
+            this.type, this.amount, this.status, this.idempotencyKey, this.createdAt
+        );
+    }
+
+    public PaymentTransaction withInvoiceId(UUID invoiceId) {
+        return new PaymentTransaction(
+            this.transactionId, this.reservationId, invoiceId, this.createdByUserId,
+            this.type, this.amount, this.status, this.idempotencyKey, this.createdAt
+        );
+    }
+
     public String getTransactionId() { return transactionId; }
     public UUID getReservationId() { return reservationId; }
     public UUID getInvoiceId() { return invoiceId; }

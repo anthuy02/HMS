@@ -14,6 +14,16 @@ public interface IdempotencyStore {
     IdempotencyCheckResult checkAndLock(String key, String requestHash, Instant lockedTimestamp, Instant now);
 
     /**
+     * Lưu dữ liệu tính toán bước (2) vào {@code response_body_json} trong khi bản ghi đang ở trạng thái
+     * {@code IN_PROGRESS} ({@code response_status} vẫn là 0 / NULL ở CSDL v2, OPEN-45).
+     * Hợp đồng (P8P-F05): chỉ hợp lệ khi bản ghi của {@code key} tồn tại và đang ở trạng thái {@code IN_PROGRESS};
+     * gọi ở trạng thái khác sẽ ném {@link IllegalStateException}. Giữ nguyên {@code requestHash},
+     * {@code responseStatus = 0}, {@code lockedTimestamp}, {@code createdAt} và trạng thái {@code IN_PROGRESS}.
+     * Lời gọi luôn commit độc lập với giao dịch ngoài đang chạy (adapter Bước 6 cài bằng REQUIRES_NEW hoặc tự commit).
+     */
+    void saveInProgressData(String key, String dataJson);
+
+    /**
      * Ghi nhận kết quả hoàn tất của thao tác và chuyển bản ghi từ {@code IN_PROGRESS} sang {@code COMPLETED}.
      */
     void saveCompletedResponse(String key, int httpStatus, String responseJson);
