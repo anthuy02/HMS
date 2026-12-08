@@ -1,0 +1,28 @@
+package com.hms.domain.port;
+
+import java.time.Instant;
+
+/**
+ * Port quản lý khóa và kết quả Idempotency-Key (Hình 2b, BR-90, BR-91, OPEN-30).
+ */
+public interface IdempotencyStore {
+    /**
+     * Kiểm tra và khóa bản ghi theo {@code key} và {@code requestHash}.
+     * Nếu bản ghi cũ đã hết hạn 24 giờ ({@code isExpired(now) == true}, OPEN-30), ghi đè bản ghi mới
+     * ở trạng thái {@code IN_PROGRESS} và trả về {@code NEW_REQUEST}.
+     */
+    IdempotencyCheckResult checkAndLock(String key, String requestHash, Instant lockedTimestamp, Instant now);
+
+    /**
+     * Ghi nhận kết quả hoàn tất của thao tác và chuyển bản ghi từ {@code IN_PROGRESS} sang {@code COMPLETED}.
+     */
+    void saveCompletedResponse(String key, int httpStatus, String responseJson);
+
+    /**
+     * Đánh dấu lần thực thi hiện tại bị lỗi chưa hoàn tất, chuyển bản ghi từ {@code IN_PROGRESS} sang {@code INCOMPLETE}
+     * (giữ nguyên {@code lockedTimestamp} và {@code createdAt} để retry nhận {@code RESUME_INCOMPLETE}).
+     * Hợp đồng bắt buộc (P7P-F12): chỉ hợp lệ khi bản ghi của {@code key} đang ở trạng thái {@code IN_PROGRESS};
+     * gọi ở trạng thái khác sẽ ném {@link IllegalStateException}.
+     */
+    void markIncomplete(String key);
+}

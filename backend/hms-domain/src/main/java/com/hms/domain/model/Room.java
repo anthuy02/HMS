@@ -40,6 +40,19 @@ public final class Room {
         return new Room(id, roomNumber, roomTypeId, RoomStatus.AVAILABLE, null, false, false, 0L);
     }
 
+    public static Room reconstitute(
+        UUID id,
+        String roomNumber,
+        UUID roomTypeId,
+        RoomStatus status,
+        String maintenanceReason,
+        boolean everUsed,
+        boolean deleted,
+        long version
+    ) {
+        return new Room(id, roomNumber, roomTypeId, status, maintenanceReason, everUsed, deleted, version);
+    }
+
     private static void validateRoomNumber(String roomNumber) {
         if (roomNumber == null || roomNumber.length() < 1 || roomNumber.length() > 10 || !isAlphaNumeric(roomNumber)) {
             throw new ValidationException(ErrorCode.INVALID_ROOM_DATA, "Số phòng phải từ 1 đến 10 ký tự chữ và số");

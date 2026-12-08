@@ -11,8 +11,4 @@ public class ValidationException extends DomainException {
     public ValidationException(ErrorCode errorCode) {
         super(errorCode);
     }
-
-    public ValidationException(String message) {
-        super(ErrorCode.INVALID_GUEST_INFO, message);
-    }
 }

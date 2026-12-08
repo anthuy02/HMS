@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class GuestInfoTest {
@@ -57,32 +58,53 @@ class GuestInfoTest {
     }
 
     @Test
-    @DisplayName("BR-09: guestEmail để trống (null hoặc rỗng) là hợp lệ")
-    void guestEmail_nullableAndEmpty_valid() {
-        assertDoesNotThrow(() -> new GuestInfo("Nguyen Van A", "0912345678", null));
-        assertDoesNotThrow(() -> new GuestInfo("Nguyen Van A", "0912345678", ""));
+    @DisplayName("BR-09 (PR5-V2-03, OPEN-42): guestEmail null, rỗng hoặc toàn ký tự trắng hợp lệ và chuẩn hóa về null; email thường giữ nguyên")
+    void guestEmail_nullableAndBlankNormalizedToNull() {
+        assertNull(new GuestInfo("Nguyen Van A", "0912345678", null).guestEmail());
+        assertNull(new GuestInfo("Nguyen Van A", "0912345678", "").guestEmail());
+        assertNull(new GuestInfo("Nguyen Van A", "0912345678", "   ").guestEmail());
+        assertNull(new GuestInfo("Nguyen Van A", "0912345678", "\t").guestEmail());
+
+        GuestInfo normal = new GuestInfo("Nguyen Van A", "0912345678", "a@b.com");
+        assertEquals("a@b.com", normal.guestEmail());
     }
 
     @Test
-    @DisplayName("BR-09: guestEmail sai định dạng (thiếu @, thiếu tên, thiếu miền, có khoảng trắng)")
+    @DisplayName("BR-09 (PR5-V2-03): guestEmail sai định dạng hoặc chứa ký tự trắng (kể cả tab, newline, khoảng trắng hai đầu)")
     void guestEmail_invalidFormats_throwsException() {
-        assertThrows(ValidationException.class, () -> new GuestInfo("Nguyen Van A", "0912345678", "userdomain.com"));
-        assertThrows(ValidationException.class, () -> new GuestInfo("Nguyen Van A", "0912345678", "@domain.com"));
-        assertThrows(ValidationException.class, () -> new GuestInfo("Nguyen Van A", "0912345678", "user@"));
-        assertThrows(ValidationException.class, () -> new GuestInfo("Nguyen Van A", "0912345678", "user @domain.com"));
+        String[] invalidEmails = {
+            "userdomain.com",
+            "@domain.com",
+            "user@",
+            "user @domain.com",
+            "a\tb@x.com",
+            "a b@x.com",
+            "a@b\n",
+            " a@b.com",
+            "a@b.com "
+        };
+        for (String invalid : invalidEmails) {
+            ValidationException ex = assertThrows(ValidationException.class,
+                () -> new GuestInfo("Nguyen Van A", "0912345678", invalid),
+                () -> "Expected ValidationException for email: [" + invalid + "]");
+            assertEquals(ErrorCode.INVALID_GUEST_INFO, ex.getErrorCode());
+        }
     }
 
     @Test
-    @DisplayName("BR-09: guestEmail biên 100 ký tự hợp lệ; 101 ký tự bị từ chối")
+    @DisplayName("BR-09 (PR5-V2-03): guestEmail biên 100 ký tự hợp lệ (giữ nguyên); 101 ký tự bị từ chối")
     void guestEmail_lengthBoundaries() {
         // Tạo email hợp lệ dài 100 ký tự: prefix + @ + domain.com
         String valid100 = "a".repeat(89) + "@domain.com"; // 89 + 1 + 10 = 100
         assertEquals(100, valid100.length());
-        assertDoesNotThrow(() -> new GuestInfo("Nguyen Van A", "0912345678", valid100));
+        GuestInfo guest = assertDoesNotThrow(() -> new GuestInfo("Nguyen Van A", "0912345678", valid100));
+        assertEquals(valid100, guest.guestEmail());
 
         String invalid101 = "a".repeat(90) + "@domain.com"; // 90 + 1 + 10 = 101
         assertEquals(101, invalid101.length());
-        assertThrows(ValidationException.class, () -> new GuestInfo("Nguyen Van A", "0912345678", invalid101));
+        ValidationException ex = assertThrows(ValidationException.class,
+            () -> new GuestInfo("Nguyen Van A", "0912345678", invalid101));
+        assertEquals(ErrorCode.INVALID_GUEST_INFO, ex.getErrorCode());
     }
 
     @Test

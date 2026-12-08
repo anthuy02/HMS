@@ -23,10 +23,11 @@ public record GuestInfo(String guestName, String guestPhone, String guestEmail) 
         }
 
         // Validate guestEmail: không bắt buộc; nếu có thì đúng dạng tên@miền và dài tối đa 100 ký tự
-        if (guestEmail != null && !guestEmail.isEmpty()) {
-            if (guestEmail.length() > 100 || !isValidEmail(guestEmail)) {
-                throw new ValidationException(ErrorCode.INVALID_GUEST_INFO, "Email khách không hợp lệ (dạng tên@miền, tối đa 100 ký tự)");
-            }
+        // TODO(OPEN-42): Chuẩn hóa email rỗng hoặc toàn ký tự trắng về null; không tự trim email có giá trị
+        if (guestEmail == null || guestEmail.isBlank()) {
+            guestEmail = null;
+        } else if (guestEmail.length() > 100 || !isValidEmail(guestEmail)) { // BR-09: mốc đóng (length <= 100)
+            throw new ValidationException(ErrorCode.INVALID_GUEST_INFO, "Email khách không hợp lệ (dạng tên@miền, tối đa 100 ký tự)");
         }
     }
 
@@ -41,8 +42,10 @@ public record GuestInfo(String guestName, String guestPhone, String guestEmail) 
     }
 
     private static boolean isValidEmail(String email) {
-        if (email.contains(" ")) {
-            return false;
+        for (int i = 0; i < email.length(); i++) {
+            if (Character.isWhitespace(email.charAt(i))) {
+                return false;
+            }
         }
         int atIndex = email.indexOf('@');
         if (atIndex <= 0 || atIndex != email.lastIndexOf('@') || atIndex == email.length() - 1) {

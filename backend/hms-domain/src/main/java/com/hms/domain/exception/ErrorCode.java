@@ -12,6 +12,9 @@ public enum ErrorCode {
     // HTTP 403 - Forbidden (Phân quyền)
     FORBIDDEN_ACTION(403, "Không có quyền thực hiện hành động này"),
 
+    // HTTP 404 - Not Found (Không tìm thấy thực thể) - TODO(OPEN-39)
+    ENTITY_NOT_FOUND(404, "Không tìm thấy dữ liệu yêu cầu"),
+
     // HTTP 409 - Conflict (Xung đột trạng thái / Hết phòng / Trùng lặp / Bảo vệ Admin)
     ILLEGAL_STATE_TRANSITION(409, "Chuyển trạng thái không hợp lệ"),
     INVALID_OPERATION_STATE(409, "Trạng thái hiện tại không cho phép thực hiện thao tác này"),
@@ -33,7 +36,10 @@ public enum ErrorCode {
     INVALID_HOLIDAY_DATE(422, "Ngày lễ không hợp lệ hoặc rơi vào ngày 29/02"),
     INVALID_SYSTEM_CONFIG_PARAM(422, "Tham số cấu hình hệ thống ngoài miền cho phép"),
     INVALID_ROOM_DATA(422, "Dữ liệu phòng hoặc số phòng không hợp lệ"),
-    INVALID_ROOM_TYPE_DATA(422, "Dữ liệu loại phòng hoặc sức chứa không hợp lệ");
+    INVALID_ROOM_TYPE_DATA(422, "Dữ liệu loại phòng hoặc sức chứa không hợp lệ"),
+
+    // HTTP 502 - Bad Gateway (Lỗi cổng thanh toán) - TODO(OPEN-38)
+    PAYMENT_GATEWAY_FAILED(502, "Giao dịch qua cổng thanh toán thất bại");
 
     private final int httpStatus;
     private final String defaultMessage;

@@ -446,4 +446,133 @@ class ReservationTest {
         assertEquals(vn(2026, 10, 15, 21, 0, 0), iMidnight.start());
         assertEquals(vn(2026, 10, 16, 0, 0, 0), iMidnight.end());
     }
+
+    @Test
+    @DisplayName("BR-26, OPEN-37: recordDepositCharge và recordDepositRefund đủ 11 ca oracle")
+    void recordDepositCharge_and_recordDepositRefund_oracle() {
+        LocalDate checkIn = LocalDate.of(2026, 10, 15);
+        LocalDate checkOut = LocalDate.of(2026, 10, 16);
+
+        // 1. Đơn CONFIRMED mới tạo (depositPaid = 0), thu 300.000 -> depositPaid = 300.000
+        Reservation created = Reservation.create(
+            UUID.randomUUID(), BookingType.NIGHTLY, UUID.randomUUID(), UUID.randomUUID(),
+            new GuestInfo("Nguyen Van A", "0912345678", null), false, 2, 0, 0,
+            checkIn, checkOut, null, null, BigDecimal.valueOf(300_000), snapshot(1_000_000),
+            vn(2026, 10, 1, 10, 0, 0)
+        );
+        created.recordDepositCharge(BigDecimal.valueOf(300_000));
+        assertVndEquals(300_000, created.getDepositPaid());
+
+        // 2. Đổi lịch tăng cọc: depositPaid 300.000, newDepositRequired 450.000 -> thu 150.000, depositPaid = 450.000
+        Reservation resUp = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        resUp.reschedule(
+            LocalDate.of(2026, 10, 20), LocalDate.of(2026, 10, 22),
+            snapshot(1_500_000), BigDecimal.valueOf(450_000),
+            vn(2026, 10, 14, 14, 0, 0), ZONE, policy
+        );
+        resUp.recordDepositCharge(BigDecimal.valueOf(150_000));
+        assertVndEquals(450_000, resUp.getDepositPaid());
+
+        // 3. Đổi lịch giảm cọc: depositPaid 300.000, newDepositRequired 200.000 -> hoàn 100.000, depositPaid = 200.000
+        Reservation resDown = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        resDown.reschedule(
+            LocalDate.of(2026, 10, 20), LocalDate.of(2026, 10, 21),
+            snapshot(666_667), BigDecimal.valueOf(200_000),
+            vn(2026, 10, 14, 14, 0, 0), ZONE, policy
+        );
+        resDown.recordDepositRefund(BigDecimal.valueOf(100_000));
+        assertVndEquals(200_000, resDown.getDepositPaid());
+
+        // 4. Đổi lịch chênh lệch bằng 0 -> không gọi giao dịch, depositPaid giữ nguyên 300.000
+        Reservation resSame = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        resSame.reschedule(
+            LocalDate.of(2026, 10, 20), LocalDate.of(2026, 10, 21),
+            snapshot(1_000_000), BigDecimal.valueOf(300_000),
+            vn(2026, 10, 14, 14, 0, 0), ZONE, policy
+        );
+        assertVndEquals(300_000, resSame.getDepositPaid());
+
+        // 5. Hủy lúc H = 12:00, depositPaid 300.000 -> hoàn 150.000, depositPaid = 150.000, depositForfeited = true
+        Reservation cancelHalf = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        BigDecimal refundHalf = cancelHalf.cancel(vn(2026, 10, 15, 2, 0, 0), ZONE, policy);
+        assertVndEquals(150_000, refundHalf);
+        cancelHalf.recordDepositRefund(refundHalf);
+        assertVndEquals(150_000, cancelHalf.getDepositPaid());
+        assertTrue(cancelHalf.isDepositForfeited());
+
+        // 6. Hủy lúc H = 24:00, depositPaid 300.000 -> hoàn 300.000, depositPaid = 0, depositForfeited = false
+        Reservation cancelFull = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        BigDecimal refundFull = cancelFull.cancel(vn(2026, 10, 14, 14, 0, 0), ZONE, policy);
+        assertVndEquals(300_000, refundFull);
+        cancelFull.recordDepositRefund(refundFull);
+        assertVndEquals(0, cancelFull.getDepositPaid());
+        assertFalse(cancelFull.isDepositForfeited());
+
+        // 7. Hoàn 300.001 khi depositPaid 300.000 -> 422
+        Reservation overRefund = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        ValidationException exOver = assertThrows(ValidationException.class,
+            () -> overRefund.recordDepositRefund(BigDecimal.valueOf(300_001)));
+        assertEquals(ErrorCode.INVALID_PAYMENT_AMOUNT, exOver.getErrorCode());
+        assertVndEquals(300_000, overRefund.getDepositPaid());
+
+        // 8. Hoàn đúng 300.000 khi depositPaid 300.000 -> hợp lệ
+        assertDoesNotThrow(() -> overRefund.recordDepositRefund(BigDecimal.valueOf(300_000)));
+        assertVndEquals(0, overRefund.getDepositPaid());
+
+        // 9. amount = 0, -1, 1.000,5 -> 422 cho cả thu và hoàn
+        Reservation invalidAmt = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        for (BigDecimal bad : new BigDecimal[]{BigDecimal.ZERO, BigDecimal.valueOf(-1), new BigDecimal("1000.5")}) {
+            ValidationException exCharge = assertThrows(ValidationException.class,
+                () -> invalidAmt.recordDepositCharge(bad));
+            assertEquals(ErrorCode.INVALID_PAYMENT_AMOUNT, exCharge.getErrorCode());
+
+            ValidationException exRefund = assertThrows(ValidationException.class,
+                () -> invalidAmt.recordDepositRefund(bad));
+            assertEquals(ErrorCode.INVALID_PAYMENT_AMOUNT, exRefund.getErrorCode());
+        }
+
+        // 10. Thu cọc khi đơn CHECKED_IN -> 409
+        Reservation checkedIn = nightlyWithDeposits(ReservationStatus.CHECKED_IN, checkIn, checkOut, null, 300_000, 300_000);
+        ConflictException exChargeState = assertThrows(ConflictException.class,
+            () -> checkedIn.recordDepositCharge(BigDecimal.valueOf(100_000)));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exChargeState.getErrorCode());
+
+        // 11. Hoàn cọc khi đơn NO_SHOW -> 409
+        Reservation noShow = nightlyWithDeposits(ReservationStatus.NO_SHOW, checkIn, checkOut, null, 300_000, 300_000);
+        ConflictException exRefundState = assertThrows(ConflictException.class,
+            () -> noShow.recordDepositRefund(BigDecimal.valueOf(100_000)));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exRefundState.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("BR-21, OPEN-37 (PG-F01): cancel đặt depositForfeited tại H = 24:00, 23:59, 12:00, 11:59 và depositPaid = 0")
+    void cancel_setsDepositForfeited_beforeRefund() {
+        LocalDate checkIn = LocalDate.of(2026, 10, 15);
+        LocalDate checkOut = LocalDate.of(2026, 10, 16);
+
+        // H = 24:00 -> refund 300.000 == depositPaid -> false
+        Reservation r2400 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        assertVndEquals(300_000, r2400.cancel(vn(2026, 10, 14, 14, 0, 0), ZONE, policy));
+        assertFalse(r2400.isDepositForfeited());
+
+        // H = 23:59 -> refund 150.000 < 300.000 -> true
+        Reservation r2359 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        assertVndEquals(150_000, r2359.cancel(vn(2026, 10, 14, 14, 1, 0), ZONE, policy));
+        assertTrue(r2359.isDepositForfeited());
+
+        // H = 12:00 -> refund 150.000 < 300.000 -> true
+        Reservation r1200 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        assertVndEquals(150_000, r1200.cancel(vn(2026, 10, 15, 2, 0, 0), ZONE, policy));
+        assertTrue(r1200.isDepositForfeited());
+
+        // H = 11:59 -> refund 0 < 300.000 -> true
+        Reservation r1159 = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 300_000);
+        assertVndEquals(0, r1159.cancel(vn(2026, 10, 15, 2, 1, 0), ZONE, policy));
+        assertTrue(r1159.isDepositForfeited());
+
+        // depositPaid = 0 (kể cả H = 11:59) -> refund 0 == 0 -> false
+        Reservation rZero = nightlyWithDeposits(ReservationStatus.CONFIRMED, checkIn, checkOut, null, 300_000, 0);
+        assertVndEquals(0, rZero.cancel(vn(2026, 10, 15, 2, 1, 0), ZONE, policy));
+        assertFalse(rZero.isDepositForfeited());
+    }
 }

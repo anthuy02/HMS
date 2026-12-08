@@ -16,6 +16,7 @@ import java.util.Objects;
 public class CapacityValidator {
 
     private static final int MIN_ADULTS = 1;              // BR-32
+    private static final int MIN_CHILDREN = 0;            // BR-32
     private static final int MAX_CHILDREN_UNDER_6 = 2;    // BR-31, BR-32
     private static final int MAX_HOURLY_MAIN_GUESTS = 2;  // BR-32
 
@@ -33,6 +34,14 @@ public class CapacityValidator {
         Objects.requireNonNull(type, "Loại đặt phòng không được null");
         if (adults < MIN_ADULTS) { // BR-32: mốc đóng (adults >= 1)
             throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Số lượng người lớn tối thiểu là 1");
+        }
+
+        if (child6to11 < MIN_CHILDREN) { // BR-32: mốc đóng (child6to11 >= 0)
+            throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Số trẻ em 6-11 tuổi không được âm");
+        }
+
+        if (childUnder6 < MIN_CHILDREN) { // BR-32: mốc đóng (childUnder6 >= 0)
+            throw new ValidationException(ErrorCode.CAPACITY_EXCEEDED, "Số trẻ em dưới 6 tuổi không được âm");
         }
 
         if (childUnder6 > MAX_CHILDREN_UNDER_6) { // BR-32: mốc đóng (childUnder6 <= 2)

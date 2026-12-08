@@ -83,6 +83,31 @@ class CapacityValidatorTest {
     }
 
     @Test
+    @DisplayName("BR-32 (PR5-V2-04): số trẻ âm child6to11 < 0 hoặc childUnder6 < 0 bị từ chối trước khi cộng sức chứa")
+    void validateCapacity_negativeChildCounts_throwsCapacityExceeded() {
+        // Biên child6to11: -1 (từ chối), 0 (hợp lệ)
+        ValidationException exNeg6to11 = assertThrows(ValidationException.class, () ->
+            validator.validateCapacity(BookingType.NIGHTLY, 1, -1, 0, 2)
+        );
+        assertEquals(ErrorCode.CAPACITY_EXCEEDED, exNeg6to11.getErrorCode());
+        assertDoesNotThrow(() -> validator.validateCapacity(BookingType.NIGHTLY, 1, 0, 0, 2));
+
+        // Biên childUnder6: -1 (từ chối), 0 và 2 (hợp lệ)
+        ValidationException exNegUnder6 = assertThrows(ValidationException.class, () ->
+            validator.validateCapacity(BookingType.NIGHTLY, 1, 0, -1, 2)
+        );
+        assertEquals(ErrorCode.CAPACITY_EXCEEDED, exNegUnder6.getErrorCode());
+        assertDoesNotThrow(() -> validator.validateCapacity(BookingType.NIGHTLY, 1, 0, 0, 2));
+        assertDoesNotThrow(() -> validator.validateCapacity(BookingType.NIGHTLY, 1, 0, 2, 2));
+
+        // Ca tái hiện của nhóm trưởng: NIGHTLY, adults = 3, child6to11 = -1, childUnder6 = -1, roomMaxCap = 2
+        ValidationException exRepro = assertThrows(ValidationException.class, () ->
+            validator.validateCapacity(BookingType.NIGHTLY, 3, -1, -1, 2)
+        );
+        assertEquals(ErrorCode.CAPACITY_EXCEEDED, exRepro.getErrorCode());
+    }
+
+    @Test
     @DisplayName("BR-32: validateCapacity cho NIGHTLY theo loại phòng STANDARD (2), DELUXE (3), SUITE (4)")
     void validateCapacity_nightlyByRoomTypeBoundaries() {
         // 8. STANDARD (roomMaxCap = 2): 2 khách chính (2 người lớn hoặc 1 người lớn + 1 trẻ 6-11) hợp lệ; 3 khách lỗi

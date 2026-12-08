@@ -97,4 +97,29 @@ class ServiceCatalogItemTest {
         );
         assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exTilde.getErrorCode());
     }
+
+    @Test
+    @DisplayName("BR-110 (P6, OPEN-36): code null, name null, category null bị từ chối; MINIBAR và LAUNDRY hợp lệ")
+    void nullChecksAndCategories() {
+        ValidationException exCodeNull = assertThrows(ValidationException.class, () ->
+            ServiceCatalogItem.create(null, "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exCodeNull.getErrorCode());
+
+        ValidationException exNameNull = assertThrows(ValidationException.class, () ->
+            ServiceCatalogItem.create("MB01", null, ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exNameNull.getErrorCode());
+
+        ValidationException exCategoryNull = assertThrows(ValidationException.class, () ->
+            ServiceCatalogItem.create("MB01", "Nước suối", null, BigDecimal.valueOf(15000), true)
+        );
+        assertEquals(ErrorCode.INVALID_SERVICE_CHARGE, exCategoryNull.getErrorCode());
+
+        ServiceCatalogItem minibar = ServiceCatalogItem.create("MB01", "Nước suối", ServiceCategory.MINIBAR, BigDecimal.valueOf(15000), true);
+        assertEquals(ServiceCategory.MINIBAR, minibar.getCategory());
+
+        ServiceCatalogItem laundry = ServiceCatalogItem.create("LD01", "Giặt ủi áo sơ mi", ServiceCategory.LAUNDRY, BigDecimal.valueOf(25000), true);
+        assertEquals(ServiceCategory.LAUNDRY, laundry.getCategory());
+    }
 }

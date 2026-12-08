@@ -1,6 +1,7 @@
 package com.hms.domain.model;
 
 import com.hms.domain.annotation.Requirement;
+import com.hms.domain.common.Money;
 import com.hms.domain.common.TimeInterval;
 import com.hms.domain.exception.ConflictException;
 import com.hms.domain.exception.ErrorCode;
@@ -93,6 +94,7 @@ public final class Reservation {
         LocalTime hourlyStartTime, Integer hourlyDurationHours, BigDecimal depositRequired,
         PricingSnapshot snapshot, Instant createdAt
     ) {
+        // TODO(OPEN-34): vipGuest là cờ do người tạo đơn nhập; không tra cứu từ nguồn khác
         return new Reservation(
             id, bookingType, roomTypeId, null, createdByUserId,
             ReservationStatus.CONFIRMED, guest, vipGuest, adultCount, child6To11Count,
@@ -178,8 +180,7 @@ public final class Reservation {
         this.actualCheckOutTime = now;
     }
 
-    @Requirement({"BR-08", "BR-21", "BR-22", "BR-23", "BR-24", "BR-66"})
-    public BigDecimal cancel(Instant now, ZoneId zone, CancellationPolicy policy) {
+    public BigDecimal previewCancelRefund(Instant now, ZoneId zone, CancellationPolicy policy) {
         Objects.requireNonNull(now, "Thời điểm hủy không được null");
         Objects.requireNonNull(zone, "Múi giờ không được null");
         Objects.requireNonNull(policy, "CancellationPolicy không được null");
@@ -191,8 +192,14 @@ public final class Reservation {
             throw new IllegalStateTransitionException("Đơn đã quá mốc no-show, không thể hủy");
         }
         Duration remaining = policy.calculateRemainingTimeUntilCheckIn(this, now, zone);
-        BigDecimal refundAmount = policy.calcRefund(this.depositPaid, remaining);
+        return policy.calcRefund(this.depositPaid, remaining);
+    }
 
+    @Requirement({"BR-08", "BR-21", "BR-22", "BR-23", "BR-24", "BR-66"})
+    public BigDecimal cancel(Instant now, ZoneId zone, CancellationPolicy policy) {
+        BigDecimal refundAmount = previewCancelRefund(now, zone, policy);
+        // TODO(OPEN-37): depositForfeited tính trên depositPaid trước khi hoàn (OPEN-32, PG-F01)
+        this.depositForfeited = refundAmount.compareTo(this.depositPaid) < 0; // BR-21: mốc mở
         this.status = ReservationStatus.CANCELLED;
         this.cancelledAt = now;
         this.assignedRoomId = null; // BR-08: Bỏ gán phòng khi hủy
@@ -216,20 +223,7 @@ public final class Reservation {
         this.assignedRoomId = null;   // BR-08, BR-24: bỏ gán phòng
     }
 
-    @Requirement({"BR-08", "BR-25", "BR-55"})
-    public void reschedule(
-        LocalDate newIn,
-        LocalDate newOut,
-        PricingSnapshot newSnapshot,
-        BigDecimal newDepositRequired,
-        Instant now,
-        ZoneId zone,
-        CancellationPolicy policy
-    ) {
-        Objects.requireNonNull(newIn, "Ngày nhận phòng mới không được null");
-        Objects.requireNonNull(newOut, "Ngày trả phòng mới không được null");
-        Objects.requireNonNull(newSnapshot, "PricingSnapshot mới không được null");
-        Objects.requireNonNull(newDepositRequired, "Tiền cọc yêu cầu mới không được null");
+    public void validateCanReschedule(Instant now, ZoneId zone, CancellationPolicy policy) {
         Objects.requireNonNull(now, "Thời điểm đổi lịch không được null");
         Objects.requireNonNull(zone, "Múi giờ không được null");
         Objects.requireNonNull(policy, "CancellationPolicy không được null");
@@ -244,11 +238,74 @@ public final class Reservation {
                 "Đơn không đủ điều kiện đổi lịch (chỉ đơn NIGHTLY và còn >= 24 giờ trước 14:00 ngày nhận phòng)"
             );
         }
+    }
+
+    @Requirement({"BR-08", "BR-25", "BR-55"})
+    public void reschedule(
+        LocalDate newIn,
+        LocalDate newOut,
+        PricingSnapshot newSnapshot,
+        BigDecimal newDepositRequired,
+        Instant now,
+        ZoneId zone,
+        CancellationPolicy policy
+    ) {
+        Objects.requireNonNull(newIn, "Ngày nhận phòng mới không được null");
+        Objects.requireNonNull(newOut, "Ngày trả phòng mới không được null");
+        Objects.requireNonNull(newSnapshot, "PricingSnapshot mới không được null");
+        Objects.requireNonNull(newDepositRequired, "Tiền cọc yêu cầu mới không được null");
+
+        validateCanReschedule(now, zone, policy);
+
         this.checkInDate = newIn;
         this.checkOutDate = newOut;
         this.snapshot = newSnapshot;           // BR-55: chốt lại snapshot giá mới
         this.depositRequired = newDepositRequired;
         this.assignedRoomId = null;            // BR-08, BR-25: bỏ gán phòng khi đổi lịch
+    }
+
+    @Requirement({"BR-26"})
+    public void recordDepositCharge(BigDecimal amount) {
+        // TODO(OPEN-37): depositPaid chỉ đổi qua recordDepositCharge và recordDepositRefund
+        Objects.requireNonNull(amount, "Số tiền thu cọc không được null");
+        if (!Money.isWholeVnd(amount) || amount.compareTo(BigDecimal.ZERO) <= 0) { // BR-26: mốc mở (amount > 0)
+            throw new ValidationException(
+                ErrorCode.INVALID_PAYMENT_AMOUNT,
+                "Số tiền thu cọc phải là số nguyên VNĐ lớn hơn 0"
+            );
+        }
+        if (this.status != ReservationStatus.CONFIRMED) {
+            throw new ConflictException(
+                ErrorCode.INVALID_OPERATION_STATE,
+                "Chỉ được ghi nhận thu cọc khi đơn ở trạng thái CONFIRMED"
+            );
+        }
+        this.depositPaid = this.depositPaid.add(amount);
+    }
+
+    @Requirement({"BR-26"})
+    public void recordDepositRefund(BigDecimal amount) {
+        // TODO(OPEN-37): hoàn cọc chỉ khi CONFIRMED hoặc CANCELLED, không vượt depositPaid
+        Objects.requireNonNull(amount, "Số tiền hoàn cọc không được null");
+        if (!Money.isWholeVnd(amount) || amount.compareTo(BigDecimal.ZERO) <= 0) { // BR-26: mốc mở (amount > 0)
+            throw new ValidationException(
+                ErrorCode.INVALID_PAYMENT_AMOUNT,
+                "Số tiền hoàn cọc phải là số nguyên VNĐ lớn hơn 0"
+            );
+        }
+        if (this.status != ReservationStatus.CONFIRMED && this.status != ReservationStatus.CANCELLED) {
+            throw new ConflictException(
+                ErrorCode.INVALID_OPERATION_STATE,
+                "Chỉ được ghi nhận hoàn cọc khi đơn ở trạng thái CONFIRMED hoặc CANCELLED"
+            );
+        }
+        if (amount.compareTo(this.depositPaid) > 0) { // BR-26, BR-85: mốc đóng (amount <= depositPaid)
+            throw new ValidationException(
+                ErrorCode.INVALID_PAYMENT_AMOUNT,
+                "Số tiền hoàn cọc không được vượt quá tiền cọc đã thu"
+            );
+        }
+        this.depositPaid = this.depositPaid.subtract(amount);
     }
 
     @Requirement({"BR-08"})
@@ -297,18 +354,38 @@ public final class Reservation {
     }
 
     @Requirement({"BR-01", "BR-60"})
-    public TimeInterval getOccupancyInterval(ZoneId zone) {
+    public static TimeInterval occupancyIntervalOf(
+        BookingType bookingType,
+        LocalDate checkInDate,
+        LocalDate checkOutDate,
+        LocalTime hourlyStartTime,
+        Integer hourlyDurationHours,
+        ZoneId zone
+    ) {
+        Objects.requireNonNull(bookingType, "Loại đặt phòng không được null");
         Objects.requireNonNull(zone, "Múi giờ không được null");
-        if (this.bookingType == BookingType.NIGHTLY) {
-            Instant start = ZonedDateTime.of(this.checkInDate, STANDARD_CHECK_IN_TIME, zone).toInstant();
-            Instant end = ZonedDateTime.of(this.checkOutDate, STANDARD_CHECK_OUT_TIME, zone).toInstant();
+        if (bookingType == BookingType.NIGHTLY) {
+            Instant start = ZonedDateTime.of(checkInDate, STANDARD_CHECK_IN_TIME, zone).toInstant();
+            Instant end = ZonedDateTime.of(checkOutDate, STANDARD_CHECK_OUT_TIME, zone).toInstant();
             return new TimeInterval(start, end);
         } else {
             // HOURLY (BookingType chỉ có NIGHTLY, HOURLY)
-            Instant start = ZonedDateTime.of(this.checkInDate, this.hourlyStartTime, zone).toInstant();
-            Instant end = start.plus(Duration.ofHours(this.hourlyDurationHours));
+            Instant start = ZonedDateTime.of(checkInDate, hourlyStartTime, zone).toInstant();
+            Instant end = start.plus(Duration.ofHours(hourlyDurationHours));
             return new TimeInterval(start, end);
         }
+    }
+
+    @Requirement({"BR-01", "BR-60"})
+    public TimeInterval getOccupancyInterval(ZoneId zone) {
+        return occupancyIntervalOf(
+            this.bookingType,
+            this.checkInDate,
+            this.checkOutDate,
+            this.hourlyStartTime,
+            this.hourlyDurationHours,
+            zone
+        );
     }
 
     public UUID getId() { return id; }

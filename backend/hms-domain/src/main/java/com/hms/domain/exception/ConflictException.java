@@ -11,8 +11,4 @@ public class ConflictException extends DomainException {
     public ConflictException(ErrorCode errorCode) {
         super(errorCode);
     }
-
-    public ConflictException(String message) {
-        super(ErrorCode.CONCURRENT_CONFLICT, message);
-    }
 }

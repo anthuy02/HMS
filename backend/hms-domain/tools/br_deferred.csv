@@ -1,0 +1,11 @@
+br_id,group,target_phase,reason
+BR-64,Concurrency / DB,Bước 6 (ReservationService + DB lock),"Đảm bảo không vượt nguồn cung khi N+1 yêu cầu đồng thời vào N suất bằng khóa bi quan SELECT FOR UPDATE theo loại phòng (BR-92)."
+BR-74,Security / HTTP Filter,"Bước 6 (SecurityFilter, TokenProvider)","Xử lý HTTP 401 khi thiếu token, sai định dạng, sai chữ ký, hết hạn hoặc thu hồi thuộc tầng lọc HTTP; lớp thuần chỉ kiểm trạng thái AuthToken.isValid (BR-72, BR-73)."
+BR-76,Security / Infra,"Bước 6 (PasswordHasher, API DTO, Logger)","Băm mật khẩu và ẩn mật khẩu khỏi phản hồi/nhật ký là trách nhiệm của adapter băm và tầng API/logging."
+BR-77,Security / Pipeline HTTP,Bước 6 (SecurityFilter + Controller),"Thứ tự xử lý yêu cầu HTTP (401 -> 403 -> 400/409/422) là chuỗi filter/controller. Lớp thuần đã thiết kế tương thích tại AuthorizationPolicy.validateDashboardAccess theo P5-P01."
+BR-78,Concurrency / DB,Bước 6 (UserRepository / DB atomic),"Cập nhật nguyên tử bộ đếm sai mật khẩu và tương tranh giữa đăng nhập với thu hồi token khi đăng xuất đòi hỏi truy vấn nguyên tử ở DB."
+BR-82,Concurrency / DB,Bước 6 (CheckInOutService + optimistic lock),"Hai thu ngân cùng check-in một phòng hoặc cùng một đơn vào hai phòng khác nhau (HTTP 409) cần khóa lạc quan (@Version / BR-92)."
+BR-92,Concurrency / DB,Bước 6 (Repository / DB lock),"Cập nhật có điều kiện (WHERE status = ... / @Version) và khóa bi quan SELECT FOR UPDATE cho mọi cặp thao tác xung đột."
+BR-102,App Service / DB,Bước 6 (RoomManagementService),"Xóa mềm phòng (OPEN-33), xóa loại phòng (khi không còn phòng thuộc loại) và đổi loại phòng (kiểm tra chưa gán đơn và nguồn cung loại cũ theo BR-69) đều phụ thuộc truy vấn chéo nhiều tập dữ liệu từ RoomRepository/ReservationRepository. Entity Room đã có sẵn trường everUsed, deleted từ P1/P4."
+BR-114,Concurrency / DB,Bước 6 (CleaningTaskService + DB lock),"Hai nhân viên dọn cùng nhận/cập nhật/DONE một nhiệm vụ (HTTP 409, phòng chuyển AVAILABLE đúng 1 lần) cần khóa lạc quan/cập nhật có điều kiện (BR-92)."
+BR-120,App Service / Query,Bước 6 (ReportService / RoomRepository),"ReportService nằm ngoài phạm vi P7 (P7 chỉ làm ReservationService và CheckInOutService); đếm số phòng theo 5 trạng thái tại thời điểm truy vấn (không lưu đệm, bỏ phòng xóa mềm theo OPEN-33) là truy vấn tổng hợp trực tiếp trên RoomRepository/DB."

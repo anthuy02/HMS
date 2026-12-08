@@ -121,4 +121,36 @@ class VoucherTest {
         );
         assertEquals(ErrorCode.INVALID_CONFIG, exFixedMax.getErrorCode());
     }
+
+    @Test
+    @DisplayName("BR-44, OPEN-35: Định dạng mã voucher ^[A-Z0-9]{1,30}$ sau khi trim")
+    void codeFormat_open35Oracle() {
+        String max30 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123";
+        assertEquals(30, max30.length());
+
+        // Các mã hợp lệ: "SALE10", "A", 30 ký tự A-Z0-9, "Z", "0", "9"
+        for (String valid : new String[]{"SALE10", "A", max30, "Z", "0", "9"}) {
+            Voucher v = Voucher.create(valid, VoucherType.PERCENT, BigDecimal.TEN, null, 1, d1, d2);
+            assertEquals(valid, v.getCode());
+        }
+
+        // " SALE10 " -> hợp lệ, lưu là "SALE10"
+        Voucher trimmed = Voucher.create(" SALE10 ", VoucherType.PERCENT, BigDecimal.TEN, null, 1, d1, d2);
+        assertEquals("SALE10", trimmed.getCode());
+
+        // Các mã không hợp lệ -> InvalidConfigException(ErrorCode.INVALID_CONFIG, HTTP 400)
+        String over31 = max30 + "4";
+        assertEquals(31, over31.length());
+        String[] invalidCodes = {
+            "sale10", "Sale10", "SALE-10", "SALE 10", "SALE_10",
+            over31, "ĐÔNG1", "@", "[", "/", ":"
+        };
+        for (String bad : invalidCodes) {
+            InvalidConfigException ex = assertThrows(InvalidConfigException.class, () ->
+                Voucher.create(bad, VoucherType.PERCENT, BigDecimal.TEN, null, 1, d1, d2),
+                () -> "Expected 400 INVALID_CONFIG for code: " + bad
+            );
+            assertEquals(ErrorCode.INVALID_CONFIG, ex.getErrorCode());
+        }
+    }
 }
