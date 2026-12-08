@@ -46,6 +46,16 @@ public final class CleaningTask {
         Instant completedAt,
         long version
     ) {
+        // TODO(OPEN-43): kiểm bất biến ck_task_completed_at và ck_task_assignee khi dựng lại từ CSDL
+        if (status == CleaningTaskStatus.DONE && completedAt == null) {
+            throw new IllegalArgumentException("Nhiệm vụ DONE bắt buộc có thời điểm hoàn tất");
+        }
+        if (status != CleaningTaskStatus.DONE && completedAt != null) {
+            throw new IllegalArgumentException("Chỉ nhiệm vụ DONE mới được có thời điểm hoàn tất");
+        }
+        if ((status == CleaningTaskStatus.IN_PROGRESS || status == CleaningTaskStatus.DONE) && assignedHousekeeperId == null) {
+            throw new IllegalArgumentException("Nhiệm vụ IN_PROGRESS hoặc DONE bắt buộc có nhân viên được giao");
+        }
         return new CleaningTask(id, roomId, reservationId, assignedHousekeeperId, status, createdAt, completedAt, version);
     }
 
@@ -55,9 +65,8 @@ public final class CleaningTask {
      * từ CLEANING sang AVAILABLE trong cùng giao dịch thuộc trách nhiệm tầng
      * Application Service (Phase P7 - CleaningTaskService).
      */
-    @Requirement({"BR-112"})
-    public void transitionTo(CleaningTaskStatus target) {
-        Objects.requireNonNull(target, "Trạng thái đích không được null");
+    // TODO(OPEN-43): transitionTo là private để mọi chuyển trạng thái nghiệp vụ đi qua claimAndStart, complete, cancel
+    private void transitionTo(CleaningTaskStatus target) {
         if (this.status == CleaningTaskStatus.PENDING) {
             if (target == CleaningTaskStatus.IN_PROGRESS) {
                 // BR-112: PENDING -> IN_PROGRESS
@@ -108,10 +117,21 @@ public final class CleaningTask {
      * giao dịch là trách nhiệm của tầng Application Service (Phase P7 - CleaningTaskService).
      */
     @Requirement({"BR-112", "BR-113"})
-    public void complete(UUID housekeeperId) {
+    public void complete(UUID housekeeperId, Instant completedAt) {
+        // TODO(OPEN-43): complete nhận completedAt để bảo đảm bất biến ck_task_completed_at
         Objects.requireNonNull(housekeeperId, "Mã nhân viên dọn phòng không được null");
+        Objects.requireNonNull(completedAt, "Thời điểm hoàn tất không được null");
         ensureOperableBy(housekeeperId);
         transitionTo(CleaningTaskStatus.DONE);
+        this.completedAt = completedAt;
+    }
+
+    /**
+     * Hủy nhiệm vụ dọn phòng khi phòng chuyển sang OUT_OF_SERVICE (BR-69, BR-112).
+     */
+    @Requirement({"BR-112"})
+    public void cancel() {
+        transitionTo(CleaningTaskStatus.CANCELLED);
     }
 
     private void ensureOperableBy(UUID housekeeperId) {
