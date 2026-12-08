@@ -13,13 +13,21 @@ import java.util.Optional;
 public final class InMemoryVoucherRepository implements VoucherRepository, Snapshotable {
 
     private final Map<String, Voucher> store = new LinkedHashMap<>();
+    private long mutationCount = 0L;
 
     public void seed(Voucher voucher) {
         store.put(voucher.getCode(), voucher);
+        mutationCount++;
     }
 
     public void remove(String code) {
         store.remove(code);
+        mutationCount++;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

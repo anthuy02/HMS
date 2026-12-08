@@ -16,6 +16,7 @@ public final class InMemoryCleaningTaskRepository implements CleaningTaskReposit
 
     private final Map<UUID, CleaningTask> store = new LinkedHashMap<>();
     private boolean failNextSave = false;
+    private long mutationCount = 0L;
 
     public void failOnNextSave() {
         this.failNextSave = true;
@@ -41,7 +42,13 @@ public final class InMemoryCleaningTaskRepository implements CleaningTaskReposit
         }
         CleaningTask saved = copyWithVersion(task, task.getVersion() + 1L);
         store.put(saved.getId(), saved);
+        mutationCount++;
         return copy(saved);
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

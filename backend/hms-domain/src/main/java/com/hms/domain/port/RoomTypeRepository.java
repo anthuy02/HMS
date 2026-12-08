@@ -12,7 +12,9 @@ public interface RoomTypeRepository {
     Optional<RoomType> findById(UUID id);
 
     /**
-     * Tải loại phòng kèm khóa bi quan (SELECT FOR UPDATE ở Bước 6; mô phỏng ở P7).
+     * Tải loại phòng kèm khóa bi quan ({@code SELECT ... FOR UPDATE} ở Bước 6; mô phỏng ở P7/P8, BR-92, OPEN-46).
+     * Hợp đồng: bắt buộc gọi bên trong một giao dịch đang hoạt động; khóa giữ cho tới khi giao dịch bao ngoài
+     * commit hoặc rollback.
      */
     Optional<RoomType> findByIdForUpdate(UUID id);
 }

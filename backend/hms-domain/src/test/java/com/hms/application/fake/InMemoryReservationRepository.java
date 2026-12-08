@@ -22,6 +22,7 @@ public final class InMemoryReservationRepository implements ReservationRepositor
     private final Map<UUID, Reservation> store = new LinkedHashMap<>();
     private final ZoneId zone;
     private boolean failNextSave = false;
+    private long mutationCount = 0L;
 
     public InMemoryReservationRepository() {
         this(BusinessZone.ZONE);
@@ -74,11 +75,18 @@ public final class InMemoryReservationRepository implements ReservationRepositor
         }
         Reservation saved = copyWithVersion(res, res.getVersion() + 1L);
         store.put(saved.getId(), saved);
+        mutationCount++;
         return copy(saved);
     }
 
     public void seed(Reservation res) {
         store.put(res.getId(), copy(res));
+        mutationCount++;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

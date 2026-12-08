@@ -16,6 +16,7 @@ public final class InMemoryRoomRepository implements RoomRepository, Snapshotabl
 
     private final Map<UUID, Room> store = new LinkedHashMap<>();
     private boolean failNextSave = false;
+    private long mutationCount = 0L;
 
     public void failOnNextSave() {
         this.failNextSave = true;
@@ -23,6 +24,7 @@ public final class InMemoryRoomRepository implements RoomRepository, Snapshotabl
 
     public void seed(Room room) {
         store.put(room.getId(), copy(room));
+        mutationCount++;
     }
 
     public int count() {
@@ -56,7 +58,13 @@ public final class InMemoryRoomRepository implements RoomRepository, Snapshotabl
         }
         Room saved = copyWithVersion(room, room.getVersion() + 1L);
         store.put(saved.getId(), saved);
+        mutationCount++;
         return copy(saved);
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

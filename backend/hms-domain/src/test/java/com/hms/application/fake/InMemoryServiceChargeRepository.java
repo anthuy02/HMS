@@ -15,9 +15,16 @@ import java.util.UUID;
 public final class InMemoryServiceChargeRepository implements ServiceChargeRepository, Snapshotable {
 
     private final Map<UUID, ServiceChargeLine> store = new LinkedHashMap<>();
+    private long mutationCount = 0L;
 
     public void seed(ServiceChargeLine line) {
         store.put(line.getId(), line);
+        mutationCount++;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

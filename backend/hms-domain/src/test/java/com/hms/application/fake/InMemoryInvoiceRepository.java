@@ -17,6 +17,7 @@ public final class InMemoryInvoiceRepository implements InvoiceRepository, Snaps
 
     private final Map<UUID, Invoice> store = new LinkedHashMap<>();
     private boolean failNextSave = false;
+    private long mutationCount = 0L;
 
     public void failOnNextSave() {
         this.failNextSave = true;
@@ -24,10 +25,15 @@ public final class InMemoryInvoiceRepository implements InvoiceRepository, Snaps
 
     public void seed(Invoice invoice) {
         store.put(invoice.getId(), invoice);
+        mutationCount++;
     }
 
     public int count() {
         return store.size();
+    }
+
+    public Optional<Invoice> findById(UUID invoiceId) {
+        return Optional.ofNullable(store.get(invoiceId));
     }
 
     public List<Invoice> findAll() {
@@ -51,7 +57,13 @@ public final class InMemoryInvoiceRepository implements InvoiceRepository, Snaps
             throw new IllegalStateException("Mô phỏng lỗi lưu Invoice");
         }
         store.put(invoice.getId(), invoice);
+        mutationCount++;
         return invoice;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.hms.application;
 import com.hms.application.fake.FakePaymentGateway;
 import com.hms.application.fake.InMemoryHolidayRepository;
 import com.hms.application.fake.InMemoryIdempotencyStore;
+import com.hms.application.fake.InMemoryInvoiceRepository;
 import com.hms.application.fake.InMemoryPaymentTransactionRepository;
 import com.hms.application.fake.InMemoryReservationRepository;
 import com.hms.application.fake.InMemoryRoomRepository;
@@ -96,7 +97,7 @@ class ReservationServiceTest {
         holidayRepo = new InMemoryHolidayRepository();
         systemConfigRepo = new InMemorySystemConfigRepository();
         voucherRepo = new InMemoryVoucherRepository();
-        paymentTxRepo = new InMemoryPaymentTransactionRepository();
+        paymentTxRepo = new InMemoryPaymentTransactionRepository(reservationRepo, new InMemoryInvoiceRepository());
         paymentGateway = new FakePaymentGateway();
         idempotencyStore = new InMemoryIdempotencyStore();
         clock = new FixedClockProvider(vn(2026, 4, 1, 10, 0, 0), ZONE);
@@ -104,6 +105,7 @@ class ReservationServiceTest {
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo,
             systemConfigRepo, voucherRepo, paymentTxRepo, idempotencyStore
         );
+        roomTypeRepo.setTransactionChecker(txRunner::isInTransaction);
 
         service = new ReservationService(
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo,
@@ -646,16 +648,18 @@ class ReservationServiceTest {
         assertEquals(1, paymentTxRepo.count());
         PaymentTransaction txAfterStep3 = paymentTxRepo.findSucceededByKey("K-CR-FI").orElseThrow();
         assertEquals(TransactionStatus.SUCCEEDED, txAfterStep3.getStatus());
+        assertNull(txAfterStep3.getReservationId()); // OPEN-46, P8-V02: chưa có đơn -> reservationId = null
         assertEquals(InMemoryIdempotencyStore.EntryState.INCOMPLETE, idempotencyStore.getState("K-CR-FI"));
 
-        // Lần 2: retry cùng key -> bỏ qua gateway, hoàn tất bước 4, khớp reservationId ổn định (P7P-F04)
+        // Lần 2: retry cùng key -> bỏ qua gateway, hoàn tất bước 4 và gắn reservationId vào giao dịch (OPEN-46)
         Reservation res = service.create(cmd, ACTOR_ID, "K-CR-FI");
         assertEquals(1, paymentGateway.getChargeCount());
         assertEquals(1, paymentTxRepo.count());
         assertEquals(1, reservationRepo.count());
         assertEquals(ReservationStatus.CONFIRMED, res.getStatus());
         assertVndEquals(600_000, res.getDepositPaid());
-        assertEquals(res.getId(), txAfterStep3.getReservationId());
+        PaymentTransaction txAfterRetry = paymentTxRepo.findSucceededByKey("K-CR-FI").orElseThrow();
+        assertEquals(res.getId(), txAfterRetry.getReservationId());
     }
 
     @Test
@@ -780,5 +784,171 @@ class ReservationServiceTest {
             () -> service.searchAvailability(deluxeType.getId(), night10To11));
         assertEquals(ErrorCode.ROOM_NOT_AVAILABLE, ex.getErrorCode());
         assertEquals(409, ex.getErrorCode().getHttpStatus());
+    }
+
+    @Test
+    @DisplayName("P8-T02 (P8-V02, P8-V04): findByIdForUpdate ngoài tx bị từ chối; bước 3 ghi reservationId=null; retry gắn reservationId")
+    void p8v02_p8v04_create_nullReservationIdOnStep3FailureThenLinkedOnRetryAndLockInTx() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        CreateReservationCmd cmd = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 17), null
+        );
+
+        // (a) Test của fake (P8P-F06): gọi findByIdForUpdate ngoài giao dịch bị từ chối
+        assertThrows(IllegalStateException.class, () -> roomTypeRepo.findByIdForUpdate(deluxeType.getId()));
+
+        // (b) Tái hiện P8-V02, P8-V04: giao dịch ngoài lỗi khi lưu đơn -> đơn không tồn tại, giao dịch DEPOSIT_CHARGE SUCCEEDED với reservationId = null
+        reservationRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class, () -> service.create(cmd, ACTOR_ID, "K-V02-1"));
+
+        assertEquals(0, reservationRepo.count());
+        assertEquals(1, paymentGateway.getChargeCount());
+        PaymentTransaction txAfterFail = paymentTxRepo.findSucceededByKey("K-V02-1").orElseThrow();
+        assertEquals(TransactionType.DEPOSIT_CHARGE, txAfterFail.getType());
+        assertEquals(TransactionStatus.SUCCEEDED, txAfterFail.getStatus());
+        assertNull(txAfterFail.getReservationId());
+
+        // (c) Retry cùng key: bỏ qua gateway, tạo được đơn và gắn reservationId vào giao dịch
+        Reservation res = service.create(cmd, ACTOR_ID, "K-V02-1");
+        assertEquals(1, paymentGateway.getChargeCount());
+        assertEquals(1, reservationRepo.count());
+        PaymentTransaction txAfterRetry = paymentTxRepo.findSucceededByKey("K-V02-1").orElseThrow();
+        assertEquals(res.getId(), txAfterRetry.getReservationId());
+    }
+
+    @Test
+    @DisplayName("P8-T03a (P8-V03): create retry sau khi giá phòng tăng dùng dữ liệu bước 2 đã lưu, depositPaid=600.000 (OPEN-45)")
+    void p8v03_create_retryAfterPriceChangeUsesSavedStep2DepositAndSnapshot() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        CreateReservationCmd cmd = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 17), null
+        );
+
+        // Lần 1: giá 1.000.000/đêm * 2 đêm -> cọc 600.000; bước 4 lỗi
+        reservationRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class, () -> service.create(cmd, ACTOR_ID, "K-V03-CR"));
+        assertEquals(1, paymentGateway.getChargeCount());
+
+        // Đổi giá DELUXE lên 2.000.000/đêm trước khi retry
+        roomTypeRepo.seed(RoomType.create(deluxeType.getId(), "DELUXE", BigDecimal.valueOf(2_000_000), 3));
+
+        // Lần 2: retry cùng key -> không gọi gateway lần 2, dùng dữ liệu bước 2 đã lưu (600.000, giá 1.000.000)
+        Reservation res = service.create(cmd, ACTOR_ID, "K-V03-CR");
+        assertEquals(1, paymentGateway.getChargeCount());
+        assertVndEquals(600_000, res.getDepositRequired());
+        assertVndEquals(600_000, res.getDepositPaid());
+        assertVndEquals(1_000_000, res.getSnapshot().nightlyRate());
+    }
+
+    @Test
+    @DisplayName("P8-T03b (P8-V03, P8-V04): reschedule retry sau khi giá phòng tăng dùng dữ liệu bước 2 đã lưu và khóa trong tx (OPEN-45, OPEN-46)")
+    void p8v03_reschedule_retryAfterPriceChangeUsesSavedStep2DeltaAndSnapshot() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        Reservation created = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-V03-RS-CR"
+        );
+        int chargesAfterCreate = paymentGateway.getChargeCount();
+
+        // Lần 1 đổi sang 2 đêm: cọc mới 600.000, delta = +300.000; bước 4 lỗi
+        RescheduleCmd cmd = new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 22), null);
+        reservationRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class,
+            () -> service.reschedule(created.getId(), cmd, ACTOR_ID, "K-V03-RS"));
+        assertEquals(chargesAfterCreate + 1, paymentGateway.getChargeCount());
+
+        // Đổi giá DELUXE lên 2.000.000/đêm trước khi retry
+        roomTypeRepo.seed(RoomType.create(deluxeType.getId(), "DELUXE", BigDecimal.valueOf(2_000_000), 3));
+
+        // Lần 2: retry cùng key -> không gọi gateway thêm, giữ snapshot giá 1.000.000 và depositPaid = 600.000
+        Reservation rescheduled = service.reschedule(created.getId(), cmd, ACTOR_ID, "K-V03-RS");
+        assertEquals(chargesAfterCreate + 1, paymentGateway.getChargeCount());
+        assertEquals(LocalDate.of(2026, 4, 20), rescheduled.getCheckInDate());
+        assertEquals(LocalDate.of(2026, 4, 22), rescheduled.getCheckOutDate());
+        assertVndEquals(600_000, rescheduled.getDepositRequired());
+        assertVndEquals(600_000, rescheduled.getDepositPaid());
+        assertVndEquals(1_000_000, rescheduled.getSnapshot().nightlyRate());
+    }
+
+    @Test
+    @DisplayName("P8-T04 (P8-V05): replay create, reschedule, cancel sau khi đơn đổi trạng thái vẫn trả đúng bản chụp lần đầu (BR-90, D4)")
+    void p8v05_replay_createRescheduleCancelReturnFirstTimeSnapshots() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        CreateReservationCmd cmd1 = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 17), null
+        );
+
+        // (a) create -> cancel -> replay create trong 24h phải trả CONFIRMED (depositPaid = 600.000, cancelledAt = null)
+        Reservation created = service.create(cmd1, ACTOR_ID, "K-V05-CR");
+        assertEquals(ReservationStatus.CONFIRMED, created.getStatus());
+        assertVndEquals(600_000, created.getDepositPaid());
+
+        clock.setNow(vn(2026, 4, 1, 12, 0, 0));
+        Reservation cancelled = service.cancel(created.getId(), ACTOR_ID, "K-V05-CN");
+        assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
+        assertVndEquals(0, cancelled.getDepositPaid());
+
+        Reservation replayCreate = service.create(cmd1, ACTOR_ID, "K-V05-CR");
+        assertEquals(created.getId(), replayCreate.getId());
+        assertEquals(ReservationStatus.CONFIRMED, replayCreate.getStatus());
+        assertVndEquals(600_000, replayCreate.getDepositPaid());
+        assertNull(replayCreate.getCancelledAt());
+        assertEquals(ReservationStatus.CANCELLED, reservationRepo.findById(created.getId()).orElseThrow().getStatus());
+
+        // (b) create đơn 2 -> reschedule -> cancel -> replay reschedule trả CONFIRMED với lịch mới
+        CreateReservationCmd cmd2 = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 21), null
+        );
+        Reservation created2 = service.create(cmd2, ACTOR_ID, "K-V05-CR2");
+        RescheduleCmd reschedCmd = new RescheduleCmd(LocalDate.of(2026, 4, 22), LocalDate.of(2026, 4, 24), null);
+        Reservation rescheduled = service.reschedule(created2.getId(), reschedCmd, ACTOR_ID, "K-V05-RS");
+        service.cancel(created2.getId(), ACTOR_ID, "K-V05-CN2");
+
+        Reservation replayReschedule = service.reschedule(created2.getId(), reschedCmd, ACTOR_ID, "K-V05-RS");
+        assertEquals(ReservationStatus.CONFIRMED, replayReschedule.getStatus());
+        assertEquals(LocalDate.of(2026, 4, 22), replayReschedule.getCheckInDate());
+        assertEquals(LocalDate.of(2026, 4, 24), replayReschedule.getCheckOutDate());
+        assertVndEquals(600_000, replayReschedule.getDepositPaid());
+        assertEquals(rescheduled.getId(), replayReschedule.getId());
+
+        // (c) replay cancel trả đúng bản chụp CANCELLED với cancelledAt lần đầu
+        Reservation replayCancel = service.cancel(created.getId(), ACTOR_ID, "K-V05-CN");
+        assertEquals(ReservationStatus.CANCELLED, replayCancel.getStatus());
+        assertEquals(cancelled.getCancelledAt(), replayCancel.getCancelledAt());
+        assertVndEquals(0, replayCancel.getDepositPaid());
+    }
+
+    @Test
+    @DisplayName("P8-T07 (OPEN-47, P8P-F01): retry create khi suất cuối bị đơn khác lấy sau khi đã thu cọc -> 409, giữ tx SUCCEEDED reservationId=null")
+    void p8v07_create_retryWhenLastRoomTakenAfterDepositSucceededThrows409AndKeepsTx() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        CreateReservationCmd cmd = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 17), null
+        );
+
+        // Lần 1: gateway thu thành công, bước 4 lỗi
+        reservationRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class, () -> service.create(cmd, ACTOR_ID, "K-V07-1"));
+        assertEquals(1, paymentGateway.getChargeCount());
+
+        // Đơn khác đặt thành công suất cuối cùng trong cùng khoảng ngày
+        Reservation other = service.create(cmd, ACTOR_ID, "K-V07-OTHER");
+        int chargesBeforeRetry = paymentGateway.getChargeCount();
+
+        // Retry key K-V07-1 -> bước 1 hết phòng ném 409, không gọi gateway, không tự hoàn, giữ tx SUCCEEDED với reservationId = null
+        RoomNotAvailableException ex = assertThrows(RoomNotAvailableException.class,
+            () -> service.create(cmd, ACTOR_ID, "K-V07-1"));
+        assertEquals(ErrorCode.ROOM_NOT_AVAILABLE, ex.getErrorCode());
+        assertEquals(chargesBeforeRetry, paymentGateway.getChargeCount());
+        assertEquals(0, paymentGateway.getRefundCount());
+
+        PaymentTransaction tx1 = paymentTxRepo.findByKey("K-V07-1").orElseThrow();
+        assertEquals("TX-K-V07-1", tx1.getTransactionId());
+        assertEquals(TransactionStatus.SUCCEEDED, tx1.getStatus());
+        assertNull(tx1.getReservationId());
+
+        assertEquals(1, reservationRepo.count());
+        assertTrue(reservationRepo.findById(other.getId()).isPresent());
+        assertEquals(InMemoryIdempotencyStore.EntryState.INCOMPLETE, idempotencyStore.getState("K-V07-1"));
     }
 }

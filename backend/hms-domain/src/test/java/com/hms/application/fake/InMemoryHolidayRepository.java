@@ -15,9 +15,16 @@ import java.util.Map;
 public final class InMemoryHolidayRepository implements HolidayRepository, Snapshotable {
 
     private final Map<MonthDay, Holiday> store = new LinkedHashMap<>();
+    private long mutationCount = 0L;
 
     public void seed(Holiday holiday) {
         store.put(holiday.getMonthDay(), holiday);
+        mutationCount++;
+    }
+
+    @Override
+    public long getMutationCount() {
+        return mutationCount;
     }
 
     @Override
