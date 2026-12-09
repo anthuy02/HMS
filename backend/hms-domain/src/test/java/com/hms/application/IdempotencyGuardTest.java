@@ -119,4 +119,22 @@ class IdempotencyGuardTest {
             () -> guard.begin("K-OTHER-RES", IdempotencyGuard.sha256Hex("CREATE|RES_A"), NOW.plusSeconds(90_000), createCtx));
         assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, ex.getErrorCode());
     }
+
+    @Test
+    @DisplayName("P9-F02: matchExistingTransactionForRetry từ chối 422 khi allowNullReservationId=false gặp giao dịch có reservationId=null (SUCCEEDED và FAILED)")
+    void matchExistingTransactionForRetry_nonCreateWithNullReservationRejected() {
+        PaymentTransaction succeededNullRes = tx(null, TransactionType.DEPOSIT_CHARGE, 300_000, TransactionStatus.SUCCEEDED);
+        ValidationException exSucceeded = assertThrows(ValidationException.class,
+            () -> IdempotencyGuard.matchExistingTransactionForRetry(
+                Optional.of(succeededNullRes), RES_A, false, TransactionType.DEPOSIT_CHARGE, BigDecimal.valueOf(300_000)
+            ));
+        assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, exSucceeded.getErrorCode());
+
+        PaymentTransaction failedNullRes = tx(null, TransactionType.DEPOSIT_CHARGE, 300_000, TransactionStatus.FAILED);
+        ValidationException exFailed = assertThrows(ValidationException.class,
+            () -> IdempotencyGuard.matchExistingTransactionForRetry(
+                Optional.of(failedNullRes), RES_A, false, TransactionType.DEPOSIT_CHARGE, BigDecimal.valueOf(300_000)
+            ));
+        assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, exFailed.getErrorCode());
+    }
 }
