@@ -161,13 +161,14 @@ class IdempotencyPayloadCodecTest {
             IdempotencyPayloadCodec.decodeCreateStep2(IdempotencyPayloadCodec.encodeCreateStep2(createData));
         assertEquals(createData, decodedCreate);
 
-        BigDecimal cancelRefund = BigDecimal.valueOf(150_000);
-        BigDecimal decodedCancel =
-            IdempotencyPayloadCodec.decodeCancelStep2(IdempotencyPayloadCodec.encodeCancelStep2(cancelRefund));
-        assertEquals(cancelRefund, decodedCancel);
+        IdempotencyPayloadCodec.CancelStep2Data cancelData =
+            new IdempotencyPayloadCodec.CancelStep2Data(BigDecimal.valueOf(150_000), 2L);
+        IdempotencyPayloadCodec.CancelStep2Data decodedCancel =
+            IdempotencyPayloadCodec.decodeCancelStep2(IdempotencyPayloadCodec.encodeCancelStep2(cancelData));
+        assertEquals(cancelData, decodedCancel);
 
         IdempotencyPayloadCodec.RescheduleStep2Data reschedData = new IdempotencyPayloadCodec.RescheduleStep2Data(
-            snap, BigDecimal.valueOf(900_000), BigDecimal.valueOf(300_000)
+            snap, BigDecimal.valueOf(900_000), BigDecimal.valueOf(300_000), 3L
         );
         IdempotencyPayloadCodec.RescheduleStep2Data decodedResched =
             IdempotencyPayloadCodec.decodeRescheduleStep2(IdempotencyPayloadCodec.encodeRescheduleStep2(reschedData));
@@ -191,8 +192,10 @@ class IdempotencyPayloadCodecTest {
             BigDecimal.valueOf(600_000),
             BigDecimal.valueOf(3_321_500)
         );
-        InvoiceDraft decodedDraft =
-            IdempotencyPayloadCodec.decodeInvoiceDraft(IdempotencyPayloadCodec.encodeInvoiceDraft(draft));
-        assertEquals(draft, decodedDraft);
+        IdempotencyPayloadCodec.CheckOutStep2Data checkOutData =
+            new IdempotencyPayloadCodec.CheckOutStep2Data(draft, 4L);
+        IdempotencyPayloadCodec.CheckOutStep2Data decodedCheckOut =
+            IdempotencyPayloadCodec.decodeCheckOutStep2(IdempotencyPayloadCodec.encodeCheckOutStep2(checkOutData));
+        assertEquals(checkOutData, decodedCheckOut);
     }
 }

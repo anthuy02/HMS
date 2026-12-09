@@ -2,12 +2,15 @@ package com.hms.application.fake;
 
 import com.hms.domain.common.BusinessZone;
 import com.hms.domain.common.TimeInterval;
+import com.hms.domain.exception.ConflictException;
+import com.hms.domain.exception.ErrorCode;
 import com.hms.domain.model.Reservation;
 import com.hms.domain.model.ReservationStatus;
 import com.hms.domain.port.ReservationRepository;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +23,9 @@ import java.util.UUID;
 public final class InMemoryReservationRepository implements ReservationRepository, Snapshotable {
 
     private final Map<UUID, Reservation> store = new LinkedHashMap<>();
+    private final Map<UUID, Integer> locksByReservationId = new HashMap<>();
     private final ZoneId zone;
+    private InMemoryTransactionRunner txRunner;
     private boolean failNextSave = false;
     private long mutationCount = 0L;
 
@@ -30,6 +35,15 @@ public final class InMemoryReservationRepository implements ReservationRepositor
 
     public InMemoryReservationRepository(ZoneId zone) {
         this.zone = zone;
+    }
+
+    public void setTransactionRunner(InMemoryTransactionRunner txRunner) {
+        this.txRunner = txRunner;
+        txRunner.addRootTxFinishedListener(this::releaseLocksOwnedBy);
+    }
+
+    private void releaseLocksOwnedBy(int rootTxId) {
+        locksByReservationId.entrySet().removeIf(e -> e.getValue().intValue() == rootTxId);
     }
 
     public void failOnNextSave() {
@@ -52,6 +66,27 @@ public final class InMemoryReservationRepository implements ReservationRepositor
     public Optional<Reservation> findById(UUID id) {
         Reservation found = store.get(id);
         return found == null ? Optional.empty() : Optional.of(copy(found));
+    }
+
+    @Override
+    public Optional<Reservation> findByIdForUpdate(UUID id) {
+        if (txRunner != null) {
+            if (!txRunner.isInTransaction()) {
+                throw new IllegalStateException(
+                    "findByIdForUpdate yêu cầu giao dịch đang hoạt động (SELECT FOR UPDATE)"
+                );
+            }
+            int rootTxId = txRunner.getCurrentRootTxId().intValue();
+            Integer owner = locksByReservationId.get(id);
+            if (owner != null && owner.intValue() != rootTxId) {
+                throw new ConflictException(
+                    ErrorCode.CONCURRENT_CONFLICT,
+                    "Đơn đặt phòng đang bị giao dịch khác khóa"
+                );
+            }
+            locksByReservationId.put(id, Integer.valueOf(rootTxId));
+        }
+        return findById(id);
     }
 
     @Override

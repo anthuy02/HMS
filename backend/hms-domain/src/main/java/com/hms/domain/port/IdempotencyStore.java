@@ -35,4 +35,18 @@ public interface IdempotencyStore {
      * gọi ở trạng thái khác sẽ ném {@link IllegalStateException}.
      */
     void markIncomplete(String key);
+
+    /**
+     * Kiểm tra bản ghi idempotency của {@code key} có đang tồn tại và chưa hoàn tất ({@code IN_PROGRESS}
+     * hoặc {@code INCOMPLETE}, tức {@code response_status IS NULL} ở CSDL v2, không xét hết hạn 24 giờ) hay không (OPEN-49, P9P-F07).
+     * Hợp đồng: trả {@code false} nếu không có bản ghi hoặc bản ghi đã {@code COMPLETED}, để adapter Bước 6
+     * được phép dọn bản ghi idempotency cũ mà không làm chặn vĩnh viễn các thao tác tiền của đơn.
+     */
+    boolean isPending(String key);
+
+    /**
+     * Kiểm tra {@code key} có bản ghi idempotency còn hiệu lực tại thời điểm {@code now} hay không
+     * (tồn tại và {@code !record.isExpired(now)}, OPEN-30, OPEN-50, P9P-F01).
+     */
+    boolean hasLiveRecord(String key, Instant now);
 }

@@ -44,10 +44,23 @@ final class IdempotencyPayloadCodec {
     ) {
     }
 
+    record CancelStep2Data(
+        BigDecimal refundAmount,
+        long reservationVersion
+    ) {
+    }
+
     record RescheduleStep2Data(
         PricingSnapshot newSnapshot,
         BigDecimal newDepositRequired,
-        BigDecimal delta
+        BigDecimal delta,
+        long reservationVersion
+    ) {
+    }
+
+    record CheckOutStep2Data(
+        InvoiceDraft draft,
+        long reservationVersion
     ) {
     }
 
@@ -151,16 +164,20 @@ final class IdempotencyPayloadCodec {
         );
     }
 
-    static String encodeCancelStep2(BigDecimal refundAmount) {
+    static String encodeCancelStep2(CancelStep2Data data) {
         StringBuilder sb = new StringBuilder("{");
-        putString(sb, "refundAmount", refundAmount.toPlainString());
+        putString(sb, "refundAmount", data.refundAmount().toPlainString());
+        putString(sb, "reservationVersion", Long.toString(data.reservationVersion()));
         sb.append('}');
         return sb.toString();
     }
 
-    static BigDecimal decodeCancelStep2(String json) {
+    static CancelStep2Data decodeCancelStep2(String json) {
         Map<String, String> m = parseFlatJson(json);
-        return new BigDecimal(m.get("refundAmount"));
+        return new CancelStep2Data(
+            new BigDecimal(m.get("refundAmount")),
+            Long.parseLong(m.get("reservationVersion"))
+        );
     }
 
     static String encodeRescheduleStep2(RescheduleStep2Data data) {
@@ -168,6 +185,7 @@ final class IdempotencyPayloadCodec {
         appendPricingSnapshot(sb, data.newSnapshot());
         putString(sb, "newDepositRequired", data.newDepositRequired().toPlainString());
         putString(sb, "delta", data.delta().toPlainString());
+        putString(sb, "reservationVersion", Long.toString(data.reservationVersion()));
         sb.append('}');
         return sb.toString();
     }
@@ -177,11 +195,13 @@ final class IdempotencyPayloadCodec {
         return new RescheduleStep2Data(
             readPricingSnapshot(m),
             new BigDecimal(m.get("newDepositRequired")),
-            new BigDecimal(m.get("delta"))
+            new BigDecimal(m.get("delta")),
+            Long.parseLong(m.get("reservationVersion"))
         );
     }
 
-    static String encodeInvoiceDraft(InvoiceDraft draft) {
+    static String encodeCheckOutStep2(CheckOutStep2Data data) {
+        InvoiceDraft draft = data.draft();
         StringBuilder sb = new StringBuilder("{");
         putString(sb, "reservationId", draft.reservationId().toString());
         putString(sb, "roomCharge", draft.roomCharge().toPlainString());
@@ -199,13 +219,14 @@ final class IdempotencyPayloadCodec {
         putString(sb, "totalAmount", draft.totalAmount().toPlainString());
         putString(sb, "depositPaid", draft.depositPaid().toPlainString());
         putString(sb, "amountDue", draft.amountDue().toPlainString());
+        putString(sb, "reservationVersion", Long.toString(data.reservationVersion()));
         sb.append('}');
         return sb.toString();
     }
 
-    static InvoiceDraft decodeInvoiceDraft(String json) {
+    static CheckOutStep2Data decodeCheckOutStep2(String json) {
         Map<String, String> m = parseFlatJson(json);
-        return new InvoiceDraft(
+        InvoiceDraft draft = new InvoiceDraft(
             UUID.fromString(m.get("reservationId")),
             new BigDecimal(m.get("roomCharge")),
             new BigDecimal(m.get("holidaySurcharge")),
@@ -223,6 +244,7 @@ final class IdempotencyPayloadCodec {
             new BigDecimal(m.get("depositPaid")),
             new BigDecimal(m.get("amountDue"))
         );
+        return new CheckOutStep2Data(draft, Long.parseLong(m.get("reservationVersion")));
     }
 
     private static void appendPricingSnapshot(StringBuilder sb, PricingSnapshot snap) {

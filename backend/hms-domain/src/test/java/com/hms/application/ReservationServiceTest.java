@@ -105,7 +105,8 @@ class ReservationServiceTest {
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo,
             systemConfigRepo, voucherRepo, paymentTxRepo, idempotencyStore
         );
-        roomTypeRepo.setTransactionChecker(txRunner::isInTransaction);
+        roomTypeRepo.setTransactionRunner(txRunner);
+        reservationRepo.setTransactionRunner(txRunner);
 
         service = new ReservationService(
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo,
@@ -950,5 +951,289 @@ class ReservationServiceTest {
         assertEquals(1, reservationRepo.count());
         assertTrue(reservationRepo.findById(other.getId()).isPresent());
         assertEquals(InMemoryIdempotencyStore.EntryState.INCOMPLETE, idempotencyStore.getState("K-V07-1"));
+    }
+
+    @Test
+    @DisplayName("P9-T2 (T2, P9-V02, OPEN-49): hủy lỗi bước 4 -> key mới nhận 409 không gọi gateway; key cũ hoàn tất và nhả phòng 1 lần")
+    void t2_cancel_newKeyAfterStep4FailureThrows409AndOldKeyCompletes() {
+        Room r201 = Room.create(UUID.randomUUID(), "201", deluxeType.getId());
+        roomRepo.seed(r201);
+        Reservation created = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T2-CR"
+        );
+        created.assignRoom(r201.getId());
+        r201.transitionTo(RoomStatus.RESERVED, null);
+        reservationRepo.seed(created);
+        roomRepo.seed(r201);
+
+        // H = 24:00 -> hoàn 100% (300.000); bước 3 hoàn thành công, bước 4 lưu hủy lỗi
+        clock.setNow(vn(2026, 4, 14, 14, 0, 0));
+        reservationRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class, () -> service.cancel(created.getId(), ACTOR_ID, "K-CN-1"));
+        assertEquals(1, paymentGateway.getRefundCount());
+        int txCountAfterFail = paymentTxRepo.count();
+        assertEquals(ReservationStatus.CONFIRMED, reservationRepo.findById(created.getId()).orElseThrow().getStatus());
+
+        // (a) Hủy lại bằng key mới -> 409 INVALID_OPERATION_STATE, không gọi gateway, không tạo tx mới
+        ConflictException exDiffKey = assertThrows(ConflictException.class,
+            () -> service.cancel(created.getId(), ACTOR_ID, "K-CN-2"));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exDiffKey.getErrorCode());
+        assertEquals(1, paymentGateway.getRefundCount());
+        assertEquals(txCountAfterFail, paymentTxRepo.count());
+        assertEquals(RoomStatus.RESERVED, roomRepo.findById(r201.getId()).orElseThrow().getStatus());
+
+        // (b) Retry bằng key cũ -> hoàn tất hủy, ghi đúng cọc còn lại (0), giải phóng phòng 1 lần
+        Reservation cancelled = service.cancel(created.getId(), ACTOR_ID, "K-CN-1");
+        assertEquals(1, paymentGateway.getRefundCount());
+        assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
+        assertVndEquals(0, cancelled.getDepositPaid());
+        assertFalse(cancelled.isDepositForfeited());
+        assertNull(cancelled.getAssignedRoomId());
+        assertEquals(RoomStatus.AVAILABLE, roomRepo.findById(r201.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("P9-T3 (T3a, T3b, P9-V03, OPEN-49): K2 bị chặn trước gateway khi K1 dở dang; K1 dừng trước bước 3 -> K2 xong -> retry K1 nhận 409 giữ dữ liệu K2")
+    void t3_reschedule_pendingTxBlocksNewKeyAndVersionMismatchRejectsRetry() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        roomRepo.seed(Room.create(UUID.randomUUID(), "202", deluxeType.getId()));
+
+        // Nhánh (a): K1 thu chênh lệch (+300.000) xong nhưng lưu lỗi -> K2 bị chặn 409 trước gateway -> retry K1 hoàn tất
+        Reservation resA = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T3A-CR"
+        );
+        RescheduleCmd cmd2Nights = new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 22), null);
+        RescheduleCmd cmd3Nights = new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 23), null);
+
+        reservationRepo.failOnNextSave();
+        assertThrows(IllegalStateException.class,
+            () -> service.reschedule(resA.getId(), cmd2Nights, ACTOR_ID, "K-T3A-1"));
+        int chargesAfterK1 = paymentGateway.getChargeCount();
+
+        ConflictException exK2Blocked = assertThrows(ConflictException.class,
+            () -> service.reschedule(resA.getId(), cmd3Nights, ACTOR_ID, "K-T3A-2"));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exK2Blocked.getErrorCode());
+        assertEquals(chargesAfterK1, paymentGateway.getChargeCount());
+
+        Reservation k1Done = service.reschedule(resA.getId(), cmd2Nights, ACTOR_ID, "K-T3A-1");
+        assertEquals(chargesAfterK1, paymentGateway.getChargeCount());
+        assertEquals(LocalDate.of(2026, 4, 22), k1Done.getCheckOutDate());
+        assertVndEquals(600_000, k1Done.getDepositRequired());
+        assertVndEquals(600_000, k1Done.getDepositPaid());
+
+        // Nhánh (b): K1 dừng ở bước 3 FAILED (không có tx SUCCEEDED), K2 đổi sang 3 đêm thành công -> retry K1 bị 409 CONCURRENT_CONFLICT
+        Reservation resB = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T3B-CR"
+        );
+        paymentGateway.failNextCharge("GW_ERR");
+        assertThrows(PaymentGatewayException.class,
+            () -> service.reschedule(resB.getId(), cmd2Nights, ACTOR_ID, "K-T3B-1"));
+
+        Reservation k2Done = service.reschedule(resB.getId(), cmd3Nights, ACTOR_ID, "K-T3B-2");
+        assertEquals(LocalDate.of(2026, 4, 23), k2Done.getCheckOutDate());
+        assertVndEquals(900_000, k2Done.getDepositRequired());
+        assertVndEquals(900_000, k2Done.getDepositPaid());
+        int chargesBeforeK1Retry = paymentGateway.getChargeCount();
+
+        ConflictException exVersionMismatch = assertThrows(ConflictException.class,
+            () -> service.reschedule(resB.getId(), cmd2Nights, ACTOR_ID, "K-T3B-1"));
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, exVersionMismatch.getErrorCode());
+        assertEquals(chargesBeforeK1Retry, paymentGateway.getChargeCount());
+
+        Reservation afterK1Retry = reservationRepo.findById(resB.getId()).orElseThrow();
+        assertEquals(LocalDate.of(2026, 4, 20), afterK1Retry.getCheckInDate());
+        assertEquals(LocalDate.of(2026, 4, 23), afterK1Retry.getCheckOutDate());
+        assertVndEquals(900_000, afterK1Retry.getDepositRequired());
+        assertVndEquals(900_000, afterK1Retry.getDepositPaid());
+    }
+
+    @Test
+    @DisplayName("P9-T4 (T4, P9-V04, OPEN-50, BR-90, P9P-F01, P9P-F06): sau 24h dùng lại key khác đơn/loại -> 422, lặp cùng đơn & loại -> 409, giữ nguyên bản ghi cũ và đơn A vẫn hủy được")
+    void t4_expiredKeyReuse_rejectedAcrossAllPaymentOps() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        roomRepo.seed(Room.create(UUID.randomUUID(), "202", deluxeType.getId()));
+        roomRepo.seed(Room.create(UUID.randomUUID(), "203", deluxeType.getId()));
+
+        // Tạo đơn A bằng key "K-EXP-1" (DEPOSIT_CHARGE SUCCEEDED 300.000) và đơn B bằng key riêng
+        CreateReservationCmd cmdA = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null
+        );
+        Reservation resA = service.create(cmdA, ACTOR_ID, "K-EXP-1");
+        Reservation resB = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T4-B"
+        );
+
+        // Tạo dòng DEPOSIT_CHARGE FAILED với key "K-FAIL-1"
+        paymentGateway.failNextCharge("GW_FAIL");
+        assertThrows(PaymentGatewayException.class, () -> service.create(cmdA, ACTOR_ID, "K-FAIL-1"));
+        assertEquals(TransactionStatus.FAILED, paymentTxRepo.findByKey("K-FAIL-1").orElseThrow().getStatus());
+
+        // Tăng đồng hồ +25 giờ (hết hạn OPEN-30)
+        clock.setNow(vn(2026, 4, 2, 11, 0, 0));
+        int chargesBefore = paymentGateway.getChargeCount();
+        int refundsBefore = paymentGateway.getRefundCount();
+
+        // (a) Ca nhóm trưởng (P9-V04): dùng lại "K-EXP-1" (của A) để đổi lịch đơn B -> 422, đơn B không nhận tiền của A
+        RescheduleCmd reschedB = new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 22), null);
+        ValidationException exCrossRes = assertThrows(ValidationException.class,
+            () -> service.reschedule(resB.getId(), reschedB, ACTOR_ID, "K-EXP-1"));
+        assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, exCrossRes.getErrorCode());
+        assertEquals(chargesBefore, paymentGateway.getChargeCount());
+        assertVndEquals(300_000, reservationRepo.findById(resB.getId()).orElseThrow().getDepositPaid());
+        assertEquals(InMemoryIdempotencyStore.EntryState.COMPLETED, idempotencyStore.getState("K-EXP-1"));
+
+        // (b) Kiểm cả dòng FAILED: dùng lại "K-FAIL-1" để đổi lịch đơn B -> 422, không ghi đè dòng FAILED
+        ValidationException exCrossFailed = assertThrows(ValidationException.class,
+            () -> service.reschedule(resB.getId(), reschedB, ACTOR_ID, "K-FAIL-1"));
+        assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, exCrossFailed.getErrorCode());
+        assertEquals(chargesBefore, paymentGateway.getChargeCount());
+        assertEquals(TransactionStatus.FAILED, paymentTxRepo.findByKey("K-FAIL-1").orElseThrow().getStatus());
+        assertEquals(InMemoryIdempotencyStore.EntryState.INCOMPLETE, idempotencyStore.getState("K-FAIL-1"));
+
+        // (c1) Cùng đơn A nhưng khác thao tác (cancel bằng key tạo đơn) -> 422
+        ValidationException exDiffOp = assertThrows(ValidationException.class,
+            () -> service.cancel(resA.getId(), ACTOR_ID, "K-EXP-1"));
+        assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, exDiffOp.getErrorCode());
+        assertEquals(refundsBefore, paymentGateway.getRefundCount());
+        assertEquals(InMemoryIdempotencyStore.EntryState.COMPLETED, idempotencyStore.getState("K-EXP-1"));
+
+        // (c2) Gọi lặp cùng đơn, cùng loại thao tác create sau 24h ("K-EXP-1" có resId=A và "K-FAIL-1" có resId=null) -> 409 (BR-90, P9P-F06)
+        ConflictException exRepeatCreate = assertThrows(ConflictException.class,
+            () -> service.create(cmdA, ACTOR_ID, "K-EXP-1"));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exRepeatCreate.getErrorCode());
+        ConflictException exRepeatFailedCreate = assertThrows(ConflictException.class,
+            () -> service.create(cmdA, ACTOR_ID, "K-FAIL-1"));
+        assertEquals(ErrorCode.INVALID_OPERATION_STATE, exRepeatFailedCreate.getErrorCode());
+        assertEquals(chargesBefore, paymentGateway.getChargeCount());
+        assertEquals(InMemoryIdempotencyStore.EntryState.COMPLETED, idempotencyStore.getState("K-EXP-1"));
+        assertEquals(InMemoryIdempotencyStore.EntryState.INCOMPLETE, idempotencyStore.getState("K-FAIL-1"));
+
+        // Hồi quy P9P-F01: đơn A vẫn hủy được bằng key mới hợp lệ (không bị 409 oan do OPEN-49)
+        Reservation cancelledA = service.cancel(resA.getId(), ACTOR_ID, "K-CANCEL-A-OK");
+        assertEquals(ReservationStatus.CANCELLED, cancelledA.getStatus());
+        assertEquals(refundsBefore + 1, paymentGateway.getRefundCount());
+    }
+
+    @Test
+    @DisplayName("P9-T1b (OPEN-48): hai cancel hoặc hai reschedule chạy chồng nhau trên cùng đơn -> yêu cầu B nhận 409 CONCURRENT_CONFLICT")
+    void t1b_cancelAndReschedule_concurrentDifferentKeys_rejectedWith409() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        roomRepo.seed(Room.create(UUID.randomUUID(), "202", deluxeType.getId()));
+
+        // (a) Hai cancel chồng nhau
+        Reservation res1 = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T1B-CR1"
+        );
+        RuntimeException[] cancelBEx = new RuntimeException[1];
+        paymentGateway.setBeforeNextCallHook(() -> txRunner.runAsConcurrentRequest(() -> {
+            try {
+                service.cancel(res1.getId(), ACTOR_ID, "K-T1B-CN-B");
+            } catch (RuntimeException ex) {
+                cancelBEx[0] = ex;
+            }
+        }));
+        Reservation cancelled = service.cancel(res1.getId(), ACTOR_ID, "K-T1B-CN-A");
+        assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
+        assertTrue(cancelBEx[0] instanceof ConflictException);
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, ((ConflictException) cancelBEx[0]).getErrorCode());
+        assertEquals(1, paymentGateway.getRefundCount());
+
+        // (b) Hai reschedule chồng nhau
+        Reservation res2 = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T1B-CR2"
+        );
+        int chargesBefore = paymentGateway.getChargeCount();
+        RescheduleCmd cmdA = new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 22), null);
+        RescheduleCmd cmdB = new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 23), null);
+        RuntimeException[] reschedBEx = new RuntimeException[1];
+        paymentGateway.setBeforeNextCallHook(() -> txRunner.runAsConcurrentRequest(() -> {
+            try {
+                service.reschedule(res2.getId(), cmdB, ACTOR_ID, "K-T1B-RS-B");
+            } catch (RuntimeException ex) {
+                reschedBEx[0] = ex;
+            }
+        }));
+        Reservation rescheduled = service.reschedule(res2.getId(), cmdA, ACTOR_ID, "K-T1B-RS-A");
+        assertEquals(LocalDate.of(2026, 4, 22), rescheduled.getCheckOutDate());
+        assertTrue(reschedBEx[0] instanceof ConflictException);
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, ((ConflictException) reschedBEx[0]).getErrorCode());
+        assertEquals(chargesBefore + 1, paymentGateway.getChargeCount());
+    }
+
+    @Test
+    @DisplayName("P9-T1c (BR-64, OPEN-46, P9P-F05): hai create song song vào suất cuối -> yêu cầu thứ hai bị từ chối 409 khi xin khóa loại phòng")
+    void t1c_create_concurrentLastRoom_secondRejectedWith409() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        CreateReservationCmd cmd = nightlyCmd(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 17), null
+        );
+        RuntimeException[] createBEx = new RuntimeException[1];
+        paymentGateway.setBeforeNextCallHook(() -> txRunner.runAsConcurrentRequest(() -> {
+            try {
+                service.create(cmd, ACTOR_ID, "K-T1C-B");
+            } catch (RuntimeException ex) {
+                createBEx[0] = ex;
+            }
+        }));
+
+        Reservation createdA = service.create(cmd, ACTOR_ID, "K-T1C-A");
+        assertEquals(ReservationStatus.CONFIRMED, createdA.getStatus());
+        assertTrue(createBEx[0] instanceof ConflictException);
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, ((ConflictException) createBEx[0]).getErrorCode());
+        assertEquals(1, paymentGateway.getChargeCount());
+        assertEquals(1, reservationRepo.count());
+    }
+
+    @Test
+    @DisplayName("P9-T2b (OPEN-49, P9P-F07): giao dịch SUCCEEDED không còn bản ghi idempotency không bị coi là dở dang -> cancel bằng key mới thành công")
+    void t2b_cancel_succeededTxWithoutIdempotencyRecordIsNotPending() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        Reservation res = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T2B-CR"
+        );
+        // Chèn thẳng 1 giao dịch SUCCEEDED gắn với đơn mà không có bản ghi trong IdempotencyStore (mô phỏng dọn bảng / fixture SQL)
+        paymentTxRepo.save(PaymentTransaction.create(
+            "TX-LEGACY-SEED", res.getId(), null, ACTOR_ID,
+            TransactionType.DEPOSIT_CHARGE, BigDecimal.valueOf(100_000),
+            TransactionStatus.SUCCEEDED, "LEGACY-SEED-KEY", clock.now()
+        ));
+
+        Reservation cancelled = service.cancel(res.getId(), ACTOR_ID, "K-CN-CLEAN");
+        assertEquals(ReservationStatus.CANCELLED, cancelled.getStatus());
+        assertVndEquals(0, cancelled.getDepositPaid());
+    }
+
+    @Test
+    @DisplayName("P9-T3c (OPEN-49): cancel dừng ở bước 3 FAILED -> đơn bị reschedule tăng version -> retry cancel nhận 409 CONCURRENT_CONFLICT")
+    void t3c_cancel_retryAfterReservationVersionChangedThrows409() {
+        roomRepo.seed(Room.create(UUID.randomUUID(), "201", deluxeType.getId()));
+        Reservation res = service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null),
+            ACTOR_ID, "K-T3C-CR"
+        );
+
+        paymentGateway.failNextRefund("REFUND_ERR");
+        assertThrows(PaymentGatewayException.class, () -> service.cancel(res.getId(), ACTOR_ID, "K-CN-VER"));
+        int refundsAfterFail = paymentGateway.getRefundCount();
+
+        // Đơn bị reschedule thành công -> vẫn CONFIRMED nhưng version đã tăng
+        service.reschedule(
+            res.getId(),
+            new RescheduleCmd(LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 22), null),
+            ACTOR_ID, "K-T3C-RS"
+        );
+
+        ConflictException ex = assertThrows(ConflictException.class,
+            () -> service.cancel(res.getId(), ACTOR_ID, "K-CN-VER"));
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, ex.getErrorCode());
+        assertEquals(refundsAfterFail, paymentGateway.getRefundCount());
+        assertEquals(ReservationStatus.CONFIRMED, reservationRepo.findById(res.getId()).orElseThrow().getStatus());
     }
 }
