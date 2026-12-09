@@ -24,6 +24,7 @@ import { BillingLedgerPage } from '../features/f05-billing/pages/BillingLedgerPa
 // F06
 import { HousekeepingBoardPage } from '../features/f06-service-housekeeping/pages/HousekeepingBoardPage';
 import { RoomServiceOrderPage } from '../features/f06-service-housekeeping/pages/RoomServiceOrderPage';
+import { ServiceCatalogPage } from '../features/f06-service-housekeeping/pages/ServiceCatalogPage';
 
 // F07
 import { ExecutiveDashboardPage } from '../features/f07-reports/pages/ExecutiveDashboardPage';
@@ -124,6 +125,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER']}>
             <HousekeepingBoardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'services',
+        element: (
+          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+            <ServiceCatalogPage />
           </ProtectedRoute>
         ),
       },

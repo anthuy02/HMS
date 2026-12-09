@@ -1,0 +1,60 @@
+.hms-data-table-card {
+  background: #fff;
+  border: 1px solid #ebd9c8;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(72, 46, 36, 0.04);
+  overflow: hidden;
+}
+
+.hms-data-table-card.hms-fade-up {
+  animation-delay: 80ms;
+}
+
+.hms-data-table {
+  width: 100%;
+  min-width: 600px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13.5px;
+  color: #482e24;
+}
+
+.hms-data-table thead {
+  background-color: #ede6da;
+}
+
+.hms-data-table th {
+  padding: 14px 20px;
+  color: #6d5b52;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.hms-data-table td {
+  padding: 16px 20px;
+}
+
+.hms-data-table :is(th, td):first-child {
+  padding-left: 24px;
+}
+
+.hms-data-table :is(th, td):last-child {
+  padding-right: 24px;
+}
+
+.hms-data-table .hms-row-animate {
+  border-bottom: 1px solid #f2ece3;
+  transition: background-color 0.15s ease;
+}
+
+.hms-data-table .hms-row-animate:is(:hover, :focus-within) {
+  background-color: #fdfbf7;
+}
+
+.hms-data-table .hms-data-table-empty {
+  padding: 40px 24px;
+  text-align: center;
+  color: #8c7e74;
+}

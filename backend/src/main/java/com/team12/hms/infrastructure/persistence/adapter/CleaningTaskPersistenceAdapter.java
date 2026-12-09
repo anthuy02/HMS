@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -51,16 +52,19 @@ public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
         if (e == null) return null;
         CleaningTask d = new CleaningTask();
         d.setId(e.getId());
+        d.setReservationId(e.getReservationId());
         if (e.getRoom() != null) {
             d.setRoomId(e.getRoom().getId());
             d.setRoomNumber(e.getRoom().getRoomNumber());
+            if (e.getRoom().getRoomType() != null) {
+                d.setRoomType(e.getRoom().getRoomType().getName().toUpperCase(Locale.ROOT));
+            }
         }
         if (e.getHousekeeper() != null) {
             d.setHousekeeperId(e.getHousekeeper().getId());
             d.setHousekeeperName(e.getHousekeeper().getFullName());
         }
         d.setStatus(e.getStatus());
-        d.setNotes(e.getNotes());
         d.setCreatedAt(e.getCreatedAt());
         d.setCompletedAt(e.getCompletedAt());
         return d;
@@ -73,6 +77,7 @@ public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
                 : new CleaningTaskEntity();
 
         if (d.getId() != null) e.setId(d.getId());
+        e.setReservationId(d.getReservationId());
         if (d.getRoomId() != null) {
             RoomEntity rm = roomRepository.findById(d.getRoomId()).orElse(null);
             e.setRoom(rm);
@@ -82,7 +87,7 @@ public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
             e.setHousekeeper(u);
         }
         e.setStatus(d.getStatus());
-        e.setNotes(d.getNotes());
+        if (d.getCreatedAt() != null) e.setCreatedAt(d.getCreatedAt());
         e.setCompletedAt(d.getCompletedAt());
         return e;
     }

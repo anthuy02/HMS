@@ -1,156 +1,153 @@
-import React from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Brush, CircleCheck, Clock, RefreshCw } from 'lucide-react';
 import { serviceHkService } from '../../../api/services/serviceHk.service';
-import { StatusBadge } from '../../../components/common/StatusBadge';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { useNotification } from '../../../app/providers/NotificationProvider';
+import { Button } from '../../../components/common/Button';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { PageHeader } from '../../../components/common/PageHeader';
+import { StatusBadge } from '../../../components/common/StatusBadge';
+import type { CleaningTask } from '../../../types/room.types';
+import './HousekeepingBoardPage.css';
 
-export const HousekeepingBoardPage: React.FC = () => {
+const taskTimeFormat = new Intl.DateTimeFormat('vi-VN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Ho_Chi_Minh',
+});
+
+export function HousekeepingBoardPage() {
+  const { user, role } = useAuth();
+  const { notify } = useNotification();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const currentUserId = user?.id || 'u-donphong01';
-  const currentUserName = user?.fullName || 'Nhân viên Buồng phòng';
+  const isHousekeeper = role === 'HOUSEKEEPER';
+  const [taskToComplete, setTaskToComplete] = useState<CleaningTask | null>(null);
 
-  const { data: tasks = [], isLoading } = useQuery({
-    queryKey: ['cleaning-tasks'],
+  const tasksQuery = useQuery({
+    queryKey: ['cleaning-tasks', user?.id, role],
     queryFn: serviceHkService.getCleaningTasks,
   });
+  const openTasks = (tasksQuery.data ?? []).filter((task) => {
+    if (task.status !== 'PENDING' && task.status !== 'IN_PROGRESS') return false;
+    if (!isHousekeeper) return true;
+    return task.assignedHousekeeperId === user?.id || (task.status === 'PENDING' && !task.assignedHousekeeperId);
+  });
 
-  // Bước 1: PENDING -> IN_PROGRESS [BR-112]
-  const handleStartCleaning = async (taskId: string) => {
-    try {
-      await serviceHkService.startCleaningTask(taskId, currentUserId, currentUserName);
-      queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
-      alert('Đã nhận nhiệm vụ dọn phòng.');
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi bắt đầu dọn');
-    }
-  };
-
-  // Bước 2: IN_PROGRESS -> DONE & Room CLEANING -> AVAILABLE [BR-65, BR-112]
-  const handleCompleteCleaning = async (taskId: string, roomNumber: string) => {
-    if (!window.confirm(`Xác nhận hoàn tất dọn phòng ${roomNumber}? Phòng sẽ chuyển thẳng từ CLEANING sang AVAILABLE!`)) return;
-    try {
-      await serviceHkService.completeCleaningTask(taskId);
-      queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      alert(`Đã hoàn tất dọn phòng ${roomNumber}! Phòng đã sẵn sàng đón khách mới.`);
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi hoàn tất dọn');
-    }
-  };
+  const taskMutation = useMutation({
+    mutationFn: (task: CleaningTask) => {
+      if (!user || !isHousekeeper) throw new Error('Chỉ nhân viên buồng phòng có thể cập nhật nhiệm vụ.');
+      return task.status === 'PENDING'
+        ? serviceHkService.startCleaningTask(task.id, user.id, user.fullName)
+        : serviceHkService.completeCleaningTask(task.id, user.id);
+    },
+    onSuccess: async (_updatedTask, task) => {
+      const completed = task.status === 'IN_PROGRESS';
+      setTaskToComplete(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] }),
+        completed && queryClient.invalidateQueries({ queryKey: ['rooms'] }),
+      ]);
+      notify({
+        title: completed ? 'Đã hoàn tất dọn phòng' : 'Đã bắt đầu dọn phòng',
+        message: completed ? `Phòng ${task.roomNumber} đã sẵn sàng đón khách.` : `Bạn đang phụ trách phòng ${task.roomNumber}.`,
+        type: 'success',
+      });
+    },
+    onError: (error) => {
+      setTaskToComplete(null);
+      void queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
+      notify({
+        title: 'Không cập nhật được nhiệm vụ',
+        message: error.message,
+        type: 'error',
+      });
+    },
+  });
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      <div style={{ marginBottom: '22px' }}>
-        <h1
-          style={{
-            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
-            fontSize: '32px',
-            fontWeight: 700,
-            color: '#482e24',
-            lineHeight: 1.15,
-            margin: '0 0 6px 0',
-            letterSpacing: '-0.3px',
-          }}
-        >
-          Bảng Điều phối Nhiệm vụ Buồng phòng
-        </h1>
-        <p
-          style={{
-            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-            fontSize: '13.5px',
-            color: '#73675e',
-            margin: 0,
-          }}
-        >
-          Điều phối quy trình buồng phòng, giám sát dọn dẹp và kiểm soát trạng thái phòng sạch.
-        </p>
-      </div>
+    <div className="housekeeping-board">
+      <PageHeader
+        title="Công việc dọn phòng"
+        subtitle="Danh sách phòng cần dọn"
+        style={{ alignItems: 'center', borderBottom: '1px solid #e7dfd2', paddingBottom: '18px' }}
+        actions={
+          <Button
+            variant="secondary"
+            icon={<RefreshCw size={15} />}
+            disabled={tasksQuery.isFetching || taskMutation.isPending}
+            onClick={() => void tasksQuery.refetch()}
+          >
+            {tasksQuery.isFetching ? 'Đang làm mới…' : 'Làm mới'}
+          </Button>
+        }
+      />
 
-      {isLoading ? (
-        <div>Đang tải danh sách nhiệm vụ...</div>
-      ) : tasks.length === 0 ? (
-        <div style={{ padding: '32px', backgroundColor: '#fff', borderRadius: '10px', textAlign: 'center', color: '#16a34a', border: '1px solid #dcfce7' }}>
-          🎉 Hiện tại không có nhiệm vụ dọn phòng nào đang mở.
-        </div>
+      {tasksQuery.isPending ? (
+        <p className="housekeeping-board__message" role="status">Đang tải danh sách nhiệm vụ…</p>
+      ) : tasksQuery.isError ? (
+        <p className="housekeeping-board__message" role="alert">Không tải được danh sách nhiệm vụ. Bấm “Làm mới” để thử lại.</p>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
-          {tasks.map((task) => (
-            <div
-              key={task.id}
-              style={{
-                backgroundColor: '#fff',
-                borderRadius: '10px',
-                padding: '16px',
-                border: '1px solid #cbd5e1',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
-                  Phòng {task.roomNumber}
-                </span>
-                <StatusBadge status={task.status} />
-              </div>
-
-              <div style={{ fontSize: '13px', color: '#475569' }}>
-                <div>Mã nhiệm vụ: <b>{task.id}</b></div>
-                <div>Người phụ trách: <b>{task.assignedHousekeeperName || 'Chưa nhận việc'}</b></div>
-                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
-                  Khởi tạo: {new Date(task.createdAt).toLocaleString('vi-VN')}
-                </div>
-              </div>
-
-              <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #f1f5f9', display: 'flex', gap: '8px' }}>
-                {task.status === 'PENDING' && (
-                  <button
-                    onClick={() => handleStartCleaning(task.id)}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      backgroundColor: '#0284c7',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '6px',
-                      fontWeight: 600,
-                      fontSize: '12px',
-                    }}
-                  >
-                    ▶ Bước 1: Nhận việc &amp; Bắt đầu dọn (IN_PROGRESS)
-                  </button>
-                )}
-
-                {task.status === 'IN_PROGRESS' && (
-                  <button
-                    onClick={() => handleCompleteCleaning(task.id, task.roomNumber)}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      backgroundColor: '#16a34a',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '6px',
-                      fontWeight: 600,
-                      fontSize: '12px',
-                    }}
-                  >
-                    ✓ Bước 2: Hoàn tất dọn (DONE &rarr; AVAILABLE)
-                  </button>
-                )}
-
-                {task.status === 'DONE' && (
-                  <span style={{ fontSize: '12px', color: '#16a34a', fontWeight: 600 }}>
-                    Đã hoàn thành lúc: {new Date(task.completedAt || '').toLocaleTimeString('vi-VN')}
-                  </span>
-                )}
-              </div>
+        <section className="housekeeping-board__section" aria-labelledby="cleaning-tasks">
+          <h2 id="cleaning-tasks">Phòng cần dọn <span>{openTasks.length}</span></h2>
+          {openTasks.length === 0 ? (
+            <p className="housekeeping-board__message">Hiện chưa có phòng cần dọn.</p>
+          ) : (
+            <div className="housekeeping-board__grid">
+              {openTasks.map((task) => {
+                const inProgress = task.status === 'IN_PROGRESS';
+                const createdAt = task.createdAt ? new Date(task.createdAt) : null;
+                return (
+                  <article key={task.id} className="housekeeping-board__card">
+                    <div className="housekeeping-board__card-heading">
+                      <h3>
+                        Phòng {task.roomNumber}
+                        {task.roomType && <span>{task.roomType}</span>}
+                      </h3>
+                      <StatusBadge status={task.status} />
+                    </div>
+                    {createdAt && Number.isFinite(createdAt.getTime()) && (
+                      <p className="housekeeping-board__meta">
+                        <Clock size={14} aria-hidden="true" />
+                        Tạo lúc <time dateTime={task.createdAt}>{taskTimeFormat.format(createdAt)}</time>
+                      </p>
+                    )}
+                    {!isHousekeeper && task.assignedHousekeeperName && (
+                      <p className="housekeeping-board__meta">Phụ trách: {task.assignedHousekeeperName}</p>
+                    )}
+                    {isHousekeeper && (
+                      <div className="housekeeping-board__actions">
+                        <Button
+                          variant={inProgress ? 'primary' : 'secondary'}
+                          icon={inProgress ? <CircleCheck size={16} /> : <Brush size={16} />}
+                          disabled={taskMutation.isPending}
+                          onClick={() => inProgress ? setTaskToComplete(task) : taskMutation.mutate(task)}
+                        >
+                          {inProgress ? 'Đánh dấu đã dọn xong' : 'Nhận & Bắt đầu dọn'}
+                        </Button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          )}
+        </section>
+      )}
+
+      {taskToComplete && (
+        <ConfirmModal
+          isOpen
+          title={`Hoàn tất dọn phòng ${taskToComplete.roomNumber}`}
+          message="Xác nhận phòng đã dọn xong và sẵn sàng đón khách mới?"
+          confirmText="Xác nhận đã dọn xong"
+          isLoading={taskMutation.isPending}
+          onConfirm={() => taskMutation.mutate(taskToComplete)}
+          onCancel={() => {
+            if (!taskMutation.isPending) setTaskToComplete(null);
+          }}
+        />
       )}
     </div>
   );
-};
+}

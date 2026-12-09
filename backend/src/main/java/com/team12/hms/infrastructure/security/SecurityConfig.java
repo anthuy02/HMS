@@ -47,8 +47,11 @@ public class SecurityConfig {
                 // Manager & Admin executive reports (BR-124: RECEPTIONIST forbidden 403)
                 .requestMatchers("/reports/revenue", "/api/reports/revenue").hasAnyRole("ADMIN", "MANAGER")
 
-                // All other endpoints require authentication
-                .anyRequest().authenticated()
+                .requestMatchers(HttpMethod.GET, "/cleaning-tasks", "/api/cleaning-tasks")
+                    .hasAnyRole("HOUSEKEEPER", "ADMIN", "MANAGER", "RECEPTIONIST")
+                .requestMatchers(HttpMethod.PATCH, "/cleaning-tasks/*/status", "/api/cleaning-tasks/*/status")
+                    .hasRole("HOUSEKEEPER")
+                .anyRequest().hasAnyRole("ADMIN", "MANAGER", "RECEPTIONIST")
             )
             .addFilterBefore(tokenAuthFilter, UsernamePasswordAuthenticationFilter.class);
 

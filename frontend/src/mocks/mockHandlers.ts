@@ -965,6 +965,45 @@ export const mockHandlers = {
     return mockDb.getCatalog();
   },
 
+  saveCatalogItem: async (
+    item: ServiceCatalogItem,
+    role: Role,
+    existingCode?: string,
+  ): Promise<ServiceCatalogItem> => {
+    if (role !== 'ADMIN') {
+      throw new Error('Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
+    }
+
+    const catalog = mockDb.getCatalog();
+    const current = catalog.find((entry) => entry.code === existingCode);
+    if (existingCode !== undefined && !current) {
+      throw new Error('Không tìm thấy dịch vụ cần cập nhật.');
+    }
+
+    const code = current?.code ?? item.code.trim();
+    const category = current?.category ?? item.category;
+    const name = item.name.trim();
+    if (!/^[A-Za-z0-9]{2,10}$/.test(code)) {
+      throw new Error('Mã dịch vụ phải có từ 2 đến 10 ký tự chữ hoặc số.');
+    }
+    if (!current && catalog.some((entry) => entry.code.toLowerCase() === code.toLowerCase())) {
+      throw new Error('Mã dịch vụ này đã tồn tại.');
+    }
+    if (!name || name.length > 100) {
+      throw new Error('Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+    }
+    if (category !== 'MINIBAR' && category !== 'LAUNDRY') {
+      throw new Error('Loại dịch vụ phải là Minibar hoặc Giặt ủi.');
+    }
+    if (!Number.isInteger(item.unitPrice) || item.unitPrice < 1 || item.unitPrice > 5_000_000) {
+      throw new Error('Đơn giá phải là số nguyên từ 1 đến 5.000.000 ₫.');
+    }
+
+    const saved = { code, name, category, unitPrice: item.unitPrice, active: item.active };
+    mockDb.saveCatalog(current ? catalog.map((entry) => entry.code === code ? saved : entry) : [...catalog, saved]);
+    return saved;
+  },
+
   orderService: async (roomNumber: string, itemCode: string, quantity: number): Promise<Invoice> => {
     const rooms = mockDb.getRooms();
     const room = rooms.find((r) => r.roomNumber === roomNumber);
@@ -1066,13 +1105,20 @@ export const mockHandlers = {
 
   // Quản lý nhiệm vụ dọn phòng vòng đời 2 bước (BR-111, BR-112)
   getCleaningTasks: async (): Promise<CleaningTask[]> => {
-    return mockDb.getCleaningTasks();
+    const roomTypes = new Map(mockDb.getRooms().map((room) => [room.id, room.type]));
+    return mockDb.getCleaningTasks().map((task) => ({
+      ...task,
+      roomType: roomTypes.get(task.roomId) ?? task.roomType,
+    }));
   },
 
   startCleaningTask: async (taskId: string, housekeeperId: string, housekeeperName: string): Promise<CleaningTask> => {
     const tasks = mockDb.getCleaningTasks();
     const task = tasks.find((t) => t.id === taskId);
     if (!task) throw new Error('Nhiệm vụ không tồn tại.');
+    if (task.assignedHousekeeperId && task.assignedHousekeeperId !== housekeeperId) {
+      throw new Error('Nhiệm vụ đã được giao cho nhân viên khác.');
+    }
 
     if (task.status !== 'PENDING') {
       throw new Error(`Quy tắc [BR-112]: Chỉ nhiệm vụ PENDING mới có thể chuyển sang IN_PROGRESS (Hiện tại: ${task.status}).`);
@@ -1086,10 +1132,13 @@ export const mockHandlers = {
     return task;
   },
 
-  completeCleaningTask: async (taskId: string): Promise<{ task: CleaningTask; room: Room }> => {
+  completeCleaningTask: async (taskId: string, housekeeperId: string): Promise<{ task: CleaningTask; room: Room }> => {
     const tasks = mockDb.getCleaningTasks();
     const task = tasks.find((t) => t.id === taskId);
     if (!task) throw new Error('Nhiệm vụ không tồn tại.');
+    if (task.assignedHousekeeperId !== housekeeperId) {
+      throw new Error('Chỉ nhân viên đang phụ trách mới có thể hoàn thành nhiệm vụ.');
+    }
 
     if (task.status !== 'IN_PROGRESS') {
       throw new Error(`Quy tắc [BR-112]: Chỉ nhiệm vụ IN_PROGRESS mới có thể chuyển sang DONE (Hiện tại: ${task.status}). Không nhảy bước!`);
@@ -1098,6 +1147,7 @@ export const mockHandlers = {
     const rooms = mockDb.getRooms();
     const room = rooms.find((r) => r.id === task.roomId);
     if (!room) throw new Error('Phòng không tồn tại.');
+    if (room.status !== 'CLEANING') throw new Error('Phòng không còn ở trạng thái chờ dọn.');
 
     // Chuyển bước 2: IN_PROGRESS -> DONE & Phòng từ CLEANING -> AVAILABLE (BR-65, BR-112)
     task.status = 'DONE';

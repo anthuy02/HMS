@@ -1,11 +1,12 @@
 import React from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
 export const Forbidden403Page: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  if (user?.role === 'HOUSEKEEPER') return <Navigate to="/housekeeping" replace />;
   const deniedUrl = (location.state as any)?.deniedUrl || 'trang này';
 
   return (

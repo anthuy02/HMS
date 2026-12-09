@@ -40,7 +40,7 @@ export const LuxuryInput: React.FC<LuxuryInputProps> = ({
   return (
     <div style={containerStyle}>
       {label && (
-        <label style={fieldLabelStyle}>
+        <label htmlFor={rest.id} style={fieldLabelStyle}>
           {label} {requiredMark && <span style={{ color: '#ba1a1a' }}>*</span>}
         </label>
       )}
@@ -188,7 +188,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
   return (
     <div ref={containerRef} style={{ position: 'relative', ...containerStyle }}>
       {label && (
-        <label style={fieldLabelStyle}>
+        <label htmlFor={id} style={fieldLabelStyle}>
           {label} {requiredMark && <span style={{ color: '#ba1a1a' }}>*</span>}
         </label>
       )}

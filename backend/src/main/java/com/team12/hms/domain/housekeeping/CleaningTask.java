@@ -10,6 +10,8 @@ public class CleaningTask {
     private UUID id;
     private UUID roomId;
     private String roomNumber;
+    private String roomType;
+    private UUID reservationId;
     private UUID housekeeperId;
     private String housekeeperName;
     private String status;
@@ -25,6 +27,10 @@ public class CleaningTask {
     public void setRoomId(UUID roomId) { this.roomId = roomId; }
     public String getRoomNumber() { return roomNumber; }
     public void setRoomNumber(String roomNumber) { this.roomNumber = roomNumber; }
+    public String getRoomType() { return roomType; }
+    public void setRoomType(String roomType) { this.roomType = roomType; }
+    public UUID getReservationId() { return reservationId; }
+    public void setReservationId(UUID reservationId) { this.reservationId = reservationId; }
     public UUID getHousekeeperId() { return housekeeperId; }
     public void setHousekeeperId(UUID housekeeperId) { this.housekeeperId = housekeeperId; }
     public String getHousekeeperName() { return housekeeperName; }

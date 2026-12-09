@@ -23,7 +23,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: '16px',
-        marginBottom: '28px',
+        marginBottom: '22px',
         ...style,
       }}
     >
@@ -35,9 +35,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
               fontSize: '32px',
               fontWeight: 700,
               color: '#482e24',
-              lineHeight: 1.25,
+              lineHeight: 1.15,
               margin: 0,
-              letterSpacing: '-0.2px',
+              letterSpacing: '-0.3px',
             }}
           >
             {title}
@@ -64,9 +64,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           <p
             style={{
               fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-              fontSize: '14px',
+              fontSize: '13.5px',
               color: '#73675e',
-              marginTop: '6px',
               lineHeight: 1.5,
               margin: '6px 0 0 0',
             }}

@@ -88,8 +88,8 @@ public class StayAppService implements StayUseCase {
         CleaningTask task = new CleaningTask();
         task.setRoomId(room.getId());
         task.setRoomNumber(room.getRoomNumber());
+        task.setReservationId(res.getId());
         task.setStatus("PENDING");
-        task.setNotes("Dọn dẹp sau khi khách check-out " + res.getReservationCode());
         task.setCreatedAt(clockProvider.now());
         cleaningTaskPort.save(task);
 
@@ -112,7 +112,7 @@ public class StayAppService implements StayUseCase {
         invoice.setAmountDue(calc.amountDue());
         invoice.setStatus("ISSUED");
         invoice.setIssuedAt(clockProvider.now());
-        invoicePort.save(invoice);
+        Invoice savedInvoice = invoicePort.save(invoice);
 
         res.setStatus("CHECKED_OUT");
         res.setActualCheckOutTime(clockProvider.now());
@@ -121,6 +121,7 @@ public class StayAppService implements StayUseCase {
         return Map.of(
             "reservationCode", res.getReservationCode(),
             "status", "CHECKED_OUT",
+            "invoiceId", savedInvoice.getId(),
             "invoiceNumber", invoice.getInvoiceNumber(),
             "totalAmount", calc.totalAmount(),
             "amountDue", calc.amountDue(),

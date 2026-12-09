@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { serviceHkService } from '../../../api/services/serviceHk.service';
+import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { roomService } from '../../../api/services/room.service';
 import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
@@ -25,8 +25,9 @@ export const RoomServiceOrderPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const { data: catalog = [] } = useQuery({
-    queryKey: ['services-catalog'],
+    queryKey: serviceCatalogQueryKey,
     queryFn: serviceHkService.getCatalogItems,
+    select: (items) => items.filter((item) => item.active),
   });
 
   const { data: rooms = [] } = useQuery({
