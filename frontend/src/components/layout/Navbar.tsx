@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, Trash2, Settings, LogOut, ChevronDown } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, Settings, LogOut, ChevronDown, Crown } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useNotification, NotificationType } from '../../app/providers/NotificationProvider';
 import { Role } from '../../types/rbac.types';
@@ -58,6 +58,7 @@ export const Navbar: React.FC = () => {
   }, []);
 
   const currentRole: Role = role || user?.role || 'ADMIN';
+  const isHousekeeper = currentRole === 'HOUSEKEEPER';
   const displayName = user?.fullName || (currentRole === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên HMS');
   const initials = getInitials(user?.fullName, currentRole);
 
@@ -71,15 +72,35 @@ export const Navbar: React.FC = () => {
         padding: '0 28px',
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'flex-end',
+        justifyContent: isHousekeeper ? 'space-between' : 'flex-end',
+        gap: '12px',
         position: 'sticky',
         top: 0,
         zIndex: 50,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center' }}>
-        {/* Notification Bell Button */}
-        <div style={{ position: 'relative' }} ref={notifRef}>
+      {isHousekeeper && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div style={{
+            width: '36px', height: '36px', borderRadius: '9px', backgroundColor: '#482e24',
+            color: '#f8f5ec', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+          }}>
+            <Crown size={19} aria-hidden="true" />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: '#95785c', fontSize: '11px', fontWeight: 700, lineHeight: 1.2 }}>HMS Hotel</div>
+            <div style={{
+              color: '#482e24', fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
+              fontWeight: 700, fontSize: '21px', lineHeight: 1.15,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            }}>
+              Công việc dọn phòng
+            </div>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+        {!isHousekeeper && <div style={{ position: 'relative' }} ref={notifRef}>
           <button
             type="button"
             onClick={() => {
@@ -293,17 +314,17 @@ export const Navbar: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Vertical Divider */}
-        <div
+        {!isHousekeeper && <div
           style={{
             width: '1px',
             height: '26px',
             backgroundColor: '#ddd5c7',
             margin: '0 14px',
           }}
-        />
+        />}
 
         {/* Redesigned User Avatar & Profile Trigger */}
         <div style={{ position: 'relative' }} ref={dropdownRef}>
@@ -377,11 +398,11 @@ export const Navbar: React.FC = () => {
                   color: '#301910',
                 }}
               >
-                {currentRole === 'ADMIN' ? 'Admin' : displayName}
+                {isHousekeeper ? user?.username : currentRole === 'ADMIN' ? 'Admin' : displayName}
               </div>
-              <div style={{ fontSize: '11px', color: '#8c7a6b', fontWeight: 500 }}>
+              {!isHousekeeper && <div style={{ fontSize: '11px', color: '#8c7a6b', fontWeight: 500 }}>
                 {ROLE_LABELS[currentRole]}
-              </div>
+              </div>}
             </div>
 
             <ChevronDown
@@ -464,7 +485,7 @@ export const Navbar: React.FC = () => {
               </div>
 
               {/* Quick Role Switcher */}
-              <div style={{ marginBottom: '12px' }}>
+              {!isHousekeeper && import.meta.env.VITE_USE_MOCK !== 'false' && <div style={{ marginBottom: '12px' }}>
                 <LuxurySelect
                   label="Đổi vai trò thử nghiệm"
                   value={currentRole}
@@ -485,10 +506,10 @@ export const Navbar: React.FC = () => {
                     { value: 'HOUSEKEEPER', label: 'Buồng phòng' },
                   ]}
                 />
-              </div>
+              </div>}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <button
+                {!isHousekeeper && <button
                   type="button"
                   onClick={() => {
                     setDropdownOpen(false);
@@ -511,7 +532,7 @@ export const Navbar: React.FC = () => {
                 >
                   <Settings size={14} color="#95785c" />
                   Tài khoản &amp; Cài đặt hệ thống
-                </button>
+                </button>}
 
                 <button
                   type="button"

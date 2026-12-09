@@ -10,6 +10,7 @@ interface ConfirmModalProps {
   confirmText?: string;
   cancelText?: string;
   isDangerous?: boolean;
+  isLoading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -22,6 +23,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   confirmText = 'Xác nhận',
   cancelText = 'Hủy bỏ',
   isDangerous = false,
+  isLoading = false,
   onConfirm,
   onCancel,
 }) => {
@@ -34,10 +36,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       maxWidth="460px"
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel} disabled={isLoading}>
             {cancelText}
           </Button>
-          <Button variant={isDangerous ? 'danger' : 'primary'} onClick={onConfirm}>
+          <Button variant={isDangerous ? 'danger' : 'primary'} onClick={onConfirm} isLoading={isLoading}>
             {confirmText}
           </Button>
         </>

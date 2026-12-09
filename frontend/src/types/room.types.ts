@@ -25,10 +25,11 @@ export interface CleaningTask {
   id: string;
   roomId: string;
   roomNumber: string;
-  reservationId: string;
+  roomType?: RoomType;
+  reservationId?: string;
   assignedHousekeeperId?: string;
   assignedHousekeeperName?: string;
   status: CleaningTaskStatus;
-  createdAt: string;
+  createdAt?: string;
   completedAt?: string;
 }

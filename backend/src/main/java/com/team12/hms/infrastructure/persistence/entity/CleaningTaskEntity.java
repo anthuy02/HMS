@@ -9,6 +9,7 @@ import java.util.UUID;
 public class CleaningTaskEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
+    @Column(name = "task_id")
     private UUID id;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -16,13 +17,17 @@ public class CleaningTaskEntity {
     private RoomEntity room;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "assigned_to_user_id")
+    @JoinColumn(name = "assigned_housekeeper_id")
     private UserEntity assignedTo;
+
+    @Column(name = "reservation_id", nullable = false)
+    private UUID reservationId;
 
     @Column(nullable = false, length = 20)
     private String status = "PENDING";
 
-    private String notes;
+    @Version
+    private long version;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -40,8 +45,8 @@ public class CleaningTaskEntity {
     public void setAssignedTo(UserEntity assignedTo) { this.assignedTo = assignedTo; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
-    public String getNotes() { return notes; }
-    public void setNotes(String notes) { this.notes = notes; }
+    public UUID getReservationId() { return reservationId; }
+    public void setReservationId(UUID reservationId) { this.reservationId = reservationId; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getCompletedAt() { return completedAt; }

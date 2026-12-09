@@ -1,17 +1,19 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { ConciergeBell } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
 
 interface SidebarMenuItem {
   to: string;
   label: string;
-  iconType: 'dashboard' | 'calendar' | 'door' | 'bed' | 'users' | 'receipt' | 'chart' | 'settings' | 'broom';
+  iconType: 'dashboard' | 'calendar' | 'door' | 'bed' | 'service' | 'users' | 'receipt' | 'chart' | 'settings' | 'broom';
   roles: string[];
 }
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
   const currentRole = user?.role || 'ADMIN';
+  const isHousekeeper = currentRole === 'HOUSEKEEPER';
   const location = useLocation();
 
   const menuItems: SidebarMenuItem[] = [
@@ -19,16 +21,12 @@ export const Sidebar: React.FC = () => {
     { to: '/reservations', label: 'Đặt phòng', iconType: 'calendar', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
     { to: '/front-desk', label: 'Check-in & Check-out', iconType: 'door', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
     { to: '/rooms', label: 'Phòng', iconType: 'bed', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER'] },
+    { to: '/services', label: 'Dịch vụ', iconType: 'service', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
     { to: '/users', label: 'Nhân viên', iconType: 'users', roles: ['ADMIN'] },
     { to: '/billing', label: 'Hóa đơn / Quyết toán', iconType: 'receipt', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
     { to: '/reports', label: 'Báo cáo', iconType: 'chart', roles: ['ADMIN', 'MANAGER'] },
     { to: '/system-settings', label: 'Cài đặt', iconType: 'settings', roles: ['ADMIN'] },
   ];
-
-  // If role is HOUSEKEEPER, provide Buồng phòng item
-  const extraItems: SidebarMenuItem[] = currentRole === 'HOUSEKEEPER' ? [
-    { to: '/housekeeping', label: 'Nhiệm vụ buồng phòng', iconType: 'broom', roles: ['HOUSEKEEPER'] },
-  ] : [];
 
   const renderIcon = (type: string, isActive: boolean) => {
     const strokeColor = isActive ? '#ffffff' : '#ac9d8f';
@@ -73,6 +71,8 @@ export const Sidebar: React.FC = () => {
             <path d="M6 8v4" />
           </svg>
         );
+      case 'service':
+        return <ConciergeBell size={18} color={strokeColor} strokeWidth={1.8} aria-hidden="true" />;
       case 'users':
         return (
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={strokeColor} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -235,45 +235,50 @@ export const Sidebar: React.FC = () => {
           msOverflowStyle: 'none',
         }}
       >
-        {[...menuItems, ...extraItems].map((item) => {
+        {menuItems.map((item) => {
           const isAllowed = item.roles.includes(currentRole);
+          const to = isHousekeeper && item.to === '/rooms' ? '/housekeeping' : item.to;
           const isOverviewActive = item.to === '/' && (location.pathname === '/' || location.pathname === '/overview');
+          const content = (active: boolean) => (
+            <>
+              <span style={{ display: 'inline-flex', alignItems: 'center', width: '20px', justifyContent: 'center' }}>
+                {renderIcon(item.iconType, active)}
+              </span>
+              <span style={{ flex: 1 }}>{item.label}</span>
+            </>
+          );
+          const itemStyle = (active: boolean, allowed: boolean): React.CSSProperties => ({
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+            fontSize: '13.5px',
+            fontWeight: active ? 600 : 500,
+            textDecoration: 'none',
+            color: active ? '#ffffff' : allowed || isHousekeeper ? '#ac9d8f' : '#644d42',
+            backgroundColor: active ? '#5d3d32' : 'transparent',
+            transition: 'all 0.15s ease-in-out',
+            opacity: allowed ? 1 : isHousekeeper ? 0.8 : 0.4,
+            cursor: allowed ? 'pointer' : 'not-allowed',
+          });
+
+          if (isHousekeeper && to !== '/housekeeping') {
+            return (
+              <span key={item.to} role="link" aria-disabled="true" style={itemStyle(false, false)}>
+                {content(false)}
+              </span>
+            );
+          }
 
           return (
             <NavLink
               key={item.to}
-              to={item.to}
-              style={({ isActive }) => {
-                const active = isActive || isOverviewActive;
-                return {
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-                  fontSize: '13.5px',
-                  fontWeight: active ? 600 : 500,
-                  textDecoration: 'none',
-                  color: active ? '#ffffff' : isAllowed ? '#ac9d8f' : '#644d42',
-                  backgroundColor: active ? '#5d3d32' : 'transparent',
-                  transition: 'all 0.15s ease-in-out',
-                  opacity: isAllowed ? 1 : 0.4,
-                  cursor: isAllowed ? 'pointer' : 'not-allowed',
-                };
-              }}
+              to={to}
+              style={({ isActive }) => itemStyle(isActive || isOverviewActive, isAllowed)}
             >
-              {({ isActive }) => {
-                const active = isActive || isOverviewActive;
-                return (
-                  <>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', width: '20px', justifyContent: 'center' }}>
-                      {renderIcon(item.iconType, active)}
-                    </span>
-                    <span style={{ flex: 1 }}>{item.label}</span>
-                  </>
-                );
-              }}
+              {({ isActive }) => content(isActive || isOverviewActive)}
             </NavLink>
           );
         })}

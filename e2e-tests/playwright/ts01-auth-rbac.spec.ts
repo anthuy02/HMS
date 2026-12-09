@@ -42,6 +42,9 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
     await page.waitForURL((url) => !url.pathname.includes('/login'));
 
     await page.goto('/reports');
-    await expect(page.locator('h2')).toContainText('Truy cập Bị từ chối');
+    await expect(page).toHaveURL(/\/housekeeping$/);
+    await expect(page.getByRole('heading', { name: 'Công việc dọn phòng' })).toBeVisible();
+    await expect(page.locator('aside')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /Báo cáo/i })).toHaveCount(0);
   });
 });

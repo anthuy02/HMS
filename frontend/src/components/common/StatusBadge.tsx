@@ -13,6 +13,8 @@ interface StatusBadgeProps {
     | 'UNPAID'
     | 'PARTIALLY_PAID'
     | 'PAID'
+    | 'MINIBAR'
+    | 'LAUNDRY'
     | 'DRAFT'
     | 'ISSUED';
 }
@@ -29,6 +31,10 @@ const statusConfig: Record<string, { label: string; bg: string; color: string; b
   PENDING: { label: 'Chờ dọn', bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
   IN_PROGRESS: { label: 'Đang dọn', bg: '#e0f2fe', color: '#0284c7', border: '#7dd3fc' },
   DONE: { label: 'Đã hoàn tất', bg: '#dcfce7', color: '#16a34a', border: '#86efac' },
+
+  // Danh mục dịch vụ
+  MINIBAR: { label: 'MINIBAR', bg: '#e0ebff', color: '#244ba8', border: '#d4e2ff' },
+  LAUNDRY: { label: 'LAUNDRY', bg: '#e0f4eb', color: '#126445', border: '#cbe7da' },
 
   // Đơn đặt phòng
   CONFIRMED: { label: 'Đã xác nhận', bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },

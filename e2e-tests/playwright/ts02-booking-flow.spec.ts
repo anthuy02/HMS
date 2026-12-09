@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('TS02: Vòng đời Khách & Trạng thái Phòng (BR01 -> BR08, BR-65, BR-112)', () => {
-  test('Quy trình khép kín: Đặt phòng -> Check-in -> Dịch vụ/Hư hại -> Check-out (CLEANING) -> Nhiệm vụ Buồng phòng -> Hoàn tất (AVAILABLE)', async ({ page }) => {
+  test('Truy cập các màn hình lễ tân và hoàn tất nhiệm vụ buồng phòng', async ({ page }) => {
     // 1. Đăng nhập với quyền Lễ tân letan01
     await page.goto('/login');
     await page.fill('input[name="username"]', 'letan01');
@@ -27,9 +27,29 @@ test.describe('TS02: Vòng đời Khách & Trạng thái Phòng (BR01 -> BR08, B
     await expect(page.locator('h1')).toContainText('Gọi Dịch vụ Phòng & Báo hỏng Hư hại');
     await expect(page.locator('text=Bồi thường Hư hao')).toBeVisible();
 
-    // 5. Đến Bảng Điều phối Buồng phòng [F06 - HOUSEKEEPER] với vòng đời 2 bước
+    // 5. Lễ tân xem danh sách nhiệm vụ buồng phòng
     await page.goto('/housekeeping');
-    await expect(page.locator('h1')).toContainText('Bảng Điều phối Nhiệm vụ Buồng phòng');
+    await expect(page.getByRole('heading', { name: 'Công việc dọn phòng' })).toBeVisible();
     await expect(page.locator('text=Chờ dọn').first()).toBeVisible();
+
+    // 6. Nhân viên buồng phòng nhận phòng và xác nhận đã dọn xong
+    await page.goto('/login');
+    await page.fill('input[name="username"]', 'donphong01');
+    await page.fill('input[type="password"]', 'Hotel@2026');
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(/\/housekeeping$/);
+
+    const task = page.getByRole('article').filter({ hasText: 'Phòng 202' });
+    await task.getByRole('button', { name: 'Nhận & Bắt đầu dọn' }).click();
+    await expect(task.getByText('Đang dọn', { exact: true })).toBeVisible();
+    await task.getByRole('button', { name: 'Đánh dấu đã dọn xong' }).click();
+    await page.getByRole('button', { name: 'Xác nhận đã dọn xong' }).click();
+    await expect(task).toHaveCount(0);
+
+    const roomStatus = await page.evaluate(() => {
+      const rooms = JSON.parse(localStorage.getItem('hms_mock_v12_rooms') || '[]');
+      return rooms.find((room: { roomNumber: string }) => room.roomNumber === '202')?.status;
+    });
+    expect(roomStatus).toBe('AVAILABLE');
   });
 });

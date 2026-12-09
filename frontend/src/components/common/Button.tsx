@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'gold' | 'outline' | 'danger' | 'ghost';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -51,6 +51,12 @@ export const Button: React.FC<ButtonProps> = ({
       borderRadius: '10px',
       gap: '10px',
     },
+    icon: {
+      padding: '6px',
+      height: '30px',
+      width: '30px',
+      borderRadius: '4px',
+    },
   };
 
   // Base luxury color styles based on Figma
@@ -92,8 +98,8 @@ export const Button: React.FC<ButtonProps> = ({
         };
       case 'ghost':
         return {
-          backgroundColor: isHovered && !disabled ? 'rgba(72, 46, 36, 0.06)' : 'transparent',
-          color: '#482e24',
+          backgroundColor: isHovered && !disabled ? (size === 'icon' ? '#ede5d8' : 'rgba(72, 46, 36, 0.06)') : 'transparent',
+          color: size === 'icon' ? '#6d5b52' : '#482e24',
           border: '1px solid transparent',
         };
       default:
@@ -110,7 +116,7 @@ export const Button: React.FC<ButtonProps> = ({
     cursor: disabled || isLoading ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.55 : 1,
     transition: 'all 0.18s ease-in-out',
-    width: fullWidth ? '100%' : 'auto',
+    width: fullWidth ? '100%' : sizeStyles[size].width ?? 'auto',
     whiteSpace: 'nowrap',
     textDecoration: 'none',
     boxSizing: 'border-box',

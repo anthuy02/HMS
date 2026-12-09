@@ -1,0 +1,85 @@
+.housekeeping-board {
+  max-width: 1400px;
+  margin-inline: auto;
+}
+
+.housekeeping-board__section h2,
+.housekeeping-board__card h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: #362118;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.housekeeping-board__section h2 {
+  margin-bottom: 14px;
+}
+
+.housekeeping-board__section h2 span,
+.housekeeping-board__card h3 span {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #ede5d8;
+  color: #73583d;
+  font-size: 11px;
+}
+
+.housekeeping-board__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.housekeeping-board__card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 150px;
+  padding: 22px;
+  border: 1px solid #e7dfd2;
+  border-radius: 10px;
+}
+
+.housekeeping-board__card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.housekeeping-board__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: #73675e;
+  font-size: 13px;
+}
+
+.housekeeping-board__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid #e7dfd2;
+}
+
+.housekeeping-board__message {
+  margin: 0;
+  padding: 18px;
+  border: 1px solid #e7dfd2;
+  border-radius: 10px;
+  color: #73675e;
+  font-size: 13px;
+}
+
+@media (max-width: 960px) {
+  .housekeeping-board__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

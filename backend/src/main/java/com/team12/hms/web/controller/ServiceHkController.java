@@ -1,9 +1,11 @@
 package com.team12.hms.web.controller;
 
 import com.team12.hms.application.port.in.ServiceHkUseCase;
+import com.team12.hms.domain.auth.User;
 import com.team12.hms.domain.housekeeping.CleaningTask;
 import com.team12.hms.web.dto.HousekeepingDtos;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -37,8 +39,8 @@ public class ServiceHkController {
     }
 
     @GetMapping("/cleaning-tasks")
-    public ResponseEntity<List<HousekeepingDtos.CleaningTaskDto>> getCleaningTasks() {
-        List<HousekeepingDtos.CleaningTaskDto> dtoList = serviceHkUseCase.getAllTasks().stream()
+    public ResponseEntity<List<HousekeepingDtos.CleaningTaskDto>> getCleaningTasks(@AuthenticationPrincipal User actor) {
+        List<HousekeepingDtos.CleaningTaskDto> dtoList = serviceHkUseCase.getTasks(actor).stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());
         return ResponseEntity.ok(dtoList);
@@ -47,9 +49,10 @@ public class ServiceHkController {
     @PatchMapping("/cleaning-tasks/{id}/status")
     public ResponseEntity<HousekeepingDtos.CleaningTaskDto> updateStatus(
             @PathVariable UUID id,
-            @RequestBody HousekeepingDtos.UpdateTaskStatusRequest req) {
+            @RequestBody HousekeepingDtos.UpdateTaskStatusRequest req,
+            @AuthenticationPrincipal User actor) {
 
-        CleaningTask task = serviceHkUseCase.updateTaskStatus(id, req.status());
+        CleaningTask task = serviceHkUseCase.updateTaskStatus(id, req.status(), actor);
         return ResponseEntity.ok(toDto(task));
     }
 
@@ -58,10 +61,14 @@ public class ServiceHkController {
                 t.getId(),
                 t.getRoomId(),
                 t.getRoomNumber(),
+                t.getRoomType(),
+                t.getReservationId(),
                 t.getHousekeeperId(),
                 t.getHousekeeperName(),
                 t.getStatus(),
-                t.getNotes()
+                t.getNotes(),
+                t.getCreatedAt(),
+                t.getCompletedAt()
         );
     }
 }

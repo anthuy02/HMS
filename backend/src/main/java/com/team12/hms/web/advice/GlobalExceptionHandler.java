@@ -2,6 +2,7 @@ package com.team12.hms.web.advice;
 
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -31,5 +32,10 @@ public class GlobalExceptionHandler {
                 "message", ex.getMessage(),
                 "timestamp", Instant.now().toString()
         ));
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleConcurrentUpdate() {
+        return handleConflict(new IllegalStateTransitionException("Dữ liệu vừa được cập nhật. Vui lòng tải lại và thử lại."));
     }
 }

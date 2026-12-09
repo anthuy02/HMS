@@ -54,6 +54,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (credentials: LoginCredentials) => {
     const res = await authService.login(credentials);
+    localStorage.setItem('currentUser', JSON.stringify(res.user));
+    localStorage.setItem('token', res.token);
     setUser(res.user);
     setToken(res.token);
   };
@@ -71,7 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchRole = (newRole: Role) => {
-    if (!user) return;
+    if (!user || user.role === 'HOUSEKEEPER' || import.meta.env.VITE_USE_MOCK === 'false') return;
     const updated = { ...user, role: newRole };
     setUser(updated);
     localStorage.setItem('currentUser', JSON.stringify(updated));

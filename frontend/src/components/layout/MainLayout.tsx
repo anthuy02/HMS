@@ -1,9 +1,15 @@
 import React from 'react';
-import { Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '../../app/providers/AuthProvider';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 
 export const MainLayout: React.FC = () => {
+  const { role } = useAuth();
+  const { pathname } = useLocation();
+  const isHousekeeper = role === 'HOUSEKEEPER';
+  const redirectToHousekeeping = isHousekeeper && pathname.replace(/\/$/, '') !== '/housekeeping';
+
   return (
     <div
       style={{
@@ -16,13 +22,13 @@ export const MainLayout: React.FC = () => {
       }}
     >
       {/* 1. Independent Fixed Sidebar (Position Fixed, 100vh, never stretches with content) */}
-      <Sidebar />
+      {!isHousekeeper && <Sidebar />}
 
       {/* 2. Main Content Wrapper: Offset by Sidebar width, fixed 100vh with internal scroll */}
       <div
         style={{
-          marginLeft: '260px',
-          width: 'calc(100vw - 260px)',
+          marginLeft: isHousekeeper ? 0 : '260px',
+          width: isHousekeeper ? '100%' : 'calc(100vw - 260px)',
           height: '100vh',
           display: 'flex',
           flexDirection: 'column',
@@ -34,13 +40,15 @@ export const MainLayout: React.FC = () => {
         <main
           style={{
             flex: 1,
+            minHeight: 0,
             overflowY: 'auto',
+            scrollbarGutter: 'stable',
             padding: '24px 32px',
             backgroundColor: '#f8f5ec',
             color: '#482e24',
           }}
         >
-          <Outlet />
+          {redirectToHousekeeping ? <Navigate to="/housekeeping" replace /> : <Outlet />}
         </main>
       </div>
     </div>
