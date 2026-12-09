@@ -96,13 +96,13 @@ Bước 3 in bảng kết quả từng case và dòng `passed | failed | total`.
 
 ## 5. Quyết định thiết kế đã chốt (Đạt, 21/11/2026)
 
-Các quyết định dưới đây ghi theo số OPEN của bảng điểm mở lớp domain. Số này **khác** với bảng `docs/OPEN_ITEMS.md` hiện có trên repo nhóm.
+Các quyết định dưới đây ghi theo số của bảng điểm mở chung `backend/hms-domain/docs/OPEN_ITEMS.md`. Comment trong `V1__init_schema.sql` còn dùng số cũ (OPEN-17 là OPEN-32, OPEN-18 là OPEN-33); xem mục "Ánh xạ số cũ" của bảng đó.
 
 | Mã | BR | Quyết định |
 | --- | --- | --- |
-| OPEN-16 | BR-122, BR-25 | Dòng "tiền hoàn" của báo cáo kỳ = tổng `DEPOSIT_REFUND` và `CHECKOUT_REFUND` SUCCEEDED trong kỳ, gồm cả hoàn chênh lệch khi đổi lịch |
-| OPEN-17 | BR-122, BR-21, BR-24 | Cọc mất của đơn = `deposit_paid` của đơn CANCELLED/NO_SHOW có `deposit_forfeited = TRUE`, tính theo `cancelled_at` / `no_show_at`; CSDL chặn cờ ở trạng thái khác |
-| OPEN-18 | BR-102, BR-61, BR-120 | Xóa phòng là xóa mềm; phòng `deleted` không tính nguồn cung và báo cáo; số phòng được dùng lại; xóa cứng chỉ cho phòng AVAILABLE chưa từng dùng (để xóa được loại phòng) |
+| OPEN-31 | BR-122, BR-25 | Dòng "tiền hoàn" của báo cáo kỳ = tổng `DEPOSIT_REFUND` và `CHECKOUT_REFUND` SUCCEEDED trong kỳ, gồm cả hoàn chênh lệch khi đổi lịch |
+| OPEN-32 | BR-122, BR-21, BR-24 | Cọc mất của đơn = `deposit_paid` của đơn CANCELLED/NO_SHOW có `deposit_forfeited = TRUE`, tính theo `cancelled_at` / `no_show_at`; CSDL chặn cờ ở trạng thái khác |
+| OPEN-33 | BR-102, BR-61, BR-120 | Xóa phòng là xóa mềm; phòng `deleted` không tính nguồn cung và báo cáo; số phòng được dùng lại; xóa cứng chỉ cho phòng AVAILABLE chưa từng dùng (để xóa được loại phòng) |
 
 ## 6. Hạn chế đã biết
 
@@ -121,4 +121,4 @@ Các quyết định dưới đây ghi theo số OPEN của bảng điểm mở 
 | Loại phòng của đơn và phòng được gán (BR-81) | `trg_res_room_type_match` (đơn CONFIRMED, CHECKED_IN); `trg_room_type_change_guard` (không đổi loại phòng đang gán cho đơn hiệu lực; phòng chỉ có lịch sử vẫn đổi được theo BR-102) | Gán phòng khác loại; đổi loại đơn; đổi loại phòng đang gán; đổi loại phòng chưa gán và phòng có lịch sử (OK) |
 | Các quan hệ chéo bảng khác | `fk_txn_invoice_same_reservation` (BR-86, BR-91); `fk_scl_item_category` (BR-34, BR-35, BR-110); `trg_task_room_match` (BR-111); `trg_task_assignee_housekeeper` (BR-113) | Hóa đơn của đơn khác; minibar dùng mục giặt ủi và ngược lại; nhiệm vụ sai phòng; giao cho Lễ tân, cho HOUSEKEEPER bị vô hiệu hóa |
 
-Bộ test tăng từ 219 lên 237 case. Lớp domain hiện chưa kiểm định dạng mã voucher (`Voucher.create` chỉ kiểm không rỗng), nên cần thống nhất để API trả 400 thay vì lỗi CSDL; đã ghi thành điểm mở OPEN-20.
+Bộ test tăng từ 219 lên 237 case. Lớp domain hiện chưa kiểm định dạng mã voucher (`Voucher.create` chỉ kiểm không rỗng), nên cần thống nhất để API trả 400 thay vì lỗi CSDL; đã ghi thành điểm mở OPEN-35.

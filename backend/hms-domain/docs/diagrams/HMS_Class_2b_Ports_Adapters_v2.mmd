@@ -1,0 +1,226 @@
+---
+title: Hinh 2b - Ports, Repositories, Adapters va Fault Injection (HMS BR v1.2) - v2
+---
+classDiagram
+direction TB
+
+%% ===== PORTS =====
+class ClockProvider {
+  <<Port BR-06>>
+  +now() Instant
+  +today() LocalDate
+  +getBusinessZone() ZoneId
+}
+class TransactionRunner {
+  <<Port BR-91>>
+  +runInNewTx(Supplier~T~ action) T
+  +runInCurrentTx(Supplier~T~ action) T
+}
+class IdempotencyStore {
+  <<Port BR-90 BR-91>>
+  +checkAndLock(String key, String requestHash, Instant lockedTimestamp, Instant now) IdempotencyCheckResult
+  +saveCompletedResponse(String key, int httpStatus, String responseJson) void
+}
+class PaymentGateway {
+  <<Port>>
+  +charge(String txId, BigDecimal amount) GatewayResult
+  +refund(String txId, BigDecimal amount) GatewayResult
+}
+class PasswordHasher {
+  <<Port BR-76>>
+  +hash(String rawPassword) String
+  +matches(String rawPassword, String hash) boolean
+}
+class TokenProvider {
+  <<Port>>
+  +issueToken(User user, Instant now) AuthToken
+  +validateToken(String tokenValue, Instant now) AuthToken
+  +revokeToken(String tokenValue) void
+  +revokeAllForUser(UUID userId) void
+}
+
+class ReservationRepository {
+  <<Port Optimistic Lock>>
+  +findById(UUID id) Optional~Reservation~
+  +findAll() List~Reservation~
+  +findActiveByRoomTypeInPeriod(UUID roomTypeId, TimeInterval p) List~Reservation~
+  +findNoShowCandidates(Instant now) List~Reservation~
+  +countCreatedBetween(Instant fromIncl, Instant toExcl) int
+  +countCancelledBetween(Instant fromIncl, Instant toExcl) int
+  +countNoShowBetween(Instant fromIncl, Instant toExcl) int
+  +sumForfeitedDepositBetween(Instant fromIncl, Instant toExcl) BigDecimal
+  +findExpectedCheckInOn(LocalDate date) List~Reservation~
+  +findExpectedCheckOutOn(LocalDate date) List~Reservation~
+  +saveWithVersion(Reservation res) Reservation
+}
+class RoomTypeRepository {
+  <<Port Pessimistic Lock>>
+  +findByIdForUpdate(UUID id) Optional~RoomType~
+  +findById(UUID id) Optional~RoomType~
+  +findByName(String name) Optional~RoomType~
+  +save(RoomType type) RoomType
+  +deleteById(UUID id) void
+}
+class RoomRepository {
+  <<Port Optimistic Lock>>
+  +findById(UUID id) Optional~Room~
+  +countActiveSupplyByType(UUID roomTypeId) int
+  +countByType(UUID roomTypeId) int
+  +saveWithVersion(Room room) Room
+  +findAllByStatus(RoomStatus status) List~Room~
+}
+class InvoiceRepository {
+  <<Port>>
+  +findByReservationId(UUID reservationId) Optional~Invoice~
+  +save(Invoice invoice) Invoice
+  +findIssuedCheckedOutBetween(Instant fromIncl, Instant toExcl) List~Invoice~
+}
+class ServiceChargeRepository {
+  <<Port>>
+  +findByReservationId(UUID reservationId) List~ServiceChargeLine~
+  +save(ServiceChargeLine line) ServiceChargeLine
+}
+class PaymentTransactionRepository {
+  <<Port>>
+  +save(PaymentTransaction tx) PaymentTransaction
+  +existsSucceededCheckoutCharge(UUID invoiceId) boolean
+  +findSucceededByKey(String idempotencyKey) Optional~PaymentTransaction~
+  +sumSucceededRefundsBetween(Instant fromIncl, Instant toExcl) BigDecimal
+}
+class CleaningTaskRepository {
+  <<Port Optimistic Lock>>
+  +findById(UUID id) Optional~CleaningTask~
+  +findOpenTaskByRoom(UUID roomId) Optional~CleaningTask~
+  +saveWithVersion(CleaningTask task) CleaningTask
+  +findVisibleToHousekeeper(UUID housekeeperId) List~CleaningTask~
+}
+class UserRepository {
+  <<Port Optimistic Lock>>
+  +findByUsername(String username) Optional~User~
+  +findById(UUID id) Optional~User~
+  +countActiveAdmins() int
+  +incrementFailedAttempts(UUID userId, Instant now) int
+  +resetFailedAttempts(UUID userId) void
+  +saveWithVersion(User user) User
+}
+class VoucherRepository {
+  <<Port>>
+  +findByCode(String code) Optional~Voucher~
+  +save(Voucher v) Voucher
+  +findAll() List~Voucher~
+}
+class HolidayRepository {
+  <<Port>>
+  +findAll() List~Holiday~
+  +save(Holiday h) Holiday
+  +delete(MonthDay md) void
+}
+class SystemConfigRepository {
+  <<Port>>
+  +get() SystemConfig
+  +save(SystemConfig cfg) SystemConfig
+}
+class ServiceCatalogRepository {
+  <<Port>>
+  +findByCode(String code) Optional~ServiceCatalogItem~
+  +save(ServiceCatalogItem item) ServiceCatalogItem
+  +findAll() List~ServiceCatalogItem~
+}
+
+class GatewayResult {
+  <<ValueObject>>
+  +boolean success
+  +String transactionId
+  +String errorCode
+}
+class IdempotencyCheckResult {
+  <<ValueObject>>
+  +IdempotencyOutcome outcome
+  +IdempotencyRecord existingRecord
+}
+class IdempotencyOutcome {
+  <<enumeration>>
+  NEW_REQUEST
+  DUPLICATE_REPLAY
+  PAYLOAD_CONFLICT_422
+  IN_PROGRESS_409
+  RESUME_INCOMPLETE
+}
+
+%% ===== API (stub, thi hanh BR-77) =====
+class SecurityFilter {
+  <<Api stub BR-77>>
+  +authenticate(String tokenValue, Instant now) AuthToken
+  +authorize(Role role, String httpMethod, String path) void
+}
+class AuthorizationPolicy {
+  <<DomainService - Hinh 2a>>
+}
+
+%% ===== ADAPTERS va TEST DOUBLES =====
+class SystemClock {
+  <<Adapter>>
+}
+class FixedClock {
+  <<Test Double>>
+  +setNow(Instant t) void
+}
+class MockPaymentGateway {
+  <<Adapter Fault Injection>>
+  +failNextCharge(String errorCode) void
+  +failNextRefund(String errorCode) void
+  +timeoutNext() void
+}
+class FaultInjectingTransactionRunner {
+  <<Test Double BR-91>>
+  +failAtStep(int step) void
+  +clearFaults() void
+}
+class BCryptPasswordHasher {
+  <<Adapter>>
+}
+class JwtTokenProvider {
+  <<Adapter>>
+}
+class DbIdempotencyStore {
+  <<Adapter>>
+}
+class SpringTransactionRunner {
+  <<Adapter>>
+}
+class JpaRepositories {
+  <<Adapter>>
+  JPA impl cho toan bo Repository port
+}
+
+%% ===== QUAN HE =====
+ClockProvider <|.. SystemClock
+ClockProvider <|.. FixedClock
+PaymentGateway <|.. MockPaymentGateway
+PasswordHasher <|.. BCryptPasswordHasher
+TokenProvider <|.. JwtTokenProvider
+IdempotencyStore <|.. DbIdempotencyStore
+TransactionRunner <|.. SpringTransactionRunner
+TransactionRunner <|.. FaultInjectingTransactionRunner
+FaultInjectingTransactionRunner o-- SpringTransactionRunner : decorates
+PaymentGateway ..> GatewayResult
+IdempotencyStore ..> IdempotencyCheckResult
+IdempotencyCheckResult --> IdempotencyOutcome
+SecurityFilter ..> TokenProvider : 1. 401
+SecurityFilter ..> AuthorizationPolicy : 2. 403
+ReservationRepository <|.. JpaRepositories
+RoomTypeRepository <|.. JpaRepositories
+RoomRepository <|.. JpaRepositories
+
+note for TransactionRunner "BR-91: (1) khoa don/phong (2) tinh tien + luu idempotency key\n(3) goi gateway, ghi payment_transaction bang runInNewTx\n(4) 1 giao dich: hoa don ISSUED + doi trang thai don/phong + tao CleaningTask.\nLoi o (4): rollback, giao dich SUCCEEDED giu nguyen, retry cung key bo qua gateway."
+note for FaultInjectingTransactionRunner "failAtStep(n) n = 1..4: chen loi DB o tung buoc BR-91 (Mockito/Fault Injection).\nCung la co che duy nhat tach giao dich buoc (3); PaymentTransactionRepository chi co save()."
+note for IdempotencyOutcome "RESUME_INCOMPLETE: key da khoa va gateway da thanh cong nhung buoc (4) loi;\nretry cung key bo qua gateway va lam lai buoc (4).\nIN_PROGRESS_409: chi khi lock dang duoc giu boi giao dich dang chay (lockedTimestamp con han)."
+note for RoomTypeRepository "findByIdForUpdate: khoa bi quan theo loai phong khi tao/doi lich/OUT_OF_SERVICE (BR-61 BR-92).\nCheck-in: khoa lac quan (version) tren Room va Reservation."
+note for UserRepository "incrementFailedAttempts: cap nhat nguyen tu (1 lenh UPDATE co dieu kien), khong mat lan sai nao (BR-78)."
+note for ReservationRepository "Moc thoi gian truyen [fromIncl, toExcl) la Instant; service doi ngay -> Instant theo BR-06."
+note for MockPaymentGateway "Chen loi co kiem soat; khong tich hop cong thanh toan that (Out-of-Scope)."
+note for JpaRepositories "Chi liet ke mot so repo; cac repo con lai hien thuc tuong tu."
+note for SecurityFilter "BR-77: 401 (token) -> 403 (quyen) -> 400/409/422 (nghiep vu). Anh xa endpoint + HTTP method -> Action o day."
+
+%% ===== BANG DEPENDENCY: AppService -> Ports (ghi chu, khong ve canh) =====
+note for ClockProvider "Service -> ports:\nReservationService: ReservationRepository, RoomTypeRepository(lock), RoomRepository, HolidayRepository, SystemConfigRepository, VoucherRepository, PaymentGateway, IdempotencyStore, ClockProvider, TransactionRunner\nNoShowScheduler: ReservationRepository, ClockProvider\nCheckInOutService: ReservationRepository, RoomRepository, InvoiceRepository, ServiceChargeRepository, PaymentTransactionRepository, CleaningTaskRepository, PaymentGateway, IdempotencyStore, ClockProvider, TransactionRunner\nServiceChargeService: ReservationRepository, ServiceChargeRepository, ServiceCatalogRepository\nCleaningTaskService: CleaningTaskRepository, RoomRepository, UserRepository\nRoomService: RoomRepository, RoomTypeRepository, ReservationRepository, CleaningTaskRepository\nRoomTypeService: RoomTypeRepository, RoomRepository, ReservationRepository\nServiceCatalogService: ServiceCatalogRepository\nVoucherService: VoucherRepository\nHolidayService: HolidayRepository\nSystemConfigService: SystemConfigRepository\nReportService: RoomRepository, ReservationRepository, InvoiceRepository, PaymentTransactionRepository\nAuthService: UserRepository, PasswordHasher, TokenProvider, ClockProvider\nUserAccountService: UserRepository, PasswordHasher, TokenProvider"

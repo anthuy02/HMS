@@ -5,14 +5,63 @@ on:
     paths:
       - 'backend/**'
       - 'tools/**'
+      - 'db/**'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'tools/**'
+      - 'db/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
+  # Lớp domain thuần com.hms.domain: module Maven độc lập, chưa nằm trong backend/pom.xml.
+  hms-domain-verify:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend/hms-domain
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: backend/hms-domain/pom.xml
+
+      - name: Configure Maven Central Mirror & Settings
+        run: |
+          mkdir -p ~/.m2
+          cat << 'EOF' > ~/.m2/settings.xml
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>GCS Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
+      - name: Build, JUnit, ArchUnit, JaCoCo (hms-domain)
+        run: mvn clean verify -B
+
+      - name: Check BR coverage (hms-domain, 86 BR)
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python3 tools/br_coverage.py
+
+
   backend-verify-and-test:
     runs-on: ubuntu-latest
 
