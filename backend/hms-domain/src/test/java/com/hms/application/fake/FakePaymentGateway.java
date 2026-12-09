@@ -17,7 +17,12 @@ public final class FakePaymentGateway implements PaymentGateway {
     private int totalCallCount = 0;
     private String nextChargeFailCode = null;
     private String nextRefundFailCode = null;
+    private Runnable beforeNextCallHook = null;
     private final Map<Integer, String> failOnCallMap = new HashMap<>();
+
+    public void setBeforeNextCallHook(Runnable hook) {
+        this.beforeNextCallHook = hook;
+    }
 
     public void failNextCharge(String errorCode) {
         this.nextChargeFailCode = errorCode;
@@ -34,6 +39,7 @@ public final class FakePaymentGateway implements PaymentGateway {
     public void clearFaults() {
         this.nextChargeFailCode = null;
         this.nextRefundFailCode = null;
+        this.beforeNextCallHook = null;
         this.failOnCallMap.clear();
     }
 
@@ -47,6 +53,7 @@ public final class FakePaymentGateway implements PaymentGateway {
 
     @Override
     public GatewayResult charge(String txId, BigDecimal amount) {
+        runBeforeHookIfPresent();
         chargeCount++;
         totalCallCount++;
         String scheduledError = failOnCallMap.remove(Integer.valueOf(totalCallCount));
@@ -63,6 +70,7 @@ public final class FakePaymentGateway implements PaymentGateway {
 
     @Override
     public GatewayResult refund(String txId, BigDecimal amount) {
+        runBeforeHookIfPresent();
         refundCount++;
         totalCallCount++;
         String scheduledError = failOnCallMap.remove(Integer.valueOf(totalCallCount));
@@ -75,5 +83,13 @@ public final class FakePaymentGateway implements PaymentGateway {
             return new GatewayResult(false, txId, err);
         }
         return new GatewayResult(true, txId, null);
+    }
+
+    private void runBeforeHookIfPresent() {
+        if (beforeNextCallHook != null) {
+            Runnable hook = beforeNextCallHook;
+            beforeNextCallHook = null;
+            hook.run();
+        }
     }
 }

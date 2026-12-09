@@ -1,5 +1,7 @@
 package com.hms.application.fake;
 
+import com.hms.domain.exception.ConflictException;
+import com.hms.domain.exception.ErrorCode;
 import com.hms.domain.model.Holiday;
 import com.hms.domain.model.RoomType;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,13 +20,16 @@ class InMemoryTransactionRunnerTest {
 
     private InMemoryRoomTypeRepository roomTypeRepo;
     private InMemoryHolidayRepository holidayRepo;
+    private InMemoryReservationRepository reservationRepo;
     private InMemoryTransactionRunner txRunner;
 
     @BeforeEach
     void setUp() {
         roomTypeRepo = new InMemoryRoomTypeRepository();
         holidayRepo = new InMemoryHolidayRepository();
-        txRunner = new InMemoryTransactionRunner(roomTypeRepo, holidayRepo);
+        reservationRepo = new InMemoryReservationRepository();
+        txRunner = new InMemoryTransactionRunner(roomTypeRepo, holidayRepo, reservationRepo);
+        reservationRepo.setTransactionRunner(txRunner);
     }
 
     @Test
@@ -121,5 +126,68 @@ class InMemoryTransactionRunnerTest {
 
         assertTrue(roomTypeRepo.findById(outerId).isEmpty());
         assertEquals(2, holidayRepo.findAll().size());
+    }
+
+    @Test
+    @DisplayName("Ca 6 (P9 §2.4): InMemoryReservationRepository.findByIdForUpdate gọi ngoài giao dịch -> ném IllegalStateException")
+    void reservationFindByIdForUpdateOutsideTxThrowsIllegalState() {
+        UUID resId = UUID.randomUUID();
+        assertThrows(IllegalStateException.class, () -> reservationRepo.findByIdForUpdate(resId));
+    }
+
+    @Test
+    @DisplayName("Ca 7 (P9 §2.4): Giao dịch A giữ khóa đơn; giao dịch B qua runAsConcurrentRequest xin cùng khóa -> ném 409 CONCURRENT_CONFLICT")
+    void reservationLockHeldByABlocksBWith409() {
+        UUID resId = UUID.randomUUID();
+        txRunner.runInNewTx(() -> {
+            reservationRepo.findByIdForUpdate(resId);
+            txRunner.runAsConcurrentRequest(() -> {
+                ConflictException ex = assertThrows(ConflictException.class,
+                    () -> txRunner.runInNewTx(() -> reservationRepo.findByIdForUpdate(resId)));
+                assertEquals(ErrorCode.CONCURRENT_CONFLICT, ex.getErrorCode());
+            });
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("Ca 8 (P9 §2.4): Giao dịch A commit -> khóa đơn được nhả, giao dịch B xin khóa thành công")
+    void reservationLockReleasedAfterCommit() {
+        UUID resId = UUID.randomUUID();
+        txRunner.runInNewTx(() -> reservationRepo.findByIdForUpdate(resId));
+        txRunner.runInNewTx(() -> reservationRepo.findByIdForUpdate(resId));
+    }
+
+    @Test
+    @DisplayName("Ca 9 (P9 §2.4): Giao dịch A rollback -> khóa đơn được nhả, giao dịch B xin khóa thành công")
+    void reservationLockReleasedAfterRollback() {
+        UUID resId = UUID.randomUUID();
+        assertThrows(IllegalStateException.class, () -> txRunner.runInNewTx(() -> {
+            reservationRepo.findByIdForUpdate(resId);
+            throw new IllegalStateException("Rollback A");
+        }));
+        txRunner.runInNewTx(() -> reservationRepo.findByIdForUpdate(resId));
+    }
+
+    @Test
+    @DisplayName("Ca 10 (P9P-F02): A giữ khóa và ghi thay đổi A; B commit thay đổi độc lập qua runAsConcurrentRequest; A rollback -> dữ liệu B còn, A mất, khóa nhả")
+    void concurrentRequestBCommitSurvivesOuterARollbackAndLockReleases() {
+        UUID resId = UUID.randomUUID();
+        UUID outerTypeId = UUID.randomUUID();
+
+        assertThrows(IllegalStateException.class, () -> txRunner.runInNewTx(() -> {
+            reservationRepo.findByIdForUpdate(resId);
+            roomTypeRepo.seed(RoomType.create(outerTypeId, "OUTER", BigDecimal.valueOf(1_000_000), 2));
+            txRunner.runAsConcurrentRequest(() -> txRunner.runInNewTx(() -> {
+                holidayRepo.seed(Holiday.of(9, 2, "2/9"));
+                return null;
+            }));
+            throw new IllegalStateException("Rollback A");
+        }));
+
+        // Dữ liệu B vẫn còn, dữ liệu A mất, khóa của A đã được nhả
+        assertEquals(1, holidayRepo.findAll().size());
+        assertTrue(roomTypeRepo.findById(outerTypeId).isEmpty());
+        txRunner.runInNewTx(() -> reservationRepo.findByIdForUpdate(resId));
     }
 }

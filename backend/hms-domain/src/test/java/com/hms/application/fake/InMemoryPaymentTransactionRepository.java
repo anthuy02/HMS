@@ -52,6 +52,7 @@ public final class InMemoryPaymentTransactionRepository implements PaymentTransa
         return new ArrayList<>(storeByTxId.values());
     }
 
+    @Override
     public Optional<PaymentTransaction> findByKey(String idempotencyKey) {
         for (PaymentTransaction tx : storeByTxId.values()) {
             if (tx.getIdempotencyKey().equals(idempotencyKey)) {
@@ -59,6 +60,18 @@ public final class InMemoryPaymentTransactionRepository implements PaymentTransa
             }
         }
         return Optional.empty();
+    }
+
+    @Override
+    public List<PaymentTransaction> findSucceededByReservationId(UUID reservationId) {
+        List<PaymentTransaction> result = new ArrayList<>();
+        for (PaymentTransaction tx : storeByTxId.values()) {
+            if (reservationId.equals(tx.getReservationId())
+                && tx.getStatus() == TransactionStatus.SUCCEEDED) {
+                result.add(tx);
+            }
+        }
+        return result;
     }
 
     @Override
@@ -118,20 +131,6 @@ public final class InMemoryPaymentTransactionRepository implements PaymentTransa
         for (PaymentTransaction tx : storeByTxId.values()) {
             if (tx.getIdempotencyKey().equals(idempotencyKey)
                 && tx.getStatus() == TransactionStatus.SUCCEEDED) {
-                return Optional.of(tx);
-            }
-        }
-        return Optional.empty();
-    }
-
-    @Override
-    public Optional<PaymentTransaction> findSucceededCheckoutWithoutInvoice(UUID reservationId) {
-        for (PaymentTransaction tx : storeByTxId.values()) {
-            if (reservationId.equals(tx.getReservationId())
-                && (tx.getType() == TransactionType.CHECKOUT_CHARGE
-                    || tx.getType() == TransactionType.CHECKOUT_REFUND)
-                && tx.getStatus() == TransactionStatus.SUCCEEDED
-                && tx.getInvoiceId() == null) {
                 return Optional.of(tx);
             }
         }

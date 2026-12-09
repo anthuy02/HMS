@@ -118,7 +118,8 @@ class CheckInOutServiceTest {
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo, systemConfigRepo,
             voucherRepo, invoiceRepo, serviceChargeRepo, paymentTxRepo, cleaningTaskRepo, idempotencyStore
         );
-        roomTypeRepo.setTransactionChecker(txRunner::isInTransaction);
+        roomTypeRepo.setTransactionRunner(txRunner);
+        reservationRepo.setTransactionRunner(txRunner);
 
         reservationService = new ReservationService(
             reservationRepo, roomTypeRepo, roomRepo, holidayRepo, systemConfigRepo,
@@ -859,5 +860,87 @@ class CheckInOutServiceTest {
         Invoice invZero = service.checkOut(resZero.getId(), null, ACTOR_ID, "K-V06-ZERO-OUT");
         assertVndEquals(0, invZero.getAmountDue());
         assertTrue(paymentTxRepo.findByKey("K-V06-ZERO-OUT").isEmpty());
+    }
+
+    @Test
+    @DisplayName("P9-T1 (T1, P9-V01, OPEN-48): hai checkOut khác key chạy chồng nhau -> chỉ 1 yêu cầu gọi gateway, yêu cầu kia nhận 409")
+    void t1_checkOut_concurrentDifferentKeys_onlyOneGatewayCall() {
+        Reservation res = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null, "K-T1-CR"
+        );
+        clock.setNow(vn(2026, 4, 15, 14, 0, 0));
+        service.checkIn(res.getId(), r201.getId(), ACTOR_ID, "K-T1-IN");
+        clock.setNow(vn(2026, 4, 16, 11, 0, 0));
+        int chargesBefore = paymentGateway.getChargeCount();
+
+        // Chen yêu cầu B ngay trước khi yêu cầu A gọi gateway (trước khi giao dịch đầu tiên được ghi)
+        RuntimeException[] bException = new RuntimeException[1];
+        paymentGateway.setBeforeNextCallHook(() -> txRunner.runAsConcurrentRequest(() -> {
+            try {
+                service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-CO-B");
+            } catch (RuntimeException ex) {
+                bException[0] = ex;
+            }
+        }));
+
+        Invoice invA = service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-CO-A");
+
+        assertTrue(bException[0] instanceof ConflictException,
+            () -> "Kỳ vọng yêu cầu B nhận ConflictException (409) nhưng nhận: " + bException[0]);
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, ((ConflictException) bException[0]).getErrorCode());
+        assertEquals(chargesBefore + 1, paymentGateway.getChargeCount());
+        assertEquals(1, invoiceRepo.count());
+        assertEquals(InvoiceStatus.ISSUED, invA.getStatus());
+        assertEquals(1, cleaningTaskRepo.count());
+        PaymentTransaction txA = paymentTxRepo.findByKey("K-CO-A").orElseThrow();
+        assertEquals(TransactionStatus.SUCCEEDED, txA.getStatus());
+        assertEquals(invA.getId(), txA.getInvoiceId());
+        assertTrue(paymentTxRepo.findByKey("K-CO-B").isEmpty());
+    }
+
+    @Test
+    @DisplayName("P9-T4b (T4, OPEN-50, P9P-F06): checkOut sau 24h dùng lại key tạo đơn (cùng đơn, khác thao tác) -> 422, giữ nguyên bản ghi cũ")
+    void t4_checkOut_expiredKeyReuseThrows422WithoutGateway() {
+        Reservation res = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null, "K-CO-EXP"
+        );
+        clock.setNow(vn(2026, 4, 15, 14, 0, 0));
+        service.checkIn(res.getId(), r201.getId(), ACTOR_ID, "K-CO-EXP-IN");
+        clock.setNow(vn(2026, 4, 16, 11, 0, 0)); // > 24h so với createdAt của "K-CO-EXP" (01/04)
+        int chargesBefore = paymentGateway.getChargeCount();
+
+        ValidationException ex = assertThrows(ValidationException.class,
+            () -> service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-CO-EXP"));
+        assertEquals(ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH, ex.getErrorCode());
+        assertEquals(chargesBefore, paymentGateway.getChargeCount());
+        assertEquals(0, invoiceRepo.count());
+        assertEquals(InMemoryIdempotencyStore.EntryState.COMPLETED, idempotencyStore.getState("K-CO-EXP"));
+    }
+
+    @Test
+    @DisplayName("P9-T3d (OPEN-49): checkOut dừng ở bước 3 FAILED -> đơn đổi version (vẫn CHECKED_IN) -> retry checkOut nhận 409 CONCURRENT_CONFLICT")
+    void t3d_checkOut_retryAfterReservationVersionChangedThrows409() {
+        Reservation res = createNightly(
+            deluxeType.getId(), LocalDate.of(2026, 4, 15), LocalDate.of(2026, 4, 16), null, "K-T3D-CR"
+        );
+        clock.setNow(vn(2026, 4, 15, 14, 0, 0));
+        service.checkIn(res.getId(), r201.getId(), ACTOR_ID, "K-T3D-IN");
+        clock.setNow(vn(2026, 4, 16, 11, 0, 0));
+
+        paymentGateway.failNextCharge("GW_ERR");
+        assertThrows(PaymentGatewayException.class,
+            () -> service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-CO-VER"));
+        int chargesAfterFail = paymentGateway.getChargeCount();
+
+        // Giả lập đơn đổi version (vd updateGuest) nhưng vẫn CHECKED_IN
+        Reservation current = reservationRepo.findById(res.getId()).orElseThrow();
+        reservationRepo.saveWithVersion(current);
+
+        ConflictException ex = assertThrows(ConflictException.class,
+            () -> service.checkOut(res.getId(), BigDecimal.valueOf(855_000), ACTOR_ID, "K-CO-VER"));
+        assertEquals(ErrorCode.CONCURRENT_CONFLICT, ex.getErrorCode());
+        assertEquals(chargesAfterFail, paymentGateway.getChargeCount());
+        assertEquals(0, invoiceRepo.count());
+        assertEquals(ReservationStatus.CHECKED_IN, reservationRepo.findById(res.getId()).orElseThrow().getStatus());
     }
 }

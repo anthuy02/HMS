@@ -119,6 +119,18 @@ public final class InMemoryIdempotencyStore implements IdempotencyStore, Snapsho
     }
 
     @Override
+    public boolean isPending(String key) {
+        Entry existing = entries.get(key);
+        return existing != null && existing.state() != EntryState.COMPLETED;
+    }
+
+    @Override
+    public boolean hasLiveRecord(String key, Instant now) {
+        Entry existing = entries.get(key);
+        return existing != null && !existing.record().isExpired(now);
+    }
+
+    @Override
     public long getMutationCount() {
         return mutationCount;
     }
