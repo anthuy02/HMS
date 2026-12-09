@@ -9,6 +9,5 @@ import java.util.UUID;
 
 @Repository
 public interface InvoiceRepository extends JpaRepository<InvoiceEntity, UUID> {
-    Optional<InvoiceEntity> findByInvoiceNumber(String invoiceNumber);
-    Optional<InvoiceEntity> findByReservationId(UUID reservationId);
+    Optional<InvoiceEntity> findByReservation_ReservationId(UUID reservationId);
 }

@@ -1,33 +1,48 @@
 package com.team12.hms.infrastructure.persistence.entity;
 
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 
+/**
+ * SRS 4.3 Table 4 – bảng {@code room_types}.
+ * Không có cột version: khóa theo loại phòng (BR-92) là SELECT ... FOR UPDATE.
+ */
 @Entity
 @Table(name = "room_types")
 public class RoomTypeEntity {
+
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+    @Column(name = "room_type_id", nullable = false, updatable = false)
+    private UUID roomTypeId;
 
-    @Column(unique = true, nullable = false, length = 50)
-    private String name;
-
-    @Column(name = "max_capacity", nullable = false)
-    private int maxCapacity;
+    @Column(name = "room_type_name", nullable = false, length = 50)
+    private String roomTypeName;
 
     @Column(name = "base_nightly_rate", nullable = false, precision = 15, scale = 0)
     private BigDecimal baseNightlyRate;
 
+    @Column(name = "max_capacity", nullable = false)
+    private short maxCapacity;
+
+    @PrePersist
+    void assignId() {
+        if (roomTypeId == null) roomTypeId = UUID.randomUUID();
+    }
+
     public RoomTypeEntity() {}
 
-    public UUID getId() { return id; }
-    public void setId(UUID id) { this.id = id; }
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
-    public int getMaxCapacity() { return maxCapacity; }
-    public void setMaxCapacity(int maxCapacity) { this.maxCapacity = maxCapacity; }
+    public UUID getRoomTypeId() { return roomTypeId; }
+    public void setRoomTypeId(UUID roomTypeId) { this.roomTypeId = roomTypeId; }
+    public String getRoomTypeName() { return roomTypeName; }
+    public void setRoomTypeName(String roomTypeName) { this.roomTypeName = roomTypeName; }
     public BigDecimal getBaseNightlyRate() { return baseNightlyRate; }
     public void setBaseNightlyRate(BigDecimal baseNightlyRate) { this.baseNightlyRate = baseNightlyRate; }
+    public short getMaxCapacity() { return maxCapacity; }
+    public void setMaxCapacity(short maxCapacity) { this.maxCapacity = maxCapacity; }
 }

@@ -122,3 +122,57 @@ Các quyết định dưới đây ghi theo số của bảng điểm mở chung
 | Các quan hệ chéo bảng khác | `fk_txn_invoice_same_reservation` (BR-86, BR-91); `fk_scl_item_category` (BR-34, BR-35, BR-110); `trg_task_room_match` (BR-111); `trg_task_assignee_housekeeper` (BR-113) | Hóa đơn của đơn khác; minibar dùng mục giặt ủi và ngược lại; nhiệm vụ sai phòng; giao cho Lễ tân, cho HOUSEKEEPER bị vô hiệu hóa |
 
 Bộ test tăng từ 219 lên 237 case. Lớp domain hiện chưa kiểm định dạng mã voucher (`Voucher.create` chỉ kiểm không rỗng), nên cần thống nhất để API trả 400 thay vì lỗi CSDL; đã ghi thành điểm mở OPEN-35.
+
+## 8. Đối chiếu JPA ↔ lược đồ v2 (DB-01, 10/12/2026)
+
+Phạm vi: `backend/src/main/java/com/team12/hms/infrastructure/persistence` (entity, repository, adapter). Domain, service, controller không đổi.
+
+### Kết quả chạy
+
+| Kiểm | Kết quả |
+| --- | --- |
+| PostgreSQL | 17.12 (`postgres:17-alpine`, `docker compose up -d postgres-db`) |
+| Bộ ràng buộc trên DB riêng `hms_ctest` | 237 / 0 / 237, log `db/test/constraints_run_20261210.log` |
+| Flyway trên DB trắng | Áp dụng V1, V2 |
+| `ddl-auto: validate` | Trước khi sửa: lỗi `missing column [token] in table [auth_tokens]`. Sau khi sửa: qua cả 15 bảng |
+| API với seed | Đăng nhập `admin01`, `letan01` (mật khẩu seed V2); `GET /rooms`, `/room-types`, `/config` trả 200 đúng dữ liệu seed; token có TTL 30 phút, `role_snapshot` đúng vai trò; đăng xuất đặt `revoked = true` |
+
+### Quy tắc map
+
+| Mục | Quy tắc |
+| --- | --- |
+| Khóa chính UUID | Tên cột theo v2 (`user_id`, `room_id`…); ứng dụng sinh trong `@PrePersist`, không dùng `@GeneratedValue` |
+| Enum (VARCHAR + CHECK) | Giữ `String` trong entity; giá trị hợp lệ ghi ở Javadoc, CSDL chặn bằng CHECK. Chuyển sang enum của domain ở adapter (BE-01 chọn hms-domain) |
+| Khóa lạc quan | `@Version Long` ở `users` (BR-94), `rooms`, `reservations` (BR-92), `cleaning_tasks` (BR-114); `room_types` khóa bằng `FOR UPDATE` nên không có version |
+| Thời gian | TIMESTAMPTZ → `Instant`; DATE → `LocalDate`; TIME → `LocalTime` (giờ địa phương, BR-06) |
+| Số | NUMERIC → `BigDecimal`; SMALLINT → `short`/`Short` (Hibernate báo lệch kiểu nếu dùng `int`) |
+| Kiểu đặc biệt | `request_hash` CHAR(64) → `@JdbcTypeCode(SqlTypes.CHAR)`; `response_body_json` JSONB → `@JdbcTypeCode(SqlTypes.JSON)` |
+| Cột có DEFAULT now() | Hibernate ghi NULL tường minh nên DEFAULT không áp dụng; entity đặt giá trị trong `@PrePersist` nếu ứng dụng chưa đặt |
+| `rooms.ever_used` | Chỉ đọc (`insertable = false, updatable = false`): trigger đặt TRUE khi gán phòng và cấm đặt ngược (BR-102) |
+| Cọc (BR-26, OPEN-32) | `deposit_required`, `deposit_paid` là tiền; `deposit_forfeited` là cờ. Số cọc mất = `deposit_paid` khi cờ bật |
+
+### Từng bảng
+
+| Bảng | Entity | Trước DB-01 | Sau DB-01 |
+| --- | --- | --- | --- |
+| `users` | `UserEntity` | Cột `id`, `full_name`, `phone`, `email`, `is_active`, `failed_attempts`, `created_at`; thiếu `version` | Đủ 8 cột v2 |
+| `auth_tokens` | `AuthTokenEntity` | PK `token` UUID; thiếu `role_snapshot`, `revoked` | PK `token_value` VARCHAR(128); đủ 6 cột |
+| `room_types` | `RoomTypeEntity` | Cột `id`, `name` | Đủ 4 cột |
+| `rooms` | `RoomEntity` | Cột `id`, `floor`; thiếu `ever_used`, `version` | Đủ 8 cột |
+| `reservations` | `ReservationEntity` | Cột `id`, `reservation_code`, `room_id`, `child_count`, `total_price`; `deposit_forfeited` là số; thiếu 18 cột v2 | Đủ 34 cột |
+| `reservation_holiday_nights` | `ReservationHolidayNightEntity` | Chưa có | Mới, khóa kép `@IdClass` |
+| `vouchers` | `VoucherEntity` | Chưa có | Mới |
+| `system_config` | `SystemConfigEntity` | PK UUID sinh tự động; thiếu `updated_at` | PK SMALLINT = 1; đủ 5 cột |
+| `holidays` | `HolidayEntity` | Chưa có | Mới |
+| `service_catalog_items` | `ServiceCatalogItemEntity` | Chưa có | Mới |
+| `service_charge_lines` | `ServiceChargeLineEntity` | Chưa có | Mới |
+| `cleaning_tasks` | `CleaningTaskEntity` | PK sinh tự động | Đủ 8 cột |
+| `invoices` | `InvoiceEntity` | Cột `id`, `invoice_number`, `created_at`, tên cột phụ thu, giảm giá, cọc khác v2; thiếu `issued_by_user_id`, `service_fee_base`, `taxable_amount` | Đủ 20 cột |
+| `payment_transactions` | `PaymentTransactionEntity` | Chưa có | Mới |
+| `idempotency_records` | `IdempotencyRecordEntity` | Chưa có | Mới |
+
+### Chỗ hở còn lại (domain cũ `com.team12.hms.domain`, chờ BE-01 chuyển sang hms-domain)
+
+- Domain cũ không có `created_by_user_id`, số trẻ em theo nhóm tuổi, VIP, snapshot tỷ lệ và voucher của đơn, và `issued_by_user_id` của hóa đơn. Tạo đơn mới và phát hành hóa đơn bằng service cũ sẽ bị CSDL từ chối (NOT NULL). Đây là hành vi đúng của lưới an toàn.
+- v2 không có mã đơn, email người dùng, tầng phòng, họ tên: `findByReservationCode`, `findByEmail` trả rỗng; `floor = 0`; `fullName` lấy bằng username.
+- Domain cũ không giữ giá trị token khi đọc lại (`AuthToken` tự sinh UUID mới); bộ lọc hiện chỉ dùng `userId`.

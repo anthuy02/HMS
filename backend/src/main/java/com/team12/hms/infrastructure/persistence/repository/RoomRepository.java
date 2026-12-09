@@ -10,8 +10,9 @@ import java.util.UUID;
 
 @Repository
 public interface RoomRepository extends JpaRepository<RoomEntity, UUID> {
-    Optional<RoomEntity> findByRoomNumber(String roomNumber);
+    /** BR-100: số phòng duy nhất không phân biệt hoa thường trong các phòng chưa xóa (ux_room_number_ci). */
+    Optional<RoomEntity> findByRoomNumberIgnoreCaseAndDeletedFalse(String roomNumber);
     List<RoomEntity> findByDeletedFalse();
     long countByStatusAndDeletedFalse(String status);
-    long countByRoomTypeIdAndDeletedFalseAndStatusNot(UUID roomTypeId, String status);
+    long countByRoomType_RoomTypeIdAndDeletedFalseAndStatusNot(UUID roomTypeId, String status);
 }

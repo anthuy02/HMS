@@ -6,10 +6,9 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
-public interface AuthTokenRepository extends JpaRepository<AuthTokenEntity, UUID> {
-    Optional<AuthTokenEntity> findByTokenAndExpiresAtAfter(UUID token, Instant now);
-    void deleteByExpiresAtBefore(Instant now);
+public interface AuthTokenRepository extends JpaRepository<AuthTokenEntity, String> {
+    /** BR-72, BR-73: token còn hạn và chưa bị thu hồi. */
+    Optional<AuthTokenEntity> findByTokenValueAndRevokedFalseAndExpiresAtAfter(String tokenValue, Instant now);
 }
