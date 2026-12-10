@@ -1,0 +1,1445 @@
+BEGIN
+CREATE TABLE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_eq 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_ok 
+-----------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ expect_fail 
+-------------
+ 
+(1 row)
+
+ no  | verdict |                                 label                                 |                                                       expected                                                       |                                                        actual                                                        |                                                     db_message                                                     
+-----+---------+-----------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------
+   1 | PASS    | Seed: 5 tài khoản                                                     | EQ:5                                                                                                                 | EQ:5                                                                                                                 | 
+   2 | PASS    | Seed: phân bổ vai trò                                                 | EQ:ADMIN:1,HOUSEKEEPER:2,MANAGER:1,RECEPTIONIST:1                                                                    | EQ:ADMIN:1,HOUSEKEEPER:2,MANAGER:1,RECEPTIONIST:1                                                                    | 
+   3 | PASS    | Seed: mật khẩu Hotel@2026 băm BCrypt (BR-76)                          | EQ:5                                                                                                                 | EQ:5                                                                                                                 | 
+   4 | PASS    | Seed: cấu hình 30/5/10 (BR-88)                                        | EQ:30.00/5.00/10.00                                                                                                  | EQ:30.00/5.00/10.00                                                                                                  | 
+   5 | PASS    | Seed: 4 ngày lễ                                                       | EQ:01-01,04-30,05-01,09-02                                                                                           | EQ:01-01,04-30,05-01,09-02                                                                                           | 
+   6 | PASS    | Seed: 3 loại phòng                                                    | EQ:STANDARD:2:600000,DELUXE:3:1000000,SUITE:4:1800000                                                                | EQ:STANDARD:2:600000,DELUXE:3:1000000,SUITE:4:1800000                                                                | 
+   7 | PASS    | Seed: 6 phòng đúng loại                                               | EQ:101:STANDARD,102:STANDARD,103:STANDARD,201:DELUXE,202:DELUXE,301:SUITE                                            | EQ:101:STANDARD,102:STANDARD,103:STANDARD,201:DELUXE,202:DELUXE,301:SUITE                                            | 
+   8 | PASS    | Seed: phòng AVAILABLE, chưa dùng, chưa xóa                            | EQ:6                                                                                                                 | EQ:6                                                                                                                 | 
+   9 | PASS    | Seed: 6 mục dịch vụ                                                   | EQ:LD01:LAUNDRY:25000,MB01:MINIBAR:15000,MB02:MINIBAR:25000,MB03:MINIBAR:40000,MB04:MINIBAR:30000,MB05:MINIBAR:50000 | EQ:LD01:LAUNDRY:25000,MB01:MINIBAR:15000,MB02:MINIBAR:25000,MB03:MINIBAR:40000,MB04:MINIBAR:30000,MB05:MINIBAR:50000 | 
+  10 | PASS    | Seed: 2 voucher                                                       | EQ:OFF300K:FIXED:300000.00:-:1,SALE10:PERCENT:10.00:200000:2                                                         | EQ:OFF300K:FIXED:300000.00:-:1,SALE10:PERCENT:10.00:200000:2                                                         | 
+  11 | PASS    | BR-93 username trùng khác hoa thường (ADMIN01)                        | FAIL:ux_user_username_ci                                                                                             | FAIL:ux_user_username_ci                                                                                             | duplicate key value violates unique constraint "ux_user_username_ci"
+  12 | PASS    | BR-93 username 3 ký tự                                                | FAIL:ck_user_username                                                                                                | FAIL:ck_user_username                                                                                                | new row for relation "users" violates check constraint "ck_user_username"
+  13 | PASS    | BR-93 username 4 ký tự                                                | OK                                                                                                                   | OK                                                                                                                   | 
+  14 | PASS    | BR-93 username 30 ký tự, có chữ hoa, dấu chấm, gạch dưới              | OK                                                                                                                   | OK                                                                                                                   | 
+  15 | PASS    | BR-93 username 31 ký tự                                               | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(30)
+  16 | PASS    | BR-93 username có ký tự cấm (-)                                       | FAIL:ck_user_username                                                                                                | FAIL:ck_user_username                                                                                                | new row for relation "users" violates check constraint "ck_user_username"
+  17 | PASS    | BR-93 vai trò ngoài danh sách                                         | FAIL:ck_user_role                                                                                                    | FAIL:ck_user_role                                                                                                    | new row for relation "users" violates check constraint "ck_user_role"
+  18 | PASS    | BR-71 bộ đếm sai mật khẩu 6                                           | FAIL:ck_user_failed                                                                                                  | FAIL:ck_user_failed                                                                                                  | new row for relation "users" violates check constraint "ck_user_failed"
+  19 | PASS    | BR-72 token sống 31 phút                                              | FAIL:ck_token_ttl                                                                                                    | FAIL:ck_token_ttl                                                                                                    | new row for relation "auth_tokens" violates check constraint "ck_token_ttl"
+  20 | PASS    | BR-72 token sống 29 phút                                              | FAIL:ck_token_ttl                                                                                                    | FAIL:ck_token_ttl                                                                                                    | new row for relation "auth_tokens" violates check constraint "ck_token_ttl"
+  21 | PASS    | BR-72 token sống đúng 30 phút                                         | OK                                                                                                                   | OK                                                                                                                   | 
+  22 | PASS    | Token: vai trò snapshot ngoài danh sách                               | FAIL:ck_token_role                                                                                                   | FAIL:ck_token_role                                                                                                   | new row for relation "auth_tokens" violates check constraint "ck_token_role"
+  23 | PASS    | BR-88 tỷ lệ cọc 0                                                     | FAIL:ck_config_deposit                                                                                               | FAIL:ck_config_deposit                                                                                               | new row for relation "system_config" violates check constraint "ck_config_deposit"
+  24 | PASS    | BR-88 tỷ lệ cọc 100                                                   | OK                                                                                                                   | OK                                                                                                                   | 
+  25 | PASS    | BR-88 tỷ lệ cọc 100,01                                                | FAIL:ck_config_deposit                                                                                               | FAIL:ck_config_deposit                                                                                               | new row for relation "system_config" violates check constraint "ck_config_deposit"
+  26 | PASS    | BR-88 phí dịch vụ 20                                                  | OK                                                                                                                   | OK                                                                                                                   | 
+  27 | PASS    | BR-88 phí dịch vụ 20,01                                               | FAIL:ck_config_service_fee                                                                                           | FAIL:ck_config_service_fee                                                                                           | new row for relation "system_config" violates check constraint "ck_config_service_fee"
+  28 | PASS    | BR-88 VAT 20,01                                                       | FAIL:ck_config_vat                                                                                                   | FAIL:ck_config_vat                                                                                                   | new row for relation "system_config" violates check constraint "ck_config_vat"
+  29 | PASS    | BR-88 dòng cấu hình thứ hai                                           | FAIL:ck_config_singleton                                                                                             | FAIL:ck_config_singleton                                                                                             | new row for relation "system_config" violates check constraint "ck_config_singleton"
+  30 | PASS    | BR-89 ngày 31/04                                                      | FAIL:ck_holiday_month_day_valid                                                                                      | FAIL:ck_holiday_month_day_valid                                                                                      | new row for relation "holidays" violates check constraint "ck_holiday_month_day_valid"
+  31 | PASS    | BR-89 ngày 29/02                                                      | FAIL:ck_holiday_month_day_valid                                                                                      | FAIL:ck_holiday_month_day_valid                                                                                      | new row for relation "holidays" violates check constraint "ck_holiday_month_day_valid"
+  32 | PASS    | BR-89 ngày 28/02 hợp lệ                                               | OK                                                                                                                   | OK                                                                                                                   | 
+  33 | PASS    | BR-89 sai định dạng 1-1                                               | FAIL:ck_holiday_month_day_format                                                                                     | FAIL:ck_holiday_month_day_format                                                                                     | new row for relation "holidays" violates check constraint "ck_holiday_month_day_format"
+  34 | PASS    | BR-89 tháng 13                                                        | FAIL:ck_holiday_month_day_format                                                                                     | FAIL:ck_holiday_month_day_format                                                                                     | new row for relation "holidays" violates check constraint "ck_holiday_month_day_format"
+  35 | PASS    | BR-89 ngày lễ trùng 01/01                                             | FAIL:pk_holidays                                                                                                     | FAIL:pk_holidays                                                                                                     | duplicate key value violates unique constraint "pk_holidays"
+  36 | PASS    | BR-100 số phòng trùng khác hoa thường                                 | FAIL:ux_room_number_ci                                                                                               | FAIL:ux_room_number_ci                                                                                               | duplicate key value violates unique constraint "ux_room_number_ci"
+  37 | PASS    | BR-100 số phòng 11 ký tự                                              | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(10)
+  38 | PASS    | BR-100 số phòng có ký tự cấm                                          | FAIL:ck_room_number                                                                                                  | FAIL:ck_room_number                                                                                                  | new row for relation "rooms" violates check constraint "ck_room_number"
+  39 | PASS    | BR-100 số phòng rỗng                                                  | FAIL:ck_room_number                                                                                                  | FAIL:ck_room_number                                                                                                  | new row for relation "rooms" violates check constraint "ck_room_number"
+  40 | PASS    | BR-100 số phòng 1 ký tự                                               | OK                                                                                                                   | OK                                                                                                                   | 
+  41 | PASS    | BR-100 số phòng 10 ký tự                                              | OK                                                                                                                   | OK                                                                                                                   | 
+  42 | PASS    | BR-101 maxCapacity 6                                                  | OK                                                                                                                   | OK                                                                                                                   | 
+  43 | PASS    | BR-101 giá 100.000.000                                                | OK                                                                                                                   | OK                                                                                                                   | 
+  44 | PASS    | BR-101 maxCapacity 7                                                  | FAIL:ck_room_type_capacity                                                                                           | FAIL:ck_room_type_capacity                                                                                           | new row for relation "room_types" violates check constraint "ck_room_type_capacity"
+  45 | PASS    | BR-101 maxCapacity 0                                                  | FAIL:ck_room_type_capacity                                                                                           | FAIL:ck_room_type_capacity                                                                                           | new row for relation "room_types" violates check constraint "ck_room_type_capacity"
+  46 | PASS    | BR-101 giá 100.000.001                                                | FAIL:ck_room_type_rate                                                                                               | FAIL:ck_room_type_rate                                                                                               | new row for relation "room_types" violates check constraint "ck_room_type_rate"
+  47 | PASS    | BR-101 giá 0                                                          | FAIL:ck_room_type_rate                                                                                               | FAIL:ck_room_type_rate                                                                                               | new row for relation "room_types" violates check constraint "ck_room_type_rate"
+  48 | PASS    | BR-101 tên loại trùng sau trim, khác hoa thường                       | FAIL:ux_room_type_name_ci                                                                                            | FAIL:ux_room_type_name_ci                                                                                            | duplicate key value violates unique constraint "ux_room_type_name_ci"
+  49 | PASS    | BR-104 OUT_OF_SERVICE không lý do                                     | FAIL:ck_room_oos_reason_required                                                                                     | FAIL:ck_room_oos_reason_required                                                                                     | new row for relation "rooms" violates check constraint "ck_room_oos_reason_required"
+  50 | PASS    | BR-104 lý do toàn khoảng trắng                                        | FAIL:ck_room_oos_reason_required                                                                                     | FAIL:ck_room_oos_reason_required                                                                                     | new row for relation "rooms" violates check constraint "ck_room_oos_reason_required"
+  51 | PASS    | BR-104 lý do khi phòng không bảo trì                                  | FAIL:ck_room_reason_only_oos                                                                                         | FAIL:ck_room_reason_only_oos                                                                                         | new row for relation "rooms" violates check constraint "ck_room_reason_only_oos"
+  52 | PASS    | BR-104 OUT_OF_SERVICE có lý do 200 ký tự                              | OK                                                                                                                   | OK                                                                                                                   | 
+  53 | PASS    | BR-104 lý do 201 ký tự                                                | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(200)
+  54 | PASS    | BR-102 xóa loại phòng còn phòng                                       | FAIL:fk_rooms_room_type                                                                                              | FAIL:fk_rooms_room_type                                                                                              | update or delete on table "room_types" violates foreign key constraint "fk_rooms_room_type" on table "rooms"
+  55 | PASS    | BR-102 xóa loại phòng rỗng                                            | OK                                                                                                                   | OK                                                                                                                   | 
+  56 | PASS    | BR-44 FIXED giá trị 0                                                 | FAIL:ck_voucher_fixed_value                                                                                          | FAIL:ck_voucher_fixed_value                                                                                          | new row for relation "vouchers" violates check constraint "ck_voucher_fixed_value"
+  57 | PASS    | BR-44 FIXED giá trị −1                                                | FAIL:ck_voucher_fixed_value                                                                                          | FAIL:ck_voucher_fixed_value                                                                                          | new row for relation "vouchers" violates check constraint "ck_voucher_fixed_value"
+  58 | PASS    | BR-44 maxDiscount −1                                                  | FAIL:ck_voucher_max_discount                                                                                         | FAIL:ck_voucher_max_discount                                                                                         | new row for relation "vouchers" violates check constraint "ck_voucher_max_discount"
+  59 | PASS    | BR-44 FIXED giá trị lẻ 100,5                                          | FAIL:ck_voucher_fixed_value                                                                                          | FAIL:ck_voucher_fixed_value                                                                                          | new row for relation "vouchers" violates check constraint "ck_voucher_fixed_value"
+  60 | PASS    | BR-44 FIXED có maxDiscount                                            | FAIL:ck_voucher_fixed_no_max                                                                                         | FAIL:ck_voucher_fixed_no_max                                                                                         | new row for relation "vouchers" violates check constraint "ck_voucher_fixed_no_max"
+  61 | PASS    | BR-44 PERCENT 0                                                       | FAIL:ck_voucher_percent_value                                                                                        | FAIL:ck_voucher_percent_value                                                                                        | new row for relation "vouchers" violates check constraint "ck_voucher_percent_value"
+  62 | PASS    | BR-44 PERCENT 100                                                     | OK                                                                                                                   | OK                                                                                                                   | 
+  63 | PASS    | BR-44 PERCENT 100,01                                                  | FAIL:ck_voucher_percent_value                                                                                        | FAIL:ck_voucher_percent_value                                                                                        | new row for relation "vouchers" violates check constraint "ck_voucher_percent_value"
+  64 | PASS    | BR-44 maxDiscount 0                                                   | FAIL:ck_voucher_max_discount                                                                                         | FAIL:ck_voucher_max_discount                                                                                         | new row for relation "vouchers" violates check constraint "ck_voucher_max_discount"
+  65 | PASS    | BR-44 minNights 0                                                     | FAIL:ck_voucher_min_nights                                                                                           | FAIL:ck_voucher_min_nights                                                                                           | new row for relation "vouchers" violates check constraint "ck_voucher_min_nights"
+  66 | PASS    | BR-44 validFrom sau validTo                                           | FAIL:ck_voucher_period                                                                                               | FAIL:ck_voucher_period                                                                                               | new row for relation "vouchers" violates check constraint "ck_voucher_period"
+  67 | PASS    | BR-44 mã toàn khoảng trắng                                            | FAIL:ck_voucher_code_format                                                                                          | FAIL:ck_voucher_code_format                                                                                          | new row for relation "vouchers" violates check constraint "ck_voucher_code_format"
+  68 | PASS    | BR-44 mã trùng (SALE10)                                               | FAIL:pk_vouchers                                                                                                     | FAIL:pk_vouchers                                                                                                     | duplicate key value violates unique constraint "pk_vouchers"
+  69 | PASS    | SRS mã voucher chữ thường (sale10)                                    | FAIL:ck_voucher_code_format                                                                                          | FAIL:ck_voucher_code_format                                                                                          | new row for relation "vouchers" violates check constraint "ck_voucher_code_format"
+  70 | PASS    | SRS mã voucher có ký tự đặc biệt (SALE-10)                            | FAIL:ck_voucher_code_format                                                                                          | FAIL:ck_voucher_code_format                                                                                          | new row for relation "vouchers" violates check constraint "ck_voucher_code_format"
+  71 | PASS    | SRS mã voucher 30 ký tự chữ hoa và số                                 | OK                                                                                                                   | OK                                                                                                                   | 
+  72 | PASS    | SRS mã voucher 31 ký tự                                               | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(30)
+  73 | PASS    | BR-03 NIGHTLY 1 đêm                                                   | OK                                                                                                                   | OK                                                                                                                   | 
+  74 | PASS    | BR-03 NIGHTLY 0 đêm                                                   | FAIL:ck_res_nightly_nights                                                                                           | FAIL:ck_res_nightly_nights                                                                                           | new row for relation "reservations" violates check constraint "ck_res_nightly_nights"
+  75 | PASS    | BR-03 NIGHTLY 30 đêm                                                  | OK                                                                                                                   | OK                                                                                                                   | 
+  76 | PASS    | BR-03 NIGHTLY 31 đêm                                                  | FAIL:ck_res_nightly_nights                                                                                           | FAIL:ck_res_nightly_nights                                                                                           | new row for relation "reservations" violates check constraint "ck_res_nightly_nights"
+  77 | PASS    | BR-05 NIGHTLY có trường HOURLY                                        | FAIL:ck_res_nightly_no_hourly                                                                                        | FAIL:ck_res_nightly_no_hourly                                                                                        | new row for relation "reservations" violates check constraint "ck_res_nightly_no_hourly"
+  78 | PASS    | BR-64 phòng 301 đêm 10–12/12                                          | OK                                                                                                                   | OK                                                                                                                   | 
+  79 | PASS    | BR-64/BR-60 phòng 301 chồng đêm 11/12                                 | FAIL:ex_res_room_no_overlap                                                                                          | FAIL:ex_res_room_no_overlap                                                                                          | conflicting key value violates exclusion constraint "ex_res_room_no_overlap"
+  80 | PASS    | BR-60 trả 12:00 và nhận 14:00 cùng ngày 12/12 không xung đột          | OK                                                                                                                   | OK                                                                                                                   | 
+  81 | PASS    | BR-63/BR-08 hủy đơn kèm bỏ gán phòng                                  | OK                                                                                                                   | OK                                                                                                                   | 
+  82 | PASS    | BR-63 đặt lại khoảng của đơn đã hủy                                   | OK                                                                                                                   | OK                                                                                                                   | 
+  83 | PASS    | BR-08 đơn CANCELLED còn giữ phòng                                     | FAIL:ck_res_released_room                                                                                            | FAIL:ck_res_released_room                                                                                            | new row for relation "reservations" violates check constraint "ck_res_released_room"
+  84 | PASS    | BR-24 đơn NO_SHOW còn giữ phòng                                       | FAIL:ck_res_released_room                                                                                            | FAIL:ck_res_released_room                                                                                            | new row for relation "reservations" violates check constraint "ck_res_released_room"
+  85 | PASS    | BR-82 hai đơn CHECKED_IN cùng phòng                                   | FAIL:ux_res_one_checked_in_per_room                                                                                  | FAIL:ux_res_one_checked_in_per_room                                                                                  | duplicate key value violates unique constraint "ux_res_one_checked_in_per_room"
+  86 | PASS    | BR-66 CHECKED_IN nhưng chưa gán phòng                                 | FAIL:ck_res_checkin_room                                                                                             | FAIL:ck_res_checkin_room                                                                                             | new row for relation "reservations" violates check constraint "ck_res_checkin_room"
+  87 | PASS    | BR-66 CHECKED_IN thiếu actual_check_in_time                           | FAIL:ck_res_checkin_time                                                                                             | FAIL:ck_res_checkin_time                                                                                             | new row for relation "reservations" violates check constraint "ck_res_checkin_time"
+  88 | PASS    | BR-66 CANCELLED thiếu cancelled_at                                    | FAIL:ck_res_cancelled_at                                                                                             | FAIL:ck_res_cancelled_at                                                                                             | new row for relation "reservations" violates check constraint "ck_res_cancelled_at"
+  89 | PASS    | BR-66 NO_SHOW thiếu no_show_at                                        | FAIL:ck_res_no_show_at                                                                                               | FAIL:ck_res_no_show_at                                                                                               | new row for relation "reservations" violates check constraint "ck_res_no_show_at"
+  90 | PASS    | BR-66 CHECKED_OUT thiếu actual_check_out_time                         | FAIL:ck_res_checked_out_at                                                                                           | FAIL:ck_res_checked_out_at                                                                                           | new row for relation "reservations" violates check constraint "ck_res_checked_out_at"
+  91 | PASS    | BR-09 tên rỗng                                                        | FAIL:ck_res_guest_name_length                                                                                        | FAIL:ck_res_guest_name_length                                                                                        | new row for relation "reservations" violates check constraint "ck_res_guest_name_length"
+  92 | PASS    | BR-09 tên toàn khoảng trắng                                           | FAIL:ck_res_guest_name_trimmed                                                                                       | FAIL:ck_res_guest_name_trimmed                                                                                       | new row for relation "reservations" violates check constraint "ck_res_guest_name_trimmed"
+  93 | PASS    | BR-09 tên có khoảng trắng đầu                                         | FAIL:ck_res_guest_name_trimmed                                                                                       | FAIL:ck_res_guest_name_trimmed                                                                                       | new row for relation "reservations" violates check constraint "ck_res_guest_name_trimmed"
+  94 | PASS    | BR-09 tên 1 ký tự                                                     | OK                                                                                                                   | OK                                                                                                                   | 
+  95 | PASS    | BR-09 tên 100 ký tự                                                   | OK                                                                                                                   | OK                                                                                                                   | 
+  96 | PASS    | BR-09 tên 101 ký tự                                                   | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(100)
+  97 | PASS    | BR-09 điện thoại 8 số                                                 | FAIL:ck_res_guest_phone                                                                                              | FAIL:ck_res_guest_phone                                                                                              | new row for relation "reservations" violates check constraint "ck_res_guest_phone"
+  98 | PASS    | BR-09 điện thoại 9 số                                                 | OK                                                                                                                   | OK                                                                                                                   | 
+  99 | PASS    | BR-09 điện thoại 11 số                                                | OK                                                                                                                   | OK                                                                                                                   | 
+ 100 | PASS    | BR-09 điện thoại 12 số                                                | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(11)
+ 101 | PASS    | BR-09 điện thoại có khoảng trắng                                      | FAIL:ck_res_guest_phone                                                                                              | FAIL:ck_res_guest_phone                                                                                              | new row for relation "reservations" violates check constraint "ck_res_guest_phone"
+ 102 | PASS    | BR-09 điện thoại có chữ                                               | FAIL:ck_res_guest_phone                                                                                              | FAIL:ck_res_guest_phone                                                                                              | new row for relation "reservations" violates check constraint "ck_res_guest_phone"
+ 103 | PASS    | BR-09 email thiếu @                                                   | FAIL:ck_res_guest_email                                                                                              | FAIL:ck_res_guest_email                                                                                              | new row for relation "reservations" violates check constraint "ck_res_guest_email"
+ 104 | PASS    | BR-09 email không có dấu chấm tên miền (khach@gmail)                  | OK                                                                                                                   | OK                                                                                                                   | 
+ 105 | PASS    | BR-09 email 100 ký tự                                                 | OK                                                                                                                   | OK                                                                                                                   | 
+ 106 | PASS    | BR-09 email 101 ký tự                                                 | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(100)
+ 107 | PASS    | BR-09 email để trống                                                  | OK                                                                                                                   | OK                                                                                                                   | 
+ 108 | PASS    | BR-32 0 người lớn                                                     | FAIL:ck_res_adults                                                                                                   | FAIL:ck_res_adults                                                                                                   | new row for relation "reservations" violates check constraint "ck_res_adults"
+ 109 | PASS    | BR-31 số trẻ 6–11 âm                                                  | FAIL:ck_res_child_6to11                                                                                              | FAIL:ck_res_child_6to11                                                                                              | new row for relation "reservations" violates check constraint "ck_res_child_6to11"
+ 110 | PASS    | BR-32 2 trẻ dưới 6                                                    | OK                                                                                                                   | OK                                                                                                                   | 
+ 111 | PASS    | BR-32 3 trẻ dưới 6                                                    | FAIL:ck_res_child_under6                                                                                             | FAIL:ck_res_child_under6                                                                                             | new row for relation "reservations" violates check constraint "ck_res_child_under6"
+ 112 | PASS    | BR-04 HOURLY 06:00 + 1 giờ                                            | OK                                                                                                                   | OK                                                                                                                   | 
+ 113 | PASS    | BR-04 HOURLY 21:00 + 3 giờ (kết thúc 24:00)                           | OK                                                                                                                   | OK                                                                                                                   | 
+ 114 | PASS    | BR-04 HOURLY 22:00 + 2 giờ                                            | OK                                                                                                                   | OK                                                                                                                   | 
+ 115 | PASS    | BR-04 HOURLY 10 giờ                                                   | OK                                                                                                                   | OK                                                                                                                   | 
+ 116 | PASS    | BR-04 HOURLY bắt đầu 05:59                                            | FAIL:ck_res_hourly_start                                                                                             | FAIL:ck_res_hourly_start                                                                                             | new row for relation "reservations" violates check constraint "ck_res_hourly_start"
+ 117 | PASS    | BR-04 HOURLY bắt đầu 22:01                                            | FAIL:ck_res_hourly_start                                                                                             | FAIL:ck_res_hourly_start                                                                                             | new row for relation "reservations" violates check constraint "ck_res_hourly_start"
+ 118 | PASS    | BR-04 HOURLY 0 giờ                                                    | FAIL:ck_res_hourly_hours                                                                                             | FAIL:ck_res_hourly_hours                                                                                             | new row for relation "reservations" violates check constraint "ck_res_hourly_hours"
+ 119 | PASS    | BR-04 HOURLY 11 giờ                                                   | FAIL:ck_res_hourly_hours                                                                                             | FAIL:ck_res_hourly_hours                                                                                             | new row for relation "reservations" violates check constraint "ck_res_hourly_hours"
+ 120 | PASS    | BR-04 HOURLY 22:00 + 3 giờ (qua nửa đêm)                              | FAIL:ck_res_hourly_end                                                                                               | FAIL:ck_res_hourly_end                                                                                               | new row for relation "reservations" violates check constraint "ck_res_hourly_end"
+ 121 | PASS    | BR-04 HOURLY 21:00 + 4 giờ (qua nửa đêm)                              | FAIL:ck_res_hourly_end                                                                                               | FAIL:ck_res_hourly_end                                                                                               | new row for relation "reservations" violates check constraint "ck_res_hourly_end"
+ 122 | PASS    | BR-04 HOURLY ngày trả khác ngày nhận                                  | FAIL:ck_res_hourly_same_day                                                                                          | FAIL:ck_res_hourly_same_day                                                                                          | new row for relation "reservations" violates check constraint "ck_res_hourly_same_day"
+ 123 | PASS    | BR-05 HOURLY thiếu số giờ                                             | FAIL:ck_res_hourly_fields                                                                                            | FAIL:ck_res_hourly_fields                                                                                            | new row for relation "reservations" violates check constraint "ck_res_hourly_fields"
+ 124 | PASS    | BR-40 HOURLY kèm voucher                                              | FAIL:ck_res_hourly_no_voucher                                                                                        | FAIL:ck_res_hourly_no_voucher                                                                                        | new row for relation "reservations" violates check constraint "ck_res_hourly_no_voucher"
+ 125 | PASS    | BR-32 HOURLY 1 người lớn + 1 trẻ 6–11                                 | OK                                                                                                                   | OK                                                                                                                   | 
+ 126 | PASS    | BR-32 HOURLY 3 người                                                  | FAIL:ck_res_hourly_guests                                                                                            | FAIL:ck_res_hourly_guests                                                                                            | new row for relation "reservations" violates check constraint "ck_res_hourly_guests"
+ 127 | PASS    | BR-55 snapshot voucher thiếu loại                                     | FAIL:ck_res_voucher_snap_complete                                                                                    | FAIL:ck_res_voucher_snap_complete                                                                                    | new row for relation "reservations" violates check constraint "ck_res_voucher_snap_complete"
+ 128 | PASS    | BR-44 snapshot FIXED có maxDiscount                                   | FAIL:ck_res_voucher_snap_fixed                                                                                       | FAIL:ck_res_voucher_snap_fixed                                                                                       | new row for relation "reservations" violates check constraint "ck_res_voucher_snap_fixed"
+ 129 | PASS    | BR-44 snapshot PERCENT 100,01                                         | FAIL:ck_res_voucher_snap_percent                                                                                     | FAIL:ck_res_voucher_snap_percent                                                                                     | new row for relation "reservations" violates check constraint "ck_res_voucher_snap_percent"
+ 130 | PASS    | BR-20 cọc yêu cầu âm                                                  | FAIL:ck_res_deposit_required                                                                                         | FAIL:ck_res_deposit_required                                                                                         | new row for relation "reservations" violates check constraint "ck_res_deposit_required"
+ 131 | PASS    | BR-55 snapshot giá đêm 0                                              | FAIL:ck_res_snap_rate                                                                                                | FAIL:ck_res_snap_rate                                                                                                | new row for relation "reservations" violates check constraint "ck_res_snap_rate"
+ 132 | PASS    | BR-66 trạng thái đơn ngoài danh sách                                  | FAIL:ck_res_status                                                                                                   | FAIL:ck_res_status                                                                                                   | new row for relation "reservations" violates check constraint "ck_res_status"
+ 133 | PASS    | BR-55 snapshot voucher PERCENT đầy đủ                                 | OK                                                                                                                   | OK                                                                                                                   | 
+ 134 | PASS    | BR-24 cọc mất khi đơn còn CONFIRMED                                   | FAIL:ck_res_forfeited_status                                                                                         | FAIL:ck_res_forfeited_status                                                                                         | new row for relation "reservations" violates check constraint "ck_res_forfeited_status"
+ 135 | PASS    | BR-26 cọc đã thu âm                                                   | FAIL:ck_res_deposit_paid                                                                                             | FAIL:ck_res_deposit_paid                                                                                             | new row for relation "reservations" violates check constraint "ck_res_deposit_paid"
+ 136 | PASS    | BR-20 cọc yêu cầu bằng 0 (làm tròn)                                   | OK                                                                                                                   | OK                                                                                                                   | 
+ 137 | PASS    | BR-88 snapshot VAT 20,01                                              | FAIL:ck_res_snap_vat_rate                                                                                            | FAIL:ck_res_snap_vat_rate                                                                                            | new row for relation "reservations" violates check constraint "ck_res_snap_vat_rate"
+ 138 | PASS    | BR-33 đêm lễ snapshot 29/02                                           | FAIL:ck_rhn_month_day_valid                                                                                          | FAIL:ck_rhn_month_day_valid                                                                                          | new row for relation "reservation_holiday_nights" violates check constraint "ck_rhn_month_day_valid"
+ 139 | PASS    | BR-55 đêm lễ snapshot 01/01                                           | OK                                                                                                                   | OK                                                                                                                   | 
+ 140 | PASS    | BR-34 minibar số lượng 0                                              | FAIL:ck_scl_item_quantity                                                                                            | FAIL:ck_scl_item_quantity                                                                                            | new row for relation "service_charge_lines" violates check constraint "ck_scl_item_quantity"
+ 141 | PASS    | BR-34 minibar số lượng 99                                             | OK                                                                                                                   | OK                                                                                                                   | 
+ 142 | PASS    | BR-34 minibar số lượng 100                                            | FAIL:ck_scl_item_quantity                                                                                            | FAIL:ck_scl_item_quantity                                                                                            | new row for relation "service_charge_lines" violates check constraint "ck_scl_item_quantity"
+ 143 | PASS    | BR-34 minibar thiếu mã mục                                            | FAIL:ck_scl_item_required                                                                                            | FAIL:ck_scl_item_required                                                                                            | new row for relation "service_charge_lines" violates check constraint "ck_scl_item_required"
+ 144 | PASS    | BR-35 giặt ủi 1 món                                                   | OK                                                                                                                   | OK                                                                                                                   | 
+ 145 | PASS    | BR-36 hư hao 50.000.000                                               | OK                                                                                                                   | OK                                                                                                                   | 
+ 146 | PASS    | BR-36 hư hao 1 đ, ghi chú 200 ký tự                                   | OK                                                                                                                   | OK                                                                                                                   | 
+ 147 | PASS    | BR-36 hư hao 0 đ                                                      | FAIL:ck_scl_damage_price                                                                                             | FAIL:ck_scl_damage_price                                                                                             | new row for relation "service_charge_lines" violates check constraint "ck_scl_damage_price"
+ 148 | PASS    | BR-36 ghi chú hư hao 201 ký tự                                        | FAIL:22001                                                                                                           | FAIL:22001                                                                                                           | value too long for type character varying(200)
+ 149 | PASS    | BR-36 hư hao 50.000.001                                               | FAIL:ck_scl_damage_price                                                                                             | FAIL:ck_scl_damage_price                                                                                             | new row for relation "service_charge_lines" violates check constraint "ck_scl_damage_price"
+ 150 | PASS    | BR-36 hư hao ghi chú toàn khoảng trắng                                | FAIL:ck_scl_damage_note                                                                                              | FAIL:ck_scl_damage_note                                                                                              | new row for relation "service_charge_lines" violates check constraint "ck_scl_damage_note"
+ 151 | PASS    | BR-36 hư hao số lượng 2                                               | FAIL:ck_scl_damage_quantity                                                                                          | FAIL:ck_scl_damage_quantity                                                                                          | new row for relation "service_charge_lines" violates check constraint "ck_scl_damage_quantity"
+ 152 | PASS    | BR-36 hư hao có mã mục danh mục                                       | FAIL:ck_scl_damage_no_item                                                                                           | FAIL:ck_scl_damage_no_item                                                                                           | new row for relation "service_charge_lines" violates check constraint "ck_scl_damage_no_item"
+ 153 | PASS    | BR-34/BR-110 dòng minibar dùng mục giặt ủi                            | FAIL:fk_scl_item_category                                                                                            | FAIL:fk_scl_item_category                                                                                            | insert or update on table "service_charge_lines" violates foreign key constraint "fk_scl_item_category"
+ 154 | PASS    | BR-35/BR-110 dòng giặt ủi dùng mục minibar                            | FAIL:fk_scl_item_category                                                                                            | FAIL:fk_scl_item_category                                                                                            | insert or update on table "service_charge_lines" violates foreign key constraint "fk_scl_item_category"
+ 155 | PASS    | BR-110 danh mục đơn giá 1                                             | OK                                                                                                                   | OK                                                                                                                   | 
+ 156 | PASS    | BR-110 danh mục đơn giá 5.000.000                                     | OK                                                                                                                   | OK                                                                                                                   | 
+ 157 | PASS    | BR-110 danh mục đơn giá 0                                             | FAIL:ck_catalog_price                                                                                                | FAIL:ck_catalog_price                                                                                                | new row for relation "service_catalog_items" violates check constraint "ck_catalog_price"
+ 158 | PASS    | BR-110 danh mục đơn giá 5.000.001                                     | FAIL:ck_catalog_price                                                                                                | FAIL:ck_catalog_price                                                                                                | new row for relation "service_catalog_items" violates check constraint "ck_catalog_price"
+ 159 | PASS    | BR-110 mã danh mục 1 ký tự                                            | FAIL:ck_catalog_code                                                                                                 | FAIL:ck_catalog_code                                                                                                 | new row for relation "service_catalog_items" violates check constraint "ck_catalog_code"
+ 160 | PASS    | BR-110 mã danh mục trùng khác hoa thường                              | FAIL:ux_catalog_code_ci                                                                                              | FAIL:ux_catalog_code_ci                                                                                              | duplicate key value violates unique constraint "ux_catalog_code_ci"
+ 161 | PASS    | BR-50 ví dụ A (amountDue 3.247.000)                                   | OK                                                                                                                   | OK                                                                                                                   | 
+ 162 | PASS    | BR-54 sửa hóa đơn ISSUED                                              | FAIL:trg_invoice_immutable                                                                                           | FAIL:trg_invoice_immutable                                                                                           | invoice 55d60593-0381-431e-9cef-563390552442 is ISSUED and immutable (BR-54)
+ 163 | PASS    | BR-54 xóa hóa đơn ISSUED                                              | FAIL:trg_invoice_immutable                                                                                           | FAIL:trg_invoice_immutable                                                                                           | invoice 55d60593-0381-431e-9cef-563390552442 is ISSUED and immutable (BR-54)
+ 164 | PASS    | BR-54 hóa đơn thứ hai cho cùng đơn                                    | FAIL:uq_inv_reservation                                                                                              | FAIL:uq_inv_reservation                                                                                              | duplicate key value violates unique constraint "uq_inv_reservation"
+ 165 | PASS    | BR-53 ví dụ D làm tròn ở cuối (total 1.425.928 sai)                   | FAIL:ck_inv_step10                                                                                                   | FAIL:ck_inv_step10                                                                                                   | new row for relation "invoices" violates check constraint "ck_inv_step10"
+ 166 | PASS    | BR-53 ví dụ D làm tròn từng dòng (total 1.425.929)                    | OK                                                                                                                   | OK                                                                                                                   | 
+ 167 | PASS    | BR-43 discount lớn hơn roomCharge                                     | FAIL:ck_inv_discount                                                                                                 | FAIL:ck_inv_discount                                                                                                 | new row for relation "invoices" violates check constraint "ck_inv_discount"
+ 168 | PASS    | BR-50 bước 5 sai (thiếu phụ thu)                                      | FAIL:ck_inv_step5                                                                                                    | FAIL:ck_inv_step5                                                                                                    | new row for relation "invoices" violates check constraint "ck_inv_step5"
+ 169 | PASS    | BR-50 bước 11 sai (amountDue)                                         | FAIL:ck_inv_step11                                                                                                   | FAIL:ck_inv_step11                                                                                                   | new row for relation "invoices" violates check constraint "ck_inv_step11"
+ 170 | PASS    | BR-50 bước 8 sai (thiếu tiền dịch vụ)                                 | FAIL:ck_inv_step8                                                                                                    | FAIL:ck_inv_step8                                                                                                    | new row for relation "invoices" violates check constraint "ck_inv_step8"
+ 171 | PASS    | BR-84 ví dụ C (amountDue −300.000, hoàn)                              | OK                                                                                                                   | OK                                                                                                                   | 
+ 172 | PASS    | BR-86 thu check-out lần 1                                             | OK                                                                                                                   | OK                                                                                                                   | 
+ 173 | PASS    | BR-86 thu check-out SUCCEEDED lần 2 (khác key)                        | FAIL:ux_txn_one_checkout_charge                                                                                      | FAIL:ux_txn_one_checkout_charge                                                                                      | duplicate key value violates unique constraint "ux_txn_one_checkout_charge"
+ 174 | PASS    | BR-84 lần thu FAILED vẫn được ghi                                     | OK                                                                                                                   | OK                                                                                                                   | 
+ 175 | PASS    | BR-90 trùng transaction_id                                            | FAIL:pk_payment_transactions                                                                                         | FAIL:pk_payment_transactions                                                                                         | duplicate key value violates unique constraint "pk_payment_transactions"
+ 176 | PASS    | BR-90 trùng Idempotency-Key                                           | FAIL:uq_txn_idempotency_key                                                                                          | FAIL:uq_txn_idempotency_key                                                                                          | duplicate key value violates unique constraint "uq_txn_idempotency_key"
+ 177 | PASS    | Số tiền giao dịch bằng 0                                              | FAIL:ck_txn_amount                                                                                                   | FAIL:ck_txn_amount                                                                                                   | new row for relation "payment_transactions" violates check constraint "ck_txn_amount"
+ 178 | PASS    | BR-26/BR-91 thu cọc ghi trước khi có đơn                              | OK                                                                                                                   | OK                                                                                                                   | 
+ 179 | PASS    | BR-26 hoàn cọc không gắn đơn                                          | FAIL:ck_txn_reservation_required                                                                                     | FAIL:ck_txn_reservation_required                                                                                     | new row for relation "payment_transactions" violates check constraint "ck_txn_reservation_required"
+ 180 | PASS    | BR-91 giao dịch cọc gắn hóa đơn                                       | FAIL:ck_txn_invoice_checkout_only                                                                                    | FAIL:ck_txn_invoice_checkout_only                                                                                    | new row for relation "payment_transactions" violates check constraint "ck_txn_invoice_checkout_only"
+ 181 | PASS    | BR-91 thu check-out SUCCEEDED ghi ở bước 3, chưa có hóa đơn           | OK                                                                                                                   | OK                                                                                                                   | 
+ 182 | PASS    | BR-91 gán hóa đơn cho giao dịch ở bước 4                              | OK                                                                                                                   | OK                                                                                                                   | 
+ 183 | PASS    | BR-84 hoàn check-out lần 1 (ví dụ C)                                  | OK                                                                                                                   | OK                                                                                                                   | 
+ 184 | PASS    | BR-86 hoàn check-out SUCCEEDED lần 2                                  | FAIL:ux_txn_one_checkout_refund                                                                                      | FAIL:ux_txn_one_checkout_refund                                                                                      | duplicate key value violates unique constraint "ux_txn_one_checkout_refund"
+ 185 | PASS    | BR-84 hoàn check-out FAILED vẫn được ghi                              | OK                                                                                                                   | OK                                                                                                                   | 
+ 186 | PASS    | BR-91 giao dịch gắn hóa đơn của đơn khác                              | FAIL:fk_txn_invoice_same_reservation                                                                                 | FAIL:fk_txn_invoice_same_reservation                                                                                 | insert or update on table "payment_transactions" violates foreign key constraint "fk_txn_invoice_same_reservation"
+ 187 | PASS    | BR-111 tạo nhiệm vụ PENDING cho phòng 101                             | OK                                                                                                                   | OK                                                                                                                   | 
+ 188 | PASS    | BR-111 nhiệm vụ cho phòng khác phòng của đơn                          | FAIL:trg_task_room_match                                                                                             | FAIL:trg_task_room_match                                                                                             | cleaning task room must be the reservation's assigned room (BR-111)
+ 189 | PASS    | BR-111 đơn thứ hai trên phòng 101 (01–02/08/2027)                     | OK                                                                                                                   | OK                                                                                                                   | 
+ 190 | PASS    | BR-111 hai nhiệm vụ mở cho một phòng                                  | FAIL:ux_task_one_open_per_room                                                                                       | FAIL:ux_task_one_open_per_room                                                                                       | duplicate key value violates unique constraint "ux_task_one_open_per_room"
+ 191 | PASS    | BR-112 IN_PROGRESS không có người nhận                                | FAIL:ck_task_assignee                                                                                                | FAIL:ck_task_assignee                                                                                                | new row for relation "cleaning_tasks" violates check constraint "ck_task_assignee"
+ 192 | PASS    | BR-112 completed_at khi chưa DONE                                     | FAIL:ck_task_completed_at                                                                                            | FAIL:ck_task_completed_at                                                                                            | new row for relation "cleaning_tasks" violates check constraint "ck_task_completed_at"
+ 193 | PASS    | BR-113 giao nhiệm vụ cho Lễ tân                                       | FAIL:trg_task_assignee_housekeeper                                                                                   | FAIL:trg_task_assignee_housekeeper                                                                                   | cleaning task can only be assigned to an active HOUSEKEEPER (BR-113)
+ 194 | PASS    | BR-113 giao nhiệm vụ cho HOUSEKEEPER bị vô hiệu hóa                   | FAIL:trg_task_assignee_housekeeper                                                                                   | FAIL:trg_task_assignee_housekeeper                                                                                   | cleaning task can only be assigned to an active HOUSEKEEPER (BR-113)
+ 195 | PASS    | BR-112/BR-113 nhận nhiệm vụ (IN_PROGRESS, HOUSEKEEPER đang hoạt động) | OK                                                                                                                   | OK                                                                                                                   | 
+ 196 | PASS    | BR-112 DONE thiếu completed_at                                        | FAIL:ck_task_completed_at                                                                                            | FAIL:ck_task_completed_at                                                                                            | new row for relation "cleaning_tasks" violates check constraint "ck_task_completed_at"
+ 197 | PASS    | BR-112 DONE có completed_at                                           | OK                                                                                                                   | OK                                                                                                                   | 
+ 198 | PASS    | BR-111 retry cùng đơn tạo nhiệm vụ thứ hai                            | FAIL:uq_task_reservation                                                                                             | FAIL:uq_task_reservation                                                                                             | duplicate key value violates unique constraint "uq_task_reservation"
+ 199 | PASS    | BR-111 nhiệm vụ mới cho phòng 101 sau khi nhiệm vụ cũ DONE            | OK                                                                                                                   | OK                                                                                                                   | 
+ 200 | PASS    | BR-102 tạo phòng mới Z1                                               | OK                                                                                                                   | OK                                                                                                                   | 
+ 201 | PASS    | BR-102 xóa mềm phòng mới chưa dùng                                    | OK                                                                                                                   | OK                                                                                                                   | 
+ 202 | PASS    | BR-102 gán đơn vào phòng đã xóa                                       | FAIL:ck_room_delete_never_used                                                                                       | FAIL:ck_room_delete_never_used                                                                                       | new row for relation "rooms" violates check constraint "ck_room_delete_never_used"
+ 203 | PASS    | BR-100 tạo lại số phòng của phòng đã xóa (z1)                         | OK                                                                                                                   | OK                                                                                                                   | 
+ 204 | PASS    | BR-102 gán trước phòng 201 cho đơn                                    | OK                                                                                                                   | OK                                                                                                                   | 
+ 205 | PASS    | BR-102 bỏ gán phòng 201 (như no-show, đổi lịch)                       | OK                                                                                                                   | OK                                                                                                                   | 
+ 206 | PASS    | BR-102 phòng 201 vẫn ghi nhận đã từng dùng                            | EQ:true                                                                                                              | EQ:true                                                                                                              | 
+ 207 | PASS    | BR-102 đặt ngược ever_used về FALSE                                   | FAIL:trg_room_ever_used_monotonic                                                                                    | FAIL:trg_room_ever_used_monotonic                                                                                    | room 201 has been used; ever_used cannot be reset (BR-102)
+ 208 | PASS    | BR-102 đặt ngược ever_used rồi xóa trong cùng lệnh                    | FAIL:trg_room_ever_used_monotonic                                                                                    | FAIL:trg_room_ever_used_monotonic                                                                                    | room 201 has been used; ever_used cannot be reset (BR-102)
+ 209 | PASS    | BR-102 xóa mềm phòng đã từng gắn đơn                                  | FAIL:ck_room_delete_never_used                                                                                       | FAIL:ck_room_delete_never_used                                                                                       | new row for relation "rooms" violates check constraint "ck_room_delete_never_used"
+ 210 | PASS    | BR-102 xóa cứng phòng đã từng gắn đơn                                 | FAIL:trg_room_delete_guard                                                                                           | FAIL:trg_room_delete_guard                                                                                           | room 201 has been used or is not AVAILABLE and cannot be deleted (BR-102)
+ 211 | PASS    | BR-102 tạo phòng mới Z2                                               | OK                                                                                                                   | OK                                                                                                                   | 
+ 212 | PASS    | BR-102 xóa phòng RESERVED                                             | FAIL:ck_room_delete_available                                                                                        | FAIL:ck_room_delete_available                                                                                        | new row for relation "rooms" violates check constraint "ck_room_delete_available"
+ 213 | PASS    | BR-102 xóa cứng phòng AVAILABLE chưa từng dùng                        | OK                                                                                                                   | OK                                                                                                                   | 
+ 214 | PASS    | BR-81 gán phòng SUITE cho đơn STANDARD                                | FAIL:trg_res_room_type_match                                                                                         | FAIL:trg_res_room_type_match                                                                                         | assigned room must have the reservation's room type (BR-81)
+ 215 | PASS    | BR-81 đổi loại của đơn đang giữ phòng khác loại                       | FAIL:trg_res_room_type_match                                                                                         | FAIL:trg_res_room_type_match                                                                                         | assigned room must have the reservation's room type (BR-81)
+ 216 | PASS    | BR-102 đổi loại phòng đang gán cho đơn CONFIRMED                      | FAIL:trg_room_type_change_guard                                                                                      | FAIL:trg_room_type_change_guard                                                                                      | room 101 is assigned to an active reservation; room type cannot change (BR-81, BR-102)
+ 217 | PASS    | BR-102 đổi loại phòng chưa gán cho đơn nào (A)                        | OK                                                                                                                   | OK                                                                                                                   | 
+ 218 | PASS    | BR-102 đổi loại phòng có lịch sử nhưng không còn đơn hiệu lực (201)   | OK                                                                                                                   | OK                                                                                                                   | 
+ 219 | PASS    | BR-60 HOURLY 09:00–12:00 phòng 202                                    | OK                                                                                                                   | OK                                                                                                                   | 
+ 220 | PASS    | BR-64 HOURLY 11:00–13:00 cùng phòng chồng giờ                         | FAIL:ex_res_room_no_overlap                                                                                          | FAIL:ex_res_room_no_overlap                                                                                          | conflicting key value violates exclusion constraint "ex_res_room_no_overlap"
+ 221 | PASS    | BR-60 HOURLY 12:00–14:00 nối tiếp (nửa mở)                            | OK                                                                                                                   | OK                                                                                                                   | 
+ 222 | PASS    | BR-60 HOURLY 06:00–12:00 phòng 202                                    | OK                                                                                                                   | OK                                                                                                                   | 
+ 223 | PASS    | BR-60 NIGHTLY nhận 14:00 cùng ngày sau HOURLY                         | OK                                                                                                                   | OK                                                                                                                   | 
+ 224 | PASS    | BR-60 NIGHTLY 10–11/02 phòng 202                                      | OK                                                                                                                   | OK                                                                                                                   | 
+ 225 | PASS    | BR-64 HOURLY 13:00–15:00 trùng NIGHTLY nhận 14:00                     | FAIL:ex_res_room_no_overlap                                                                                          | FAIL:ex_res_room_no_overlap                                                                                          | conflicting key value violates exclusion constraint "ex_res_room_no_overlap"
+ 226 | PASS    | BR-64 HOURLY sáng ngày trả phòng trước 12:00                          | FAIL:ex_res_room_no_overlap                                                                                          | FAIL:ex_res_room_no_overlap                                                                                          | conflicting key value violates exclusion constraint "ex_res_room_no_overlap"
+ 227 | PASS    | BR-60 HOURLY từ 12:00 ngày trả phòng                                  | OK                                                                                                                   | OK                                                                                                                   | 
+ 228 | PASS    | BR-24 NO_SHOW mất cọc                                                 | OK                                                                                                                   | OK                                                                                                                   | 
+ 229 | PASS    | BR-60 NIGHTLY trả phòng 12:00 ngày 01/06                              | OK                                                                                                                   | OK                                                                                                                   | 
+ 230 | PASS    | BR-60 HOURLY 12:00–14:00 giữa hai đơn kề nhau                         | OK                                                                                                                   | OK                                                                                                                   | 
+ 231 | PASS    | BR-60 NIGHTLY nhận phòng 14:00 cùng ngày                              | OK                                                                                                                   | OK                                                                                                                   | 
+ 232 | PASS    | BR-91 lưu bản ghi đang xử lý (chưa có mã phản hồi) kèm thời điểm t    | OK                                                                                                                   | OK                                                                                                                   | 
+ 233 | PASS    | BR-91 ghi kết quả sau khi hoàn tất, giữ nguyên t                      | OK                                                                                                                   | OK                                                                                                                   | 
+ 234 | PASS    | BR-90 lưu kết quả lần đầu                                             | OK                                                                                                                   | OK                                                                                                                   | 
+ 235 | PASS    | BR-90 trùng Idempotency-Key                                           | FAIL:pk_idempotency_records                                                                                          | FAIL:pk_idempotency_records                                                                                          | duplicate key value violates unique constraint "pk_idempotency_records"
+ 236 | PASS    | BR-90 request_hash không phải SHA-256 hex                             | FAIL:ck_idem_hash                                                                                                    | FAIL:ck_idem_hash                                                                                                    | new row for relation "idempotency_records" violates check constraint "ck_idem_hash"
+ 237 | PASS    | BR-90 mã HTTP 600                                                     | FAIL:ck_idem_status                                                                                                  | FAIL:ck_idem_status                                                                                                  | new row for relation "idempotency_records" violates check constraint "ck_idem_status"
+(237 rows)
+
+ passed | failed | total 
+--------+--------+-------
+    237 |      0 |   237
+(1 row)
+
+DO
+ROLLBACK

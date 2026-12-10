@@ -3,19 +3,18 @@ package com.team12.hms.infrastructure.persistence.adapter;
 import com.team12.hms.application.port.out.CleaningTaskPort;
 import com.team12.hms.domain.housekeeping.CleaningTask;
 import com.team12.hms.infrastructure.persistence.entity.CleaningTaskEntity;
-import com.team12.hms.infrastructure.persistence.entity.RoomEntity;
-import com.team12.hms.infrastructure.persistence.entity.UserEntity;
 import com.team12.hms.infrastructure.persistence.repository.CleaningTaskRepository;
 import com.team12.hms.infrastructure.persistence.repository.RoomRepository;
 import com.team12.hms.infrastructure.persistence.repository.UserRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/** Bảng cleaning_tasks v2 (SRS Table 13); v2 không lưu ghi chú (notes) và họ tên nhân viên. */
 @Component
 public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
 
@@ -43,26 +42,25 @@ public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
 
     @Override
     public CleaningTask save(CleaningTask task) {
-        CleaningTaskEntity entity = toEntity(task);
-        CleaningTaskEntity saved = cleaningTaskRepository.save(entity);
+        CleaningTaskEntity saved = cleaningTaskRepository.save(toEntity(task));
         return toDomain(saved);
     }
 
     private CleaningTask toDomain(CleaningTaskEntity e) {
         if (e == null) return null;
         CleaningTask d = new CleaningTask();
-        d.setId(e.getId());
+        d.setId(e.getTaskId());
         d.setReservationId(e.getReservationId());
         if (e.getRoom() != null) {
-            d.setRoomId(e.getRoom().getId());
+            d.setRoomId(e.getRoom().getRoomId());
             d.setRoomNumber(e.getRoom().getRoomNumber());
             if (e.getRoom().getRoomType() != null) {
-                d.setRoomType(e.getRoom().getRoomType().getName().toUpperCase(Locale.ROOT));
+                d.setRoomType(e.getRoom().getRoomType().getRoomTypeName().toUpperCase(Locale.ROOT));
             }
         }
-        if (e.getHousekeeper() != null) {
-            d.setHousekeeperId(e.getHousekeeper().getId());
-            d.setHousekeeperName(e.getHousekeeper().getFullName());
+        if (e.getAssignedHousekeeper() != null) {
+            d.setHousekeeperId(e.getAssignedHousekeeper().getUserId());
+            d.setHousekeeperName(e.getAssignedHousekeeper().getUsername());
         }
         d.setStatus(e.getStatus());
         d.setCreatedAt(e.getCreatedAt());
@@ -73,19 +71,15 @@ public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
     private CleaningTaskEntity toEntity(CleaningTask d) {
         if (d == null) return null;
         CleaningTaskEntity e = (d.getId() != null)
-                ? cleaningTaskRepository.findById(d.getId()).orElse(new CleaningTaskEntity())
+                ? cleaningTaskRepository.findById(d.getId()).orElseGet(CleaningTaskEntity::new)
                 : new CleaningTaskEntity();
-
-        if (d.getId() != null) e.setId(d.getId());
+        if (d.getId() != null) e.setTaskId(d.getId());
         e.setReservationId(d.getReservationId());
         if (d.getRoomId() != null) {
-            RoomEntity rm = roomRepository.findById(d.getRoomId()).orElse(null);
-            e.setRoom(rm);
+            e.setRoom(roomRepository.findById(d.getRoomId()).orElse(null));
         }
-        if (d.getHousekeeperId() != null) {
-            UserEntity u = userRepository.findById(d.getHousekeeperId()).orElse(null);
-            e.setHousekeeper(u);
-        }
+        e.setAssignedHousekeeper(d.getHousekeeperId() != null
+                ? userRepository.findById(d.getHousekeeperId()).orElse(null) : null);
         e.setStatus(d.getStatus());
         if (d.getCreatedAt() != null) e.setCreatedAt(d.getCreatedAt());
         e.setCompletedAt(d.getCompletedAt());

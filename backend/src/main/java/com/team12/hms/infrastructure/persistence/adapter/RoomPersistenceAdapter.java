@@ -15,8 +15,14 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * Bảng rooms v2 (SRS Table 5) không có cột floor: domain cũ nhận floor = 0.
+ * ever_used do CSDL quản lý (BR-102) nên adapter không ghi.
+ */
 @Component
 public class RoomPersistenceAdapter implements RoomPort {
+
+    private static final int NO_FLOOR = 0;
 
     private final RoomRepository roomRepository;
     private final RoomTypeRepository roomTypeRepository;
@@ -38,13 +44,12 @@ public class RoomPersistenceAdapter implements RoomPort {
 
     @Override
     public Optional<Room> findRoomByNumber(String roomNumber) {
-        return roomRepository.findByRoomNumber(roomNumber).map(this::toDomainRoom);
+        return roomRepository.findByRoomNumberIgnoreCaseAndDeletedFalse(roomNumber).map(this::toDomainRoom);
     }
 
     @Override
     public Room saveRoom(Room room) {
-        RoomEntity entity = toEntityRoom(room);
-        RoomEntity saved = roomRepository.save(entity);
+        RoomEntity saved = roomRepository.save(toEntityRoom(room));
         return toDomainRoom(saved);
     }
 
@@ -60,14 +65,13 @@ public class RoomPersistenceAdapter implements RoomPort {
 
     @Override
     public RoomType saveRoomType(RoomType roomType) {
-        RoomTypeEntity entity = toEntityRoomType(roomType);
-        RoomTypeEntity saved = roomTypeRepository.save(entity);
+        RoomTypeEntity saved = roomTypeRepository.save(toEntityRoomType(roomType));
         return toDomainRoomType(saved);
     }
 
     @Override
     public long countAvailableRoomsByTypeId(UUID roomTypeId) {
-        return roomRepository.countByRoomTypeIdAndDeletedFalseAndStatusNot(roomTypeId, "OUT_OF_SERVICE");
+        return roomRepository.countByRoomType_RoomTypeIdAndDeletedFalseAndStatusNot(roomTypeId, "OUT_OF_SERVICE");
     }
 
     @Override
@@ -77,13 +81,9 @@ public class RoomPersistenceAdapter implements RoomPort {
 
     private Room toDomainRoom(RoomEntity e) {
         if (e == null) return null;
-        UUID typeId = e.getRoomType() != null ? e.getRoomType().getId() : null;
-        Room r = new Room(e.getId(), e.getRoomNumber(), e.getFloor(), typeId);
-        try {
-            r.setStatus(RoomStatus.valueOf(e.getStatus().toUpperCase()));
-        } catch (Exception ignored) {
-            r.setStatus(RoomStatus.AVAILABLE);
-        }
+        UUID typeId = e.getRoomType() != null ? e.getRoomType().getRoomTypeId() : null;
+        Room r = new Room(e.getRoomId(), e.getRoomNumber(), NO_FLOOR, typeId);
+        r.setStatus(RoomStatus.valueOf(e.getStatus()));
         r.setMaintenanceReason(e.getMaintenanceReason());
         r.setDeleted(e.isDeleted());
         return r;
@@ -92,15 +92,12 @@ public class RoomPersistenceAdapter implements RoomPort {
     private RoomEntity toEntityRoom(Room d) {
         if (d == null) return null;
         RoomEntity e = (d.getId() != null)
-                ? roomRepository.findById(d.getId()).orElse(new RoomEntity())
+                ? roomRepository.findById(d.getId()).orElseGet(RoomEntity::new)
                 : new RoomEntity();
-
-        if (d.getId() != null) e.setId(d.getId());
+        if (d.getId() != null) e.setRoomId(d.getId());
         e.setRoomNumber(d.getRoomNumber());
-        e.setFloor(d.getFloor());
         if (d.getRoomTypeId() != null) {
-            RoomTypeEntity rt = roomTypeRepository.findById(d.getRoomTypeId()).orElse(null);
-            e.setRoomType(rt);
+            e.setRoomType(roomTypeRepository.findById(d.getRoomTypeId()).orElse(null));
         }
         if (d.getStatus() != null) e.setStatus(d.getStatus().name());
         e.setMaintenanceReason(d.getMaintenanceReason());
@@ -110,17 +107,17 @@ public class RoomPersistenceAdapter implements RoomPort {
 
     private RoomType toDomainRoomType(RoomTypeEntity e) {
         if (e == null) return null;
-        return new RoomType(e.getId(), e.getName(), e.getMaxCapacity(), e.getBaseNightlyRate());
+        return new RoomType(e.getRoomTypeId(), e.getRoomTypeName(), e.getMaxCapacity(), e.getBaseNightlyRate());
     }
 
     private RoomTypeEntity toEntityRoomType(RoomType d) {
         if (d == null) return null;
         RoomTypeEntity e = (d.getId() != null)
-                ? roomTypeRepository.findById(d.getId()).orElse(new RoomTypeEntity())
+                ? roomTypeRepository.findById(d.getId()).orElseGet(RoomTypeEntity::new)
                 : new RoomTypeEntity();
-        if (d.getId() != null) e.setId(d.getId());
-        e.setName(d.getName());
-        e.setMaxCapacity(d.getMaxCapacity());
+        if (d.getId() != null) e.setRoomTypeId(d.getId());
+        e.setRoomTypeName(d.getName());
+        e.setMaxCapacity((short) d.getMaxCapacity());
         e.setBaseNightlyRate(d.getBaseNightlyRate());
         return e;
     }

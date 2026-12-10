@@ -12,6 +12,10 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * Bảng users v2 (SRS Table 2) không có full_name, phone, email.
+ * Domain cũ cần fullName nên lấy username làm tên hiển thị; phone, email để trống.
+ */
 @Component
 public class UserPersistenceAdapter implements UserPort {
 
@@ -36,31 +40,24 @@ public class UserPersistenceAdapter implements UserPort {
         return userRepository.findByUsername(username).map(this::toDomain);
     }
 
+    /** Lược đồ v2 không lưu email người dùng, nên không có kết quả. */
     @Override
     public Optional<User> findByEmail(String email) {
-        return userRepository.findByEmail(email).map(this::toDomain);
+        return Optional.empty();
     }
 
     @Override
     public User save(User user) {
-        UserEntity entity = toEntity(user);
-        UserEntity saved = userRepository.save(entity);
+        UserEntity saved = userRepository.save(toEntity(user));
         return toDomain(saved);
     }
 
     private User toDomain(UserEntity e) {
         if (e == null) return null;
-        Role r;
-        try {
-            r = Role.valueOf(e.getRole().toUpperCase());
-        } catch (Exception ex) {
-            r = Role.RECEPTIONIST;
-        }
-        User u = new User(e.getId(), e.getUsername(), e.getPasswordHash(), e.getFullName(), r);
-        u.setPhone(e.getPhone());
-        u.setEmail(e.getEmail());
+        Role r = Role.valueOf(e.getRole());
+        User u = new User(e.getUserId(), e.getUsername(), e.getPasswordHash(), e.getUsername(), r);
         u.setActive(e.isActive());
-        u.setFailedAttempts(e.getFailedAttempts());
+        u.setFailedAttempts(e.getFailedLoginAttempts());
         u.setLockedUntil(e.getLockedUntil());
         return u;
     }
@@ -68,18 +65,14 @@ public class UserPersistenceAdapter implements UserPort {
     private UserEntity toEntity(User d) {
         if (d == null) return null;
         UserEntity e = (d.getId() != null)
-                ? userRepository.findById(d.getId()).orElse(new UserEntity())
+                ? userRepository.findById(d.getId()).orElseGet(UserEntity::new)
                 : new UserEntity();
-
-        if (d.getId() != null) e.setId(d.getId());
+        if (d.getId() != null) e.setUserId(d.getId());
         e.setUsername(d.getUsername());
         if (d.getPasswordHash() != null) e.setPasswordHash(d.getPasswordHash());
-        e.setFullName(d.getFullName());
         if (d.getRole() != null) e.setRole(d.getRole().name());
-        e.setPhone(d.getPhone());
-        e.setEmail(d.getEmail());
         e.setActive(d.isActive());
-        e.setFailedAttempts(d.getFailedAttempts());
+        e.setFailedLoginAttempts((short) d.getFailedAttempts());
         e.setLockedUntil(d.getLockedUntil());
         return e;
     }

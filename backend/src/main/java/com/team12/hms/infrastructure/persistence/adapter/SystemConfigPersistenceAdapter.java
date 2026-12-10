@@ -6,8 +6,7 @@ import com.team12.hms.infrastructure.persistence.entity.SystemConfigEntity;
 import com.team12.hms.infrastructure.persistence.repository.SystemConfigRepository;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
-
+/** Bảng một dòng system_config (id = 1); seed V2 đã tạo dòng này (BR-88). */
 @Component
 public class SystemConfigPersistenceAdapter implements SystemConfigPort {
 
@@ -19,33 +18,24 @@ public class SystemConfigPersistenceAdapter implements SystemConfigPort {
 
     @Override
     public SystemConfig getConfig() {
-        SystemConfigEntity entity = systemConfigRepository.findAll().stream().findFirst().orElseGet(() -> {
-            SystemConfigEntity newEntity = new SystemConfigEntity();
-            newEntity.setDepositRatePercent(new BigDecimal("30.00"));
-            newEntity.setServiceFeeRatePercent(new BigDecimal("5.00"));
-            newEntity.setVatRatePercent(new BigDecimal("10.00"));
-            return systemConfigRepository.save(newEntity);
-        });
-
-        return new SystemConfig(
-                entity.getDepositRatePercent(),
-                entity.getServiceFeeRatePercent(),
-                entity.getVatRatePercent()
-        );
+        return toDomain(load());
     }
 
     @Override
     public SystemConfig saveConfig(SystemConfig config) {
-        SystemConfigEntity entity = systemConfigRepository.findAll().stream().findFirst().orElseGet(SystemConfigEntity::new);
+        SystemConfigEntity entity = load();
         entity.setDepositRatePercent(config.depositRatePercent());
         entity.setServiceFeeRatePercent(config.serviceFeeRatePercent());
         entity.setVatRatePercent(config.vatRatePercent());
-        SystemConfigEntity saved = systemConfigRepository.save(entity);
+        return toDomain(systemConfigRepository.save(entity));
+    }
 
-        return new SystemConfig(
-                saved.getDepositRatePercent(),
-                saved.getServiceFeeRatePercent(),
-                saved.getVatRatePercent()
-        );
+    private SystemConfigEntity load() {
+        return systemConfigRepository.findById(SystemConfigEntity.SINGLETON_ID)
+                .orElseThrow(() -> new IllegalStateException("system_config row id=1 is missing (seed V2)"));
+    }
+
+    private static SystemConfig toDomain(SystemConfigEntity e) {
+        return new SystemConfig(e.getDepositRatePercent(), e.getServiceFeeRatePercent(), e.getVatRatePercent());
     }
 }
