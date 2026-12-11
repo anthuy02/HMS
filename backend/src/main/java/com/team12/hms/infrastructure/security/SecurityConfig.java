@@ -44,6 +44,7 @@ public class SecurityConfig {
                 .accessDeniedHandler((req, res, ex) -> writeError(res, 403, "FORBIDDEN_ACTION", "Bạn không có quyền thực hiện thao tác này.")))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/auth/logout").authenticated()
                 .requestMatchers(HttpMethod.GET, "/auth/me").authenticated()

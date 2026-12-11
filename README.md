@@ -399,13 +399,37 @@ pnpm run test:e2e
 
 ## 🐳 Khởi Chạy Toàn Bộ Hệ Thống Với Docker Compose
 
-Khởi chạy đồng bộ PostgreSQL 17 + Backend Spring Boot + Frontend:
+Khởi chạy môi trường staging cục bộ gồm PostgreSQL 17, Spring Boot và frontend qua Nginx:
 ```bash
-docker compose up -d --build
+docker compose up --build --wait --wait-timeout 180
 ```
 - **PostgreSQL 17:** `localhost:5432` (database: `hms_db`, user: `hms_user`)
 - **Backend API:** `http://localhost:8080/api`
 - **Frontend SPA:** `http://localhost:5173`
+
+Frontend Docker được build với `VITE_USE_MOCK=false` và gọi `/api` qua Nginx. Spring dùng Flyway để áp dụng V1 và nạp seed V2 trên DB sạch. Có thể đổi cổng máy chủ bằng các biến `HMS_WEB_PORT`, `HMS_API_PORT` và `HMS_DB_PORT`. Compose chỉ mở các cổng trên loopback.
+
+Để kiểm chứng một lượt trên DB sạch, dùng một tên Compose project riêng. Ví dụ dưới đây chạy bằng PowerShell từ thư mục gốc:
+
+```powershell
+$env:HMS_WEB_PORT = '0'
+$env:HMS_API_PORT = '0'
+$env:HMS_DB_PORT = '0'
+docker compose -p hms-ops-smoke up --build --wait --wait-timeout 180
+$address = docker compose -p hms-ops-smoke port frontend-client 80
+$env:HMS_SMOKE_BASE_URL = 'http://' + $address
+Push-Location frontend
+npm ci
+npx playwright install chromium
+npm run test:staging
+Pop-Location
+docker compose -p hms-ops-smoke exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"
+docker compose -p hms-ops-smoke exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT u.username, t.expires_at - t.issued_at AS ttl FROM auth_tokens t JOIN users u USING (user_id) WHERE u.username = 'admin01' AND NOT t.revoked"
+docker compose -p hms-ops-smoke logs --no-color
+docker compose -p hms-ops-smoke down
+```
+
+Đổi tên project cho lần kiểm chứng DB sạch tiếp theo vì `down` giữ volume. Với volume cũ từng nạp cả V1 và V2 bằng script PostgreSQL, chỉ đặt `HMS_FLYWAY_BASELINE_VERSION=2` sau khi đã kiểm tra hai migration thực sự có trong DB và bảng lịch sử Flyway chưa tồn tại. Workflow `Staging smoke (Real API)` chạy trên DB tạm, thu log Compose trong artifact `staging-smoke-logs` và dọn stack sau khi kiểm thử.
 
 ---
 

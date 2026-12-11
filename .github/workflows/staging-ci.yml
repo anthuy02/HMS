@@ -1,0 +1,86 @@
+name: Staging smoke (Real API)
+
+on:
+  pull_request:
+    paths:
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/staging-ci.yml'
+      - 'pom.xml'
+      - 'backend/**'
+      - 'db/**'
+      - 'frontend/**'
+  push:
+    branches: [main]
+    paths:
+      - 'docker-compose.yml'
+      - '.dockerignore'
+      - '.github/workflows/staging-ci.yml'
+      - 'pom.xml'
+      - 'backend/**'
+      - 'db/**'
+      - 'frontend/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: hms-staging-ci
+      HMS_DB_PORT: '0'
+      HMS_API_PORT: '0'
+      HMS_WEB_PORT: '0'
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build and start staging with a fresh database
+        run: |
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 180
+          address=$(docker compose port frontend-client 80)
+          echo "HMS_SMOKE_BASE_URL=http://127.0.0.1:${address##*:}" >> "$GITHUB_ENV"
+
+      - name: Verify Chromium login via the real API
+        working-directory: frontend
+        run: npm run test:staging
+
+      - name: Verify migration history and persisted session in PostgreSQL
+        run: |
+          migrations=$(docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -Atc "SELECT count(*) FROM flyway_schema_history WHERE version IN ('1', '2') AND success")
+          test "$migrations" = 2
+          sessions=$(docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -Atc "SELECT count(*) FROM auth_tokens t JOIN users u USING (user_id) WHERE u.username = 'admin01' AND NOT t.revoked AND t.expires_at = t.issued_at + interval '30 minutes'")
+          test "$sessions" = 1
+          echo "PASS: Flyway applied V1 and V2. PostgreSQL stores the 30-minute session issued by the browser login."
+
+      - name: Collect staging logs
+        if: always()
+        run: |
+          mkdir -p staging-logs
+          docker compose ps --all > staging-logs/compose-ps.txt || true
+          docker compose logs --no-color 2>&1 | sed '/Using generated security password:/d' > staging-logs/compose.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-smoke-logs
+          path: staging-logs/
+
+      - name: Remove temporary staging stack
+        if: always()
+        run: docker compose down --volumes
