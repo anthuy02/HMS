@@ -4,6 +4,8 @@ info:
   description: >
     Hợp đồng giao tiếp REST JSON chuẩn hóa giữa Frontend React và Backend Spring Boot 3
     theo chuẩn kiến trúc SE113, tuân thủ Business Rules v1.2 (BR-01 -> BR-124) và CSDL PostgreSQL v2.
+    Áp dụng ma trận quyền BR-75/79/124 theo từng thao tác. Với API cần xác thực,
+    kiểm tra token (401), quyền (403), sau đó kiểm tra dữ liệu và nghiệp vụ (BR-77).
   version: 2.0.0
 
 servers:
@@ -18,7 +20,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: Opaque-UUID
-      description: Token phiên đăng nhập 30 phút (BR-72, BR-73)
+      description: Token UUID của phiên phía server. Phiên hết hạn sau 30 phút. Đăng xuất thu hồi token ngay (BR-72–74).
 
   parameters:
     IdempotencyKeyHeader:
@@ -28,7 +30,10 @@ components:
       schema:
         type: string
         format: uuid
-      description: Khóa chống lặp giao dịch tài chính & thay đổi trạng thái (BR-90, BR-91)
+      description: >
+        Thiếu khóa trả 400. Trong 24 giờ, cùng khóa và cùng nội dung dùng lại kết quả
+        đã lưu hoặc tiếp tục giao dịch cần hoàn tất. Cùng khóa nhưng khác nội dung
+        trả 422 (BR-90, BR-91).
 
   schemas:
     RoomStatusEnum:
@@ -253,6 +258,9 @@ paths:
   /reservations/{id}/reschedule:
     put:
       summary: Đổi lịch đơn đặt phòng NIGHTLY khi H >= 24h [F03 - BR-25]
+      description: >
+        Bỏ trường voucherCode để giữ và kiểm tra lại mã cũ. Gửi chuỗi rỗng để gỡ,
+        hoặc mã mới để thay. Giá trị null trả 422.
       parameters:
         - name: id
           in: path
@@ -264,6 +272,8 @@ paths:
           description: Đổi lịch thành công, tự động điều chỉnh cọc
         '409':
           description: H < 24h hoặc khoảng ngày mới không còn phòng trống
+        '422':
+          description: Dữ liệu đổi lịch không hợp lệ, voucher không hợp lệ hoặc voucherCode là null
 
   /reservations/{id}/cancel:
     post:
@@ -277,6 +287,8 @@ paths:
       responses:
         '200':
           description: Hủy đơn thành công, trả về tỷ lệ hoàn cọc (100%, 50%, 0%)
+        '409':
+          description: Đơn không còn cho phép hủy, gồm trường hợp đã đến mốc no-show
 
   # ============================================================================
   # MODULE 4: FRONT DESK CHECK-IN / CHECK-OUT [F04]
@@ -294,11 +306,16 @@ paths:
         '200':
           description: Check-in thành công, phòng chuyển OCCUPIED
         '409':
-          description: Đơn đã hủy hoặc phòng không ở trạng thái AVAILABLE/RESERVED
+          description: Đơn không còn cho phép check-in, đã đến mốc no-show hoặc phòng không ở trạng thái AVAILABLE/RESERVED
 
   /reservations/{id}/check-out:
     post:
       summary: Xác nhận trả phòng -> phòng chuyển CLEANING [F04 - BR-83, BR-84, BR-91, BR-111]
+      description: >
+        Check-out tính và quyết toán theo số dư. Số dư dương thì thu, số dư âm thì
+        hoàn, số dư bằng 0 thì bỏ qua gateway. Đơn HOURLY trả phòng muộn có phụ thu
+        quá giờ bằng 0 trong bản phát hành này. Nếu gateway đã thành công và lần
+        ghi DB cuối thất bại, thử lại cùng khóa để tiếp tục bước ghi DB theo BR-91.
       parameters:
         - name: id
           in: path
@@ -309,7 +326,7 @@ paths:
         '200':
           description: Check-out thành công, xuất hóa đơn ISSUED và tạo task dọn phòng PENDING
         '409':
-          description: Đơn chưa thanh toán đủ số dư nợ hoặc chưa ở trạng thái CHECKED_IN
+          description: Đơn không ở trạng thái CHECKED_IN, có xung đột hoặc có giao dịch check-out đang dở với khóa khác
 
   /reservations/{id}/interim-balance:
     get:
@@ -348,6 +365,8 @@ paths:
   /invoices/{id}/pay:
     post:
       summary: Thu tiền quyết toán hoặc hoàn trả cọc thừa [F05 - BR-84..86, BR-90]
+      deprecated: true
+      description: Đường dẫn chuyển tiếp cho FE hiện tại. Dùng POST /reservations/{id}/check-out khi chuyển luồng. Gỡ đường dẫn này sau khi FE hoàn tất chuyển đổi.
       parameters:
         - name: id
           in: path

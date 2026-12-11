@@ -10,7 +10,7 @@
 | ID | BR ảnh hưởng | Phân loại | Vấn đề / Nội dung chốt & Mặc định cài đặt | Trạng thái | Người chốt | Ngày |
 |---|---|---|---|---|---|---|
 | **OPEN-1** | BR-11 | Làm rõ BR | Check-out thực tế vào ngày **sau** `checkOutDate` (ở quá nhiều ngày): BR-11 chỉ nói tính một lần trên ngày cuối. Mặc định: Chỉ lấy `LocalTime` của thời điểm check-out để tra bảng BR-11 (hoặc áp mức kịch trần > 18:00 = 100% giá 1 đêm nếu qua ngày sau); không tự cộng thêm đêm vào `roomCharge`. Ghi `// TODO(OPEN-1)` | **Đã chốt** | Đạt | 15/10/2026 |
-| **OPEN-2** | BR-04, BR-11 | Làm rõ BR | Overstay HOURLY chưa có phụ thu (BR đã ghi là việc còn mở). Mặc định: Không phụ thu; `calcLateCheckOutSurcharge` trả `0` cho `HOURLY`. Ghi `// TODO(OPEN-2)` | Chờ xác nhận | - | - |
+| **OPEN-2** | BR-04, BR-11 | Làm rõ BR | Trong bản phát hành này, phụ thu trả phòng muộn của đơn HOURLY bằng 0. `calcLateCheckOutSurcharge` trả `0` cho `HOURLY`. Xem quyết định PL-01. | **Đã chốt** | An Thùy | 11/12/2026 |
 | **OPEN-3** | BR-33, BR-89 | Làm rõ BR | Ngày lễ âm lịch chưa có trong Phụ lục. Mặc định: Chỉ hỗ trợ ngày dương lịch cố định lặp lại hằng năm. Ghi `// TODO(OPEN-3)` | Chờ xác nhận | - | - |
 | **OPEN-4** | BR-55 | Quyết định thiết kế | `PricingSnapshot.holidayDatesInStay` kiểu `Set<MonthDay>` (Hình 1) so với ERD `RESERVATION_HOLIDAY_NIGHTS(month_day)`. Mặc định: Giữ `Set<MonthDay>` (stay <= 30 đêm nên không trùng). Ghi `// TODO(OPEN-4)` | Chờ xác nhận | - | - |
 | **OPEN-5** | BR-74..77 | Quyết định thiết kế | Tên mã lỗi/HTTP theo stack (BR ghi stack chưa chốt). Mặc định: Dùng enum `ErrorCode` trung lập, ánh xạ HTTP ở Bước 6 (bổ sung: chứa trường `httpStatus` theo OPEN-8). Ghi `// TODO(OPEN-5)` | **Đã chốt** | Đạt | 15/11/2026 |

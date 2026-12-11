@@ -1,5 +1,6 @@
 package com.team12.hms.web.advice;
 
+import com.hms.domain.exception.DomainException;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -13,6 +14,18 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(DomainException.class)
+    public ResponseEntity<Map<String, Object>> handleDomainException(DomainException ex) {
+        HttpStatus status = HttpStatus.valueOf(ex.getErrorCode().getHttpStatus());
+        return ResponseEntity.status(status).body(Map.of(
+                "status", status.value(),
+                "error", status.getReasonPhrase(),
+                "code", ex.getErrorCode().name(),
+                "message", ex.getMessage(),
+                "timestamp", Instant.now().toString()
+        ));
+    }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgument(IllegalArgumentException ex) {

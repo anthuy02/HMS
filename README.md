@@ -412,17 +412,21 @@ docker compose up -d --build
 ## ☕ Khởi Chạy & Kiểm Thử Backend (Spring Boot 3 + Java 17)
 
 ```bash
-cd backend
-
-# 1. Biên dịch và kiểm tra chuẩn Clean Architecture
-mvn clean compile
+# Chạy các lệnh bên dưới tại thư mục gốc của repo.
+# 1. Biên dịch domain và Spring app trong cùng Maven reactor
+mvn -pl backend -am clean compile
 
 # 2. Chạy Unit Test miền nghiệp vụ thuần và đo Mutation Testing (PITest >= 90%)
-mvn test-compile org.pitest:pitest-maven:mutationCoverage
+mvn -f backend/hms-domain/pom.xml install "-Dmaven.test.skip=true"
+mvn -f backend/pom.xml test-compile org.pitest:pitest-maven:mutationCoverage
 
 # 3. Chạy Integration Test với Testcontainers (PostgreSQL 17)
-mvn verify
+mvn -pl backend -am verify
 ```
+
+Spring app dùng `backend/hms-domain` từ PR #5 như một dependency Maven. Luồng tạo đơn gọi `GuestInfo` của domain mới để kiểm tra và chuẩn hóa dữ liệu khách trước khi lưu qua `ReservationPort`. Controller và adapter JPA tiếp tục dùng hợp đồng hiện tại của Spring app.
+
+Các luồng tiếp theo chuyển sang domain mới theo task tương ứng: xác thực và quyền (BE-02), gateway và idempotency (BE-03), phòng (BE-04), tạo đơn và kiểm tồn (BE-05), vòng đời đơn và lưu trú (BE-06/07/10), hóa đơn và cấu hình (BE-08/09), dọn phòng (BE-11) và báo cáo (BE-12). Khi chuyển một luồng, nối port vào adapter hiện có, dùng cùng quy tắc domain trên mọi đường vào của luồng và kiểm chứng qua endpoint trước khi bỏ phần cũ.
 
 ---
 

@@ -3,19 +3,21 @@ name: Backend CI (Spring Boot 3 + Java 17)
 on:
   push:
     paths:
+      - 'pom.xml'
       - 'backend/**'
       - 'tools/**'
       - 'db/**'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
+      - 'pom.xml'
       - 'backend/**'
       - 'tools/**'
       - 'db/**'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
-  # Lớp domain thuần com.hms.domain: module Maven độc lập, chưa nằm trong backend/pom.xml.
+  # Kiểm tra riêng domain thuần trước khi phát hành thay đổi của Spring app.
   hms-domain-verify:
     runs-on: ubuntu-latest
 
@@ -79,7 +81,10 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
           cache: maven
-          cache-dependency-path: backend/pom.xml
+          cache-dependency-path: |
+            pom.xml
+            backend/pom.xml
+            backend/hms-domain/pom.xml
 
       - name: Configure Maven Central Mirror & Settings
         run: |
@@ -100,10 +105,12 @@ jobs:
           EOF
 
       - name: Verify Clean Code & Maven Compilation
-        run: mvn clean compile -B
+        run: mvn -f ../pom.xml -pl backend -am clean compile -B
 
       - name: Run Pure Domain Unit Tests & Mutation Testing (PITest)
-        run: mvn test-compile org.pitest:pitest-maven:mutationCoverage -B
+        run: |
+          mvn -f hms-domain/pom.xml install -Dmaven.test.skip=true -B
+          mvn test-compile org.pitest:pitest-maven:mutationCoverage -B
 
       - name: Run Integration Tests with Testcontainers (PostgreSQL 17)
         run: mvn verify -B
