@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Coffee, AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
-import { serviceHkService } from '../../../api/services/serviceHk.service';
+import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { Reservation } from '../../../types/reservation.types';
 import { CheckInModal } from '../components/CheckInModal';
 import { CheckOutModal } from '../components/CheckOutModal';
@@ -11,7 +11,6 @@ import { Modal, ModalSection } from '../../../components/common/Modal';
 import { SearchInput, LuxurySelect, LuxuryInput, QuantityStepper, Pagination } from '../../../components/common/FormControls';
 import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
-import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 
 interface CheckInRow {
@@ -46,12 +45,17 @@ export const FrontDeskOperationPage: React.FC = () => {
   const { notify } = useNotification();
 
   // Active Tab: CHECK_IN (default) vs CHECK_OUT
-  const initialTab = (searchParams.get('tab') as 'CHECK_IN' | 'CHECK_OUT') || 'CHECK_IN';
-  const [activeTab, setActiveTab] = useState<'CHECK_IN' | 'CHECK_OUT'>(initialTab);
+  const activeTab = searchParams.get('tab') === 'CHECK_OUT' ? 'CHECK_OUT' : 'CHECK_IN';
 
   // Search, Filter & Pagination state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDate, setSelectedDate] = useState('2026-10-28');
+  const searchQuery = searchParams.get('q') ?? '';
+  const selectedDate = searchParams.get('date') ?? '2026-10-28';
+  const updateFilter = (key: 'q' | 'date', value: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (key === 'date' || value) params.set(key, value);
+    else params.delete(key);
+    setSearchParams(params, { replace: true });
+  };
   const [checkInPage, setCheckInPage] = useState(1);
   const [checkOutPage, setCheckOutPage] = useState(1);
   const PAGE_SIZE = 6;
@@ -59,7 +63,6 @@ export const FrontDeskOperationPage: React.FC = () => {
   // Modals
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
-  const [confirmFallbackCheckOut, setConfirmFallbackCheckOut] = useState<CheckOutRow | null>(null);
   const [serviceTargetRow, setServiceTargetRow] = useState<CheckOutRow | null>(null);
   const [serviceMode, setServiceMode] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
   const [serviceCode, setServiceCode] = useState('MB01');
@@ -75,8 +78,9 @@ export const FrontDeskOperationPage: React.FC = () => {
   });
 
   const { data: catalogItems = [] } = useQuery({
-    queryKey: ['services-catalog'],
+    queryKey: serviceCatalogQueryKey,
     queryFn: serviceHkService.getCatalogItems,
+    select: (items) => items.filter((item) => item.active),
   });
 
   useEffect(() => {
@@ -140,9 +144,20 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Handle Tab Switch
   const handleTabChange = (tab: 'CHECK_IN' | 'CHECK_OUT') => {
-    setActiveTab(tab);
-    setSearchParams({ tab });
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', tab);
+    setSearchParams(params);
   };
+
+  const getBillingLink = (id: string, lookup: 'invoice' | 'reservation') => {
+    const params = new URLSearchParams({ returnTab: activeTab });
+    if (lookup === 'reservation') params.set('lookup', lookup);
+    if (searchParams.has('date')) params.set('returnDate', selectedDate);
+    if (searchQuery) params.set('returnSearch', searchQuery);
+    return `/billing/${encodeURIComponent(id)}?${params}`;
+  };
+
+  const openBilling = (link: string) => navigate(link, { state: { fromFrontDesk: true } });
 
   // Perform Check-in action (BR-80, BR-81)
   const handleCheckInClick = (row: CheckInRow) => {
@@ -165,7 +180,11 @@ export const FrontDeskOperationPage: React.FC = () => {
     if (matched) {
       setSelectedCheckOutRes(matched);
     } else {
-      setConfirmFallbackCheckOut(row);
+      notify({
+        title: 'Không thể check-out',
+        message: `Không tìm thấy đơn đặt phòng ${row.reservationCode}.`,
+        type: 'error',
+      });
     }
   };
 
@@ -358,7 +377,7 @@ export const FrontDeskOperationPage: React.FC = () => {
       <div className="hms-fade-up" style={{ animationDelay: '60ms', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
         <SearchInput
           value={searchQuery}
-          onChange={setSearchQuery}
+          onChange={(value) => updateFilter('q', value)}
           placeholder="Tìm kiếm mã đặt phòng, khách hàng..."
         />
 
@@ -366,7 +385,7 @@ export const FrontDeskOperationPage: React.FC = () => {
         <LuxuryDatePicker
           variant="filter"
           value={selectedDate}
-          onChange={setSelectedDate}
+          onChange={(value) => updateFilter('date', value)}
           allowClear
           placeholder="Tất cả ngày"
           containerStyle={{ minWidth: '165px' }}
@@ -376,8 +395,7 @@ export const FrontDeskOperationPage: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setSearchQuery('');
-            setSelectedDate('2026-10-28');
+            setSearchParams({ tab: activeTab }, { replace: true });
             setCheckInPage(1);
             setCheckOutPage(1);
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
@@ -420,7 +438,7 @@ export const FrontDeskOperationPage: React.FC = () => {
             overflow: 'hidden',
           }}
         >
-          <div style={{ overflowX: 'auto' }}>
+          <div className="hms-table-scroll">
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '750px' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f5efe6', borderBottom: '1px solid #ede8de' }}>
@@ -532,7 +550,7 @@ export const FrontDeskOperationPage: React.FC = () => {
             overflow: 'hidden',
           }}
         >
-          <div style={{ overflowX: 'auto' }}>
+          <div className="hms-table-scroll">
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '900px' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f5efe6', borderBottom: '1px solid #ede8de' }}>
@@ -719,7 +737,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
                       {r.stayStatus === 'PENDING_PAYMENT' && (
                         <button
-                          onClick={() => navigate('/billing/INV-001')}
+                          onClick={() => openBilling(getBillingLink(r.rawRes?.id ?? r.id, 'reservation'))}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -745,7 +763,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
                       {r.stayStatus === 'CHECKED_OUT' && (
                         <button
-                          onClick={() => navigate('/billing/INV-001')}
+                          onClick={() => openBilling(getBillingLink(r.rawRes?.id ?? r.id, 'reservation'))}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -815,19 +833,25 @@ export const FrontDeskOperationPage: React.FC = () => {
           isOpen={!!selectedCheckOutRes}
           reservation={selectedCheckOutRes}
           onClose={() => setSelectedCheckOutRes(null)}
-          onSuccess={(invoice) => {
+          onSuccess={({ invoiceId, invoiceNumber }) => {
+            const billingLink = invoiceId
+              ? getBillingLink(invoiceId, 'invoice')
+              : getBillingLink(selectedCheckOutRes.id, 'reservation');
             setSelectedCheckOutRes(null);
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
             queryClient.invalidateQueries({ queryKey: ['rooms'] });
             queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
+            queryClient.invalidateQueries({ queryKey: ['invoices'] });
+            queryClient.invalidateQueries({ queryKey: ['invoice-by-reservation', selectedCheckOutRes.id] });
+            if (invoiceId) queryClient.invalidateQueries({ queryKey: ['invoice', invoiceId] });
             notify({
               title: 'Check-out thành công',
-              message: `Đã lập hóa đơn ${invoice.invoiceNumber} và tạo nhiệm vụ dọn phòng.`,
+              message: `Đã lập hóa đơn ${invoiceNumber} và tạo nhiệm vụ dọn phòng.`,
               type: 'success',
               addToCenter: true,
-              link: `/billing/${invoice.id}`,
+              link: billingLink,
             });
-            navigate(`/billing/${invoice.id}`);
+            openBilling(billingLink);
           }}
         />
       )}
@@ -950,26 +974,6 @@ export const FrontDeskOperationPage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Fallback Check-out Confirmation Modal */}
-      <ConfirmModal
-        isOpen={Boolean(confirmFallbackCheckOut)}
-        title={`Xác nhận Check-out Phòng ${confirmFallbackCheckOut?.roomNumber || ''}`}
-        message={`Xác nhận trả phòng cho khách ${confirmFallbackCheckOut?.customerName || ''}? Phòng sẽ tự động chuyển sang CLEANING để dọn dẹp.`}
-        confirmText="Xác nhận Check-out"
-        isDangerous
-        onConfirm={() => {
-          const rm = confirmFallbackCheckOut?.roomNumber;
-          setConfirmFallbackCheckOut(null);
-          notify({
-            title: `Check-out thành công phòng ${rm}`,
-            message: 'Đã lập bảng kê hóa đơn và kích hoạt nhiệm vụ dọn phòng.',
-            type: 'success',
-            addToCenter: true,
-          });
-          navigate('/billing/INV-001');
-        }}
-        onCancel={() => setConfirmFallbackCheckOut(null)}
-      />
     </div>
   );
 };

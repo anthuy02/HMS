@@ -725,7 +725,7 @@ export const OverviewPage: React.FC = () => {
 
                 {/* Amber Slice: Phòng đang sử dụng (86/120 = 71.67%) */}
                 <circle
-                  className="hms-donut-amber"
+                  className="hms-donut-sweep hms-donut-amber"
                   cx="80"
                   cy="80"
                   r="56"
@@ -742,7 +742,7 @@ export const OverviewPage: React.FC = () => {
 
                 {/* Green Slice: Phòng trống (34/120 = 28.33%) */}
                 <circle
-                  className="hms-donut-green"
+                  className="hms-donut-sweep hms-donut-green"
                   cx="80"
                   cy="80"
                   r="56"
