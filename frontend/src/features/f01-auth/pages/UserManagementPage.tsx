@@ -11,59 +11,6 @@ import { SearchInput, Pagination } from '../../../components/common/FormControls
 import { useNotification } from '../../../app/providers/NotificationProvider';
 
 // Fallback seed accounts matching Figma node 25-2 if empty
-const FIGMA_DEFAULT_USERS: User[] = [
-  {
-    id: 'u-admin',
-    username: 'admin01',
-    fullName: 'Nguyễn Hoàng',
-    email: 'admin@hotel.vn',
-    role: 'ADMIN',
-    phone: '0901111222',
-    isActive: true,
-    createdAt: '2026-01-01T08:00:00Z',
-  },
-  {
-    id: 'u-mgr',
-    username: 'quanly01',
-    fullName: 'Trần Minh',
-    email: 'mgr@hotel.vn',
-    role: 'MANAGER',
-    phone: '0903333444',
-    isActive: true,
-    createdAt: '2026-01-02T08:00:00Z',
-  },
-  {
-    id: 'u-rec',
-    username: 'letan01',
-    fullName: 'Lê Thị Hương',
-    email: 'rec@hotel.vn',
-    role: 'RECEPTIONIST',
-    phone: '0905555666',
-    isActive: true,
-    createdAt: '2026-01-03T08:00:00Z',
-  },
-  {
-    id: 'u-hk1',
-    username: 'donphong01',
-    fullName: 'Phạm Văn Nam',
-    email: 'hk@hotel.vn',
-    role: 'HOUSEKEEPER',
-    phone: '0907777888',
-    isActive: true,
-    createdAt: '2026-01-04T08:00:00Z',
-  },
-  {
-    id: 'u-hk2',
-    username: 'donphong02',
-    fullName: 'Vũ Thị Mai',
-    email: 'acc@hotel.vn',
-    role: 'HOUSEKEEPER',
-    phone: '0909999000',
-    isActive: true,
-    createdAt: '2026-01-05T08:00:00Z',
-  },
-];
-
 export const UserManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user: currentLoggedUser } = useAuth();
@@ -78,12 +25,12 @@ export const UserManagementPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
 
-  const { data: dbUsers = [], isLoading } = useQuery({
+  const { data: dbUsers = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['users'],
     queryFn: authService.getUsers,
   });
 
-  const allUsers = dbUsers.length > 0 ? dbUsers : FIGMA_DEFAULT_USERS;
+  const allUsers = dbUsers;
 
   // Search filter
   const filteredUsers = useMemo(() => {
@@ -292,6 +239,13 @@ export const UserManagementPage: React.FC = () => {
               <tr>
                 <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
                   Đang tải danh sách nhân viên...
+                </td>
+              </tr>
+            ) : isError ? (
+              <tr>
+                <td colSpan={5} style={{ padding: '24px', textAlign: 'center' }}>
+                  <p role="alert">{error.message}</p>
+                  <Button variant="secondary" onClick={() => void refetch()}>Thử lại</Button>
                 </td>
               </tr>
             ) : pagedUsers.length === 0 ? (

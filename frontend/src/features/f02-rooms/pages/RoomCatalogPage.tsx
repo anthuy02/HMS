@@ -12,18 +12,6 @@ import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 
 // Fallback seed rooms matching Figma node 9-556 if mockDb is clean
-const FIGMA_DEFAULT_ROOMS: Room[] = [
-  { id: 'r-101', roomNumber: '101', floor: 1, type: 'STANDARD', pricePerNight: 1000000, maxCapacity: 2, status: 'AVAILABLE', description: 'Phòng Standard tầng 1' },
-  { id: 'r-102', roomNumber: '102', floor: 1, type: 'STANDARD', pricePerNight: 1000000, maxCapacity: 2, status: 'OCCUPIED', description: 'Phòng Standard có khách ở' },
-  { id: 'r-103', roomNumber: '103', floor: 1, type: 'STANDARD', pricePerNight: 1000000, maxCapacity: 2, status: 'AVAILABLE', description: 'Phòng Standard tầng 1' },
-  { id: 'r-201', roomNumber: '201', floor: 2, type: 'DELUXE', pricePerNight: 1500000, maxCapacity: 3, status: 'AVAILABLE', description: 'Phòng Deluxe ban công' },
-  { id: 'r-202', roomNumber: '202', floor: 2, type: 'DELUXE', pricePerNight: 1500000, maxCapacity: 3, status: 'OCCUPIED', description: 'Phòng Deluxe có khách ở' },
-  { id: 'r-203', roomNumber: '203', floor: 2, type: 'DELUXE', pricePerNight: 1500000, maxCapacity: 3, status: 'CLEANING', description: 'Phòng Deluxe đang dọn dẹp' },
-  { id: 'r-301', roomNumber: '301', floor: 3, type: 'SUITE', pricePerNight: 2500000, maxCapacity: 4, status: 'AVAILABLE', description: 'Phòng Suite hoàng gia' },
-  { id: 'r-302', roomNumber: '302', floor: 3, type: 'SUITE', pricePerNight: 2500000, maxCapacity: 4, status: 'OCCUPIED', description: 'Phòng Suite có khách ở' },
-  { id: 'r-303', roomNumber: '303', floor: 3, type: 'SUITE', pricePerNight: 2500000, maxCapacity: 4, status: 'AVAILABLE', description: 'Phòng Suite hoàng gia' },
-];
-
 export const RoomCatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -70,13 +58,12 @@ export const RoomCatalogPage: React.FC = () => {
     };
   }, [activeMenuRoomId]);
 
-  const { data: dbRooms = [], isLoading } = useQuery({
+  const { data: dbRooms = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['rooms'],
     queryFn: roomService.getRooms,
   });
 
-  // Use dbRooms if available; if empty, fallback to Figma default rooms
-  const allRooms = dbRooms.length > 0 ? dbRooms : FIGMA_DEFAULT_ROOMS;
+  const allRooms = dbRooms;
 
   // Filtered rooms
   const filteredRooms = useMemo(() => {
@@ -458,6 +445,13 @@ export const RoomCatalogPage: React.FC = () => {
               <tr>
                 <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
                   Đang tải danh sách phòng...
+                </td>
+              </tr>
+            ) : isError ? (
+              <tr>
+                <td colSpan={5} style={{ padding: '24px', textAlign: 'center' }}>
+                  <p role="alert">{error.message}</p>
+                  <Button variant="secondary" onClick={() => void refetch()}>Thử lại</Button>
                 </td>
               </tr>
             ) : pagedRooms.length === 0 ? (

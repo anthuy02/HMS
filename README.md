@@ -382,13 +382,13 @@ Mặc định hệ thống đã kích hoạt chế độ **Mock Database** lưu 
 ```bash
 cp .env.example .env
 ```
-*(Nội dung file: `VITE_USE_MOCK=true`)*
+Giữ `VITE_USE_MOCK=true` để dùng tài khoản và dữ liệu mẫu. Để kết nối Spring Boot cục bộ, đặt `VITE_USE_MOCK=false` và `VITE_API_BASE_URL=http://localhost:8080/api`, rồi khởi động lại Vite. Bản Docker Compose dùng `/api` qua proxy Nginx.
 
 ### 3. Khởi chạy Ứng dụng
 ```bash
 pnpm run dev
 ```
-Truy cập: `http://localhost:5173` (Nhấp chọn nhanh 1 trong 5 tài khoản mẫu tại màn hình đăng nhập).
+Truy cập `http://localhost:5173`. Chế độ mock hiển thị tài khoản chọn nhanh. Chế độ API thật yêu cầu nhập thông tin tài khoản trên backend.
 
 ### 4. Kiểm thử Tự động E2E (Playwright)
 ```bash

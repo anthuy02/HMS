@@ -1,9 +1,8 @@
+import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Reservation, AvailabilityQuery } from '../../types/reservation.types';
 import { Room } from '../../types/room.types';
-
-const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export const reservationService = {
   getReservations: async (): Promise<Reservation[]> => {

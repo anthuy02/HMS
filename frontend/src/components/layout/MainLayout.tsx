@@ -1,14 +1,22 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { Menu } from 'lucide-react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
+import './MainLayout.css';
 
 export const MainLayout: React.FC = () => {
   const { role } = useAuth();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const mobileMenu = useRef<HTMLDialogElement>(null);
   const isHousekeeper = role === 'HOUSEKEEPER';
   const redirectToHousekeeping = isHousekeeper && pathname.replace(/\/$/, '') !== '/housekeeping';
+
+  useEffect(() => {
+    mobileMenu.current?.close();
+  }, [location.key]);
 
   return (
     <div
@@ -22,13 +30,20 @@ export const MainLayout: React.FC = () => {
       }}
     >
       {/* 1. Independent Fixed Sidebar (Position Fixed, 100vh, never stretches with content) */}
-      {!isHousekeeper && <Sidebar />}
+      {!isHousekeeper && <div className="hms-desktop-sidebar"><Sidebar /></div>}
+      {!isHousekeeper && (
+        <dialog ref={mobileMenu} className="hms-mobile-menu" aria-label="Menu điều hướng">
+          <button type="button" className="hms-mobile-menu-close" onClick={() => mobileMenu.current?.close()}>
+            Đóng menu
+          </button>
+          <Sidebar onNavigate={() => mobileMenu.current?.close()} />
+        </dialog>
+      )}
 
       {/* 2. Main Content Wrapper: Offset by Sidebar width, fixed 100vh with internal scroll */}
       <div
+        className={isHousekeeper ? 'hms-workspace hms-workspace-full' : 'hms-workspace'}
         style={{
-          marginLeft: isHousekeeper ? 0 : '260px',
-          width: isHousekeeper ? '100%' : 'calc(100vw - 260px)',
           height: '100vh',
           display: 'flex',
           flexDirection: 'column',
@@ -36,14 +51,19 @@ export const MainLayout: React.FC = () => {
           backgroundColor: '#f8f5ec',
         }}
       >
-        <Navbar />
+        <Navbar menuButton={!isHousekeeper && (
+          <button type="button" className="hms-mobile-menu-trigger" aria-label="Mở menu điều hướng"
+            onClick={() => mobileMenu.current?.showModal()}>
+            <Menu size={22} aria-hidden="true" />
+          </button>
+        )} />
         <main
+          className="hms-workspace-main"
           style={{
             flex: 1,
             minHeight: 0,
             overflowY: 'auto',
             scrollbarGutter: 'stable',
-            padding: '24px 32px',
             backgroundColor: '#f8f5ec',
             color: '#482e24',
           }}
