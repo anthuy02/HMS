@@ -6,6 +6,11 @@ import { Invoice } from '../../types/billing.types';
 
 const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
+export interface CheckOutResult {
+  invoiceId?: string;
+  invoiceNumber: string;
+}
+
 export const stayService = {
   checkIn: async (reservationId: string, assignedRoomId?: string): Promise<{ reservation: Reservation; room: Room }> => {
     if (isMock) return mockHandlers.checkIn(reservationId, assignedRoomId);
@@ -22,9 +27,12 @@ export const stayService = {
   checkOut: async (
     reservationId: string,
     actualCheckoutTime?: string
-  ): Promise<{ reservation: Reservation; room: Room; invoice: Invoice; branchMessage: string }> => {
-    if (isMock) return mockHandlers.checkOut(reservationId, actualCheckoutTime);
-    const res = await axiosClient.post<any>(`/reservations/${reservationId}/check-out`, { actualCheckoutTime });
+  ): Promise<CheckOutResult> => {
+    if (isMock) {
+      const { invoice } = await mockHandlers.checkOut(reservationId, actualCheckoutTime);
+      return { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber };
+    }
+    const res = await axiosClient.post<CheckOutResult>(`/reservations/${reservationId}/check-out`, { actualCheckoutTime });
     return res.data;
   },
 };

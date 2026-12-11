@@ -642,7 +642,7 @@ export const ReservationListPage: React.FC = () => {
           overflow: 'hidden',
         }}
       >
-        <div style={{ overflowX: 'auto' }}>
+        <div className="hms-table-scroll">
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '850px' }}>
             <thead>
               <tr style={{ backgroundColor: '#f5efe6', borderBottom: '1px solid #ede8de' }}>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Printer, CreditCard } from 'lucide-react';
 import { billingService } from '../../../api/services/billing.service';
@@ -13,23 +13,55 @@ import { useNotification } from '../../../app/providers/NotificationProvider';
 export const InvoiceDetailPage: React.FC = () => {
   const { invoiceId = 'inv-103' } = useParams<{ invoiceId: string }>();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { notify } = useNotification();
   const [isPrintView, setIsPrintView] = useState(false);
   const [discountPercent, setDiscountPercent] = useState<number>(10);
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
 
-  const { data: invoice, isLoading } = useQuery({
-    queryKey: ['invoice', invoiceId],
-    queryFn: () => billingService.getInvoiceById(invoiceId),
+  const returnTab = searchParams.get('returnTab');
+  const fromFrontDesk = returnTab === 'CHECK_IN' || returnTab === 'CHECK_OUT';
+  const byReservation = fromFrontDesk && searchParams.get('lookup') === 'reservation';
+  const backLabel = fromFrontDesk ? 'Quay lại Check-in & Check-out' : 'Quay lại';
+  const goBack = () => {
+    if (!fromFrontDesk) {
+      navigate('/billing');
+      return;
+    }
+    if (state?.fromFrontDesk === true) {
+      navigate(-1);
+      return;
+    }
+    const params = new URLSearchParams({ tab: returnTab });
+    const returnDate = searchParams.get('returnDate');
+    const returnSearch = searchParams.get('returnSearch');
+    if (returnDate !== null) params.set('date', returnDate);
+    if (returnSearch) params.set('q', returnSearch);
+    navigate(`/front-desk?${params}`, { replace: true });
+  };
+
+  const { data: invoice, isLoading, isError } = useQuery({
+    queryKey: [byReservation ? 'invoice-by-reservation' : 'invoice', invoiceId],
+    queryFn: () => byReservation
+      ? billingService.getInvoiceByReservation(invoiceId)
+      : billingService.getInvoiceById(invoiceId),
   });
+
+  const refreshInvoice = () => {
+    if (!invoice) return;
+    queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
+    queryClient.invalidateQueries({ queryKey: ['invoice-by-reservation', invoice.reservationId] });
+    queryClient.invalidateQueries({ queryKey: ['invoices'] });
+  };
 
   const handleApplyDiscount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!invoice) return;
     try {
       await billingService.applyDiscount(invoice.id, discountPercent);
-      queryClient.invalidateQueries({ queryKey: ['invoice', invoiceId] });
+      refreshInvoice();
       notify({
         title: 'Đã áp dụng chiết khấu',
         message: `Đã áp dụng chiết khấu ${discountPercent}% thành công!`,
@@ -45,26 +77,14 @@ export const InvoiceDetailPage: React.FC = () => {
     return (
       <div style={{ padding: '32px', textAlign: 'center' }}>
         <h2 style={{ fontFamily: '"Tinos", "Times New Roman", Georgia, serif', fontSize: '22px', color: '#362118', marginBottom: '8px' }}>
-          Không tìm thấy hóa đơn mã: {invoiceId}
+          {isError ? 'Không tải được hóa đơn' : 'Không tìm thấy hóa đơn'}
         </h2>
         <p style={{ fontSize: '13px', color: '#786c65', marginBottom: '20px' }}>
-          Hóa đơn này có thể chưa được tạo hoặc đã tất toán.
+          {isError ? 'Vui lòng thử lại sau.' : 'Hóa đơn có thể chưa được lập.'}
         </p>
-        <button
-          onClick={() => navigate('/billing')}
-          style={{
-            padding: '10px 20px',
-            backgroundColor: '#482e24',
-            color: '#f8f5ec',
-            border: 'none',
-            borderRadius: '8px',
-            fontSize: '13.5px',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          ← Quay lại Sổ cái Hóa đơn
-        </button>
+        <Button variant="outline" icon={<ArrowLeft size={15} />} onClick={goBack}>
+          {fromFrontDesk ? backLabel : 'Quay lại Sổ cái Hóa đơn'}
+        </Button>
       </div>
     );
   }
@@ -102,8 +122,8 @@ export const InvoiceDetailPage: React.FC = () => {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <Button variant="outline" icon={<ArrowLeft size={15} />} onClick={() => navigate('/billing')}>
-            Quay lại
+          <Button variant="outline" icon={<ArrowLeft size={15} />} onClick={goBack}>
+            {backLabel}
           </Button>
           <Button variant="primary" icon={<CreditCard size={15} />} onClick={() => setIsPayModalOpen(true)}>
             Thu tiền / Thanh toán
@@ -268,7 +288,7 @@ export const InvoiceDetailPage: React.FC = () => {
           onClose={() => setIsPayModalOpen(false)}
           onSuccess={() => {
             setIsPayModalOpen(false);
-            queryClient.invalidateQueries({ queryKey: ['invoice', invoiceId] });
+            refreshInvoice();
           }}
         />
       )}

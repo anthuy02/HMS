@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { Reservation } from '../../../types/reservation.types';
-import { stayService } from '../../../api/services/stay.service';
+import { stayService, type CheckOutResult } from '../../../api/services/stay.service';
 import { calculateLateCheckOutFee } from '../../../utils/dateValidation';
 import { CurrencyDisplay } from '../../../components/common/CurrencyDisplay';
-import { Invoice } from '../../../types/billing.types';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
@@ -12,7 +11,7 @@ interface CheckOutModalProps {
   isOpen: boolean;
   reservation: Reservation;
   onClose: () => void;
-  onSuccess: (invoice: Invoice) => void;
+  onSuccess: (result: CheckOutResult) => void;
 }
 
 export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservation, onClose, onSuccess }) => {
@@ -38,7 +37,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
     try {
       // BR04 / BR-65: Check-out chuyển phòng sang CLEANING, tạo CleaningTask & tính phụ thu
       const result = await stayService.checkOut(reservation.id, mockDate.toISOString());
-      onSuccess(result.invoice);
+      onSuccess(result);
     } catch (err: any) {
       setError(err.message || 'Lỗi khi trả phòng');
     } finally {

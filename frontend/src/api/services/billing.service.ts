@@ -15,13 +15,14 @@ export const billingService = {
   getInvoiceById: async (invoiceId: string): Promise<Invoice | null> => {
     if (isMock) return mockHandlers.getInvoiceById(invoiceId);
     const res = await axiosClient.get<Invoice>(`/invoices/${invoiceId}`);
-    return res.data;
+    return { ...res.data, items: res.data.items ?? [], payments: res.data.payments ?? [] };
   },
 
   getInvoiceByReservation: async (reservationId: string): Promise<Invoice | null> => {
     if (isMock) return mockHandlers.getInvoiceByReservation(reservationId);
-    const res = await axiosClient.get<Invoice>(`/invoices/${reservationId}`);
-    return res.data;
+    const invoices = await billingService.getInvoices();
+    const invoice = invoices.find((item) => item.reservationId === reservationId);
+    return invoice ? billingService.getInvoiceById(invoice.id) : null;
   },
 
   applyDiscount: async (invoiceId: string, discountPercent: number): Promise<Invoice> => {

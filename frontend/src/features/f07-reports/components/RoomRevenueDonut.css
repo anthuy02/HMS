@@ -1,0 +1,42 @@
+.hms-room-revenue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 36px;
+}
+
+.hms-room-revenue-legend {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.hms-room-revenue-legend li {
+  display: grid;
+  grid-template-columns: 10px 80px auto;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.hms-room-revenue-legend li[data-highlighted='true'] {
+  background-color: #f5efe6;
+}
+
+.hms-room-revenue-legend strong {
+  color: #362118;
+}
+
+.hms-room-revenue-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hms-room-revenue-chart[data-in-view='false'] .hms-room-revenue-segment {
+    stroke-dasharray: 0 100;
+  }
+}

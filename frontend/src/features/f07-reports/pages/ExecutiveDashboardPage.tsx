@@ -5,10 +5,18 @@ import { reportService } from '../../../api/services/report.service';
 import { SearchInput } from '../../../components/common/FormControls';
 import { LuxuryDateRangePicker, formatIsoToDisplayVN } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
+import { SegmentedControl } from '../../../components/common/SegmentedControl';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { exportToExcel } from '../../../utils/exportExcel';
+import { RoomRevenueDonut } from '../components/RoomRevenueDonut';
 
 type PeriodPreset = 'TODAY' | 'WEEK' | 'MONTH';
+
+const PERIOD_OPTIONS: { value: PeriodPreset; label: string }[] = [
+  { value: 'TODAY', label: 'Hôm nay' },
+  { value: 'WEEK', label: 'Tuần này' },
+  { value: 'MONTH', label: 'Tháng này' },
+];
 
 interface DailyRevenue {
   date: string;
@@ -168,49 +176,15 @@ export const ExecutiveDashboardPage: React.FC = () => {
           style={{ flex: '1 1 260px', minWidth: '240px' }}
         />
 
-        {/* Quick Period Selectors: Hôm nay / Tuần này / Tháng này */}
-        <div
-          style={{
-            display: 'inline-flex',
-            gap: '4px',
-            backgroundColor: '#ede5d8',
-            padding: '4px',
-            borderRadius: '10px',
+        <SegmentedControl
+          label="Chọn kỳ báo cáo"
+          options={PERIOD_OPTIONS}
+          value={customRange ? null : periodPreset}
+          onChange={(preset) => {
+            setPeriodPreset(preset);
+            setCustomRange(null);
           }}
-        >
-          {(
-            [
-              { key: 'TODAY', label: 'Hôm nay' },
-              { key: 'WEEK', label: 'Tuần này' },
-              { key: 'MONTH', label: 'Tháng này' },
-            ] as { key: PeriodPreset; label: string }[]
-          ).map((preset) => {
-            const active = !customRange && periodPreset === preset.key;
-            return (
-              <button
-                key={preset.key}
-                type="button"
-                onClick={() => {
-                  setPeriodPreset(preset.key);
-                  setCustomRange(null);
-                }}
-                style={{
-                  padding: '7px 14px',
-                  borderRadius: '7px',
-                  border: 'none',
-                  backgroundColor: active ? '#482e24' : 'transparent',
-                  color: active ? '#f8f5ec' : '#482e24',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
+        />
 
         {/* Date Range Pill */}
         <LuxuryDateRangePicker
@@ -224,12 +198,8 @@ export const ExecutiveDashboardPage: React.FC = () => {
               setCustomRange(range);
             }
           }}
-          presets={[
-            { label: 'Hôm nay', ...PRESET_RANGES.TODAY },
-            { label: 'Tuần này', ...PRESET_RANGES.WEEK },
-            { label: 'Tháng này', ...PRESET_RANGES.MONTH },
-          ]}
-          containerStyle={{ minWidth: '240px' }}
+          presets={PERIOD_OPTIONS.map(({ value, label }) => ({ label, ...PRESET_RANGES[value] }))}
+          containerStyle={{ width: '276px', maxWidth: '100%' }}
           style={{ backgroundColor: '#ede5d8', border: '1px solid #e2d7c6' }}
         />
 
@@ -467,70 +437,7 @@ export const ExecutiveDashboardPage: React.FC = () => {
             Doanh thu theo loại phòng
           </h3>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '36px' }}>
-            {/* Donut Chart SVG */}
-            <div style={{ position: 'relative', width: '130px', height: '130px' }}>
-              <svg width="130" height="130" viewBox="0 0 100 100">
-                {/* Standard: 45% (0 to 162 deg) */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="35"
-                  fill="transparent"
-                  stroke="#b48450"
-                  strokeWidth="20"
-                  strokeDasharray="99 121"
-                  strokeDashoffset="0"
-                  transform="rotate(-90 50 50)"
-                />
-                {/* Deluxe: 35% (162 to 288 deg) */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="35"
-                  fill="transparent"
-                  stroke="#8c673d"
-                  strokeWidth="20"
-                  strokeDasharray="77 143"
-                  strokeDashoffset="-99"
-                  transform="rotate(-90 50 50)"
-                />
-                {/* Suite: 20% (288 to 360 deg) */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r="35"
-                  fill="transparent"
-                  stroke="#2d6a4f"
-                  strokeWidth="20"
-                  strokeDasharray="44 176"
-                  strokeDashoffset="-176"
-                  transform="rotate(-90 50 50)"
-                />
-              </svg>
-            </div>
-
-            {/* Legend */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#b48450' }} />
-                <span style={{ fontSize: '13.5px', color: '#482e24', width: '80px' }}>Standard</span>
-                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#362118' }}>45%</span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#8c673d' }} />
-                <span style={{ fontSize: '13.5px', color: '#482e24', width: '80px' }}>Deluxe</span>
-                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#362118' }}>35%</span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#2d6a4f' }} />
-                <span style={{ fontSize: '13.5px', color: '#482e24', width: '80px' }}>Suite</span>
-                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#362118' }}>20%</span>
-              </div>
-            </div>
-          </div>
+          <RoomRevenueDonut />
         </div>
 
         {/* Top Khách hàng */}
