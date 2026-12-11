@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.time.Instant;
 
 /**
  * Bảng users v2 (SRS Table 2) không có full_name, phone, email.
@@ -37,13 +38,32 @@ public class UserPersistenceAdapter implements UserPort {
 
     @Override
     public Optional<User> findByUsername(String username) {
-        return userRepository.findByUsername(username).map(this::toDomain);
+        return userRepository.findByUsernameIgnoreCase(username).map(this::toDomain);
     }
 
-    /** Lược đồ v2 không lưu email người dùng, nên không có kết quả. */
     @Override
-    public Optional<User> findByEmail(String email) {
-        return Optional.empty();
+    public Optional<User> lockByUsername(String username) {
+        return userRepository.lockByUsername(username).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<User> lockById(UUID id) {
+        return userRepository.lockById(id).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<User> findActiveByToken(UUID token, Instant now) {
+        return userRepository.findActiveByToken(token.toString(), now).map(this::toDomain);
+    }
+
+    @Override
+    public void lockAccountAdministration() {
+        userRepository.lockAccountAdministration();
+    }
+
+    @Override
+    public long countActiveAdmins() {
+        return userRepository.countByRoleAndActiveTrue(Role.ADMIN.name());
     }
 
     @Override

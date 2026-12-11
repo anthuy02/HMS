@@ -1,5 +1,7 @@
 package com.team12.hms.infrastructure.security;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -15,15 +17,20 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import java.util.Map;
+import java.io.IOException;
+import java.time.Instant;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     private final TokenAuthFilter tokenAuthFilter;
+    private final ObjectMapper objectMapper;
 
-    public SecurityConfig(TokenAuthFilter tokenAuthFilter) {
+    public SecurityConfig(TokenAuthFilter tokenAuthFilter, ObjectMapper objectMapper) {
         this.tokenAuthFilter = tokenAuthFilter;
+        this.objectMapper = objectMapper;
     }
 
     @Bean
@@ -32,30 +39,43 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((req, res, ex) -> writeError(res, 401, "AUTH_UNAUTHORIZED", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn."))
+                .accessDeniedHandler((req, res, ex) -> writeError(res, 403, "FORBIDDEN_ACTION", "Bạn không có quyền thực hiện thao tác này.")))
             .authorizeHttpRequests(auth -> auth
-                // Preflight OPTIONS requests
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-
-                // Public auth endpoints
-                .requestMatchers("/auth/login", "/auth/logout").permitAll()
-                .requestMatchers("/api/auth/login", "/api/auth/logout").permitAll()
-
-                // Admin-only management endpoints (F01, F07)
-                .requestMatchers("/auth/users/**", "/api/auth/users/**").hasRole("ADMIN")
-                .requestMatchers("/config/**", "/api/config/**").hasRole("ADMIN")
-
-                // Manager & Admin executive reports (BR-124: RECEPTIONIST forbidden 403)
-                .requestMatchers("/reports/revenue", "/api/reports/revenue").hasAnyRole("ADMIN", "MANAGER")
-
-                .requestMatchers(HttpMethod.GET, "/cleaning-tasks", "/api/cleaning-tasks")
-                    .hasAnyRole("HOUSEKEEPER", "ADMIN", "MANAGER", "RECEPTIONIST")
-                .requestMatchers(HttpMethod.PATCH, "/cleaning-tasks/*/status", "/api/cleaning-tasks/*/status")
-                    .hasRole("HOUSEKEEPER")
-                .anyRequest().hasAnyRole("ADMIN", "MANAGER", "RECEPTIONIST")
+                .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/auth/logout").authenticated()
+                .requestMatchers(HttpMethod.GET, "/auth/me").authenticated()
+                .requestMatchers("/auth/users/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/config/**", "/holidays/**", "/service-catalog/**", "/vouchers/**", "/room-types/**")
+                    .hasAnyRole("ADMIN", "MANAGER", "RECEPTIONIST")
+                .requestMatchers("/config/**", "/holidays/**", "/service-catalog/**").hasRole("ADMIN")
+                .requestMatchers("/vouchers/**", "/room-types/*/price").hasRole("MANAGER")
+                .requestMatchers(HttpMethod.GET, "/rooms/**").authenticated()
+                .requestMatchers(HttpMethod.POST, "/room-types").hasRole("MANAGER")
+                .requestMatchers("/rooms/**", "/room-types/**").hasAnyRole("ADMIN", "MANAGER")
+                .requestMatchers("/reservations/**", "/invoices/**").hasAnyRole("MANAGER", "RECEPTIONIST")
+                .requestMatchers(HttpMethod.GET, "/cleaning-tasks").hasAnyRole("MANAGER", "RECEPTIONIST", "HOUSEKEEPER")
+                .requestMatchers(HttpMethod.PATCH, "/cleaning-tasks/*/status").hasRole("HOUSEKEEPER")
+                .requestMatchers(HttpMethod.PATCH, "/cleaning-tasks/*/assignee").hasAnyRole("MANAGER", "RECEPTIONIST")
+                .requestMatchers(HttpMethod.GET, "/reports/room-status", "/reports/today-operations")
+                    .hasAnyRole("ADMIN", "MANAGER", "RECEPTIONIST")
+                .requestMatchers(HttpMethod.GET, "/reports/**").hasAnyRole("ADMIN", "MANAGER")
+                .anyRequest().denyAll()
             )
             .addFilterBefore(tokenAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private void writeError(HttpServletResponse response, int status, String code, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json");
+        objectMapper.writeValue(response.getOutputStream(), Map.of(
+                "status", status, "error", status == 401 ? "Unauthorized" : "Forbidden",
+                "code", code, "message", message, "timestamp", Instant.now().toString()
+        ));
     }
 
     @Bean

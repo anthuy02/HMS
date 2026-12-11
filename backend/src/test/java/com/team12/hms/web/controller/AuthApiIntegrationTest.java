@@ -1,0 +1,211 @@
+package com.team12.hms.web.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.team12.hms.domain.common.ClockProvider;
+import com.team12.hms.infrastructure.persistence.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = "spring.datasource.url=jdbc:tc:postgresql:17-alpine:///hms_auth_test")
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class AuthApiIntegrationTest {
+    private static final Instant START = Instant.parse("2026-12-11T03:00:00Z");
+    private static final String PASSWORD = "Hotel@2026";
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private UserRepository users;
+    @MockBean private ClockProvider clock;
+    private final AtomicReference<Instant> now = new AtomicReference<>();
+
+    @BeforeEach
+    void resetClock() {
+        now.set(START);
+        when(clock.now()).thenAnswer(call -> now.get());
+    }
+
+    @Test
+    void recordsConcurrentFailuresAndUnlocksAtExactBoundary() throws Exception {
+        String username = username();
+        create(adminToken(), username, "RECEPTIONIST", PASSWORD);
+        var executor = Executors.newFixedThreadPool(5);
+        try {
+            var start = new CountDownLatch(1);
+            var results = new ArrayList<Future<MvcResult>>();
+            for (int i = 0; i < 5; i++) {
+                results.add(executor.submit(() -> {
+                    start.await();
+                    return login(username, "wrong123").andExpect(status().isUnauthorized()).andReturn();
+                }));
+            }
+            start.countDown();
+            int lockedResponses = 0;
+            for (var result : results) {
+                if (read(result.get(20, TimeUnit.SECONDS), "code").equals("AUTH_ACCOUNT_LOCKED")) lockedResponses++;
+            }
+            assertThat(lockedResponses).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+        var locked = users.findByUsername(username).orElseThrow();
+        assertThat(locked.getFailedLoginAttempts()).isEqualTo((short) 5);
+        assertThat(locked.getLockedUntil()).isEqualTo(START.plusSeconds(900));
+        now.set(START.plusSeconds(899));
+        login(username, PASSWORD).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_ACCOUNT_LOCKED"));
+        now.set(START.plusSeconds(900));
+        login(username, "wrong123").andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_INVALID_CREDENTIALS"));
+        assertThat(users.findByUsername(username).orElseThrow().getFailedLoginAttempts()).isEqualTo((short) 1);
+        login(username.toUpperCase(java.util.Locale.ROOT), PASSWORD).andExpect(status().isOk());
+        assertThat(users.findByUsername(username).orElseThrow().getFailedLoginAttempts()).isZero();
+    }
+
+    @Test
+    void tokenExpiresAtThirtyMinutesAndLogoutRevokesIt() throws Exception {
+        String token = adminToken();
+        now.set(START.plusSeconds(1799));
+        mvc.perform(get("/auth/me").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("admin01"))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+        now.set(START.plusSeconds(1800));
+        mvc.perform(get("/auth/me").header("Authorization", token)).andExpect(status().isUnauthorized());
+        String newToken = adminToken();
+        mvc.perform(post("/auth/logout").header("Authorization", newToken)).andExpect(status().isOk());
+        mvc.perform(get("/auth/me").header("Authorization", newToken)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rejectsUnauthorizedRequestsBeforeParsingBodyAndProtectsAdmin() throws Exception {
+        String admin = adminToken();
+        String receptionist = tokenFrom(login("letan01", PASSWORD));
+        mvc.perform(post("/auth/users").contentType(MediaType.APPLICATION_JSON).content("{"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/users").header("Authorization", receptionist)
+                        .contentType(MediaType.APPLICATION_JSON).content("{"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/config").header("Authorization", receptionist)).andExpect(status().isOk());
+        mvc.perform(get("/reports/revenue").header("Authorization", receptionist)).andExpect(status().isForbidden());
+        mvc.perform(get("/reservations").header("Authorization", admin)).andExpect(status().isForbidden());
+        var adminId = users.findByUsername("admin01").orElseThrow().getUserId();
+        mvc.perform(patch("/auth/users/{id}/toggle-active", adminId).header("Authorization", admin))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ADMIN_PROTECTION_VIOLATION"));
+        mvc.perform(put("/auth/users/{id}", adminId).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("role", "MANAGER"))))
+                .andExpect(status().isConflict());
+        assertThat(users.findByUsername("admin01").orElseThrow().isActive()).isTrue();
+    }
+
+    @Test
+    void roleChangeResetAndDisableRevokeSessions() throws Exception {
+        String admin = adminToken();
+        String username = username();
+        String password = "é".repeat(63) + "a";
+        UUID id = create(admin, username, "RECEPTIONIST", password);
+        String first = tokenFrom(login(username, "e\u0301".repeat(63) + "a"));
+        login(username, "é".repeat(63) + "b").andExpect(status().isUnauthorized());
+        mvc.perform(put("/auth/users/{id}", id).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("role", "MANAGER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("MANAGER"));
+        mvc.perform(get("/auth/me").header("Authorization", first)).andExpect(status().isUnauthorized());
+        String second = tokenFrom(login(username, password));
+        mvc.perform(put("/auth/users/{id}/password", id).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("password", PASSWORD))))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/auth/me").header("Authorization", second)).andExpect(status().isUnauthorized());
+        String third = tokenFrom(login(username, PASSWORD));
+        mvc.perform(patch("/auth/users/{id}/toggle-active", id).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+        mvc.perform(get("/auth/me").header("Authorization", third)).andExpect(status().isUnauthorized());
+        login(username, PASSWORD).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTH_ACCOUNT_DISABLED"));
+    }
+
+    @Test
+    void twoAdminsCannotDowngradeEachOtherInParallel() throws Exception {
+        String firstName = username();
+        String secondName = username();
+        String seed = adminToken();
+        UUID first = create(seed, firstName, "ADMIN", PASSWORD);
+        UUID second = create(seed, secondName, "ADMIN", PASSWORD);
+        String firstToken = tokenFrom(login(firstName, PASSWORD));
+        String secondToken = tokenFrom(login(secondName, PASSWORD));
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var start = new CountDownLatch(1);
+            var a = executor.submit(() -> {
+                start.await();
+                return demote(firstToken, second);
+            });
+            var b = executor.submit(() -> {
+                start.await();
+                return demote(secondToken, first);
+            });
+            start.countDown();
+            int resultA = a.get(20, TimeUnit.SECONDS);
+            int resultB = b.get(20, TimeUnit.SECONDS);
+            assertThat((resultA == 200 ? 1 : 0) + (resultB == 200 ? 1 : 0)).isEqualTo(1);
+            assertThat(resultA == 200 ? resultB : resultA).isIn(401, 403);
+            assertThat(List.of(first, second).stream()
+                    .map(id -> users.findById(id).orElseThrow().getRole())
+                    .toList()).containsExactlyInAnyOrder("ADMIN", "MANAGER");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private int demote(String token, UUID id) throws Exception {
+        return mvc.perform(put("/auth/users/{id}", id).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("role", "MANAGER"))))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private String username() {
+        return "auth_" + UUID.randomUUID().toString().substring(0, 12).replace("-", "");
+    }
+
+    private UUID create(String admin, String username, String role, String password) throws Exception {
+        return UUID.fromString(read(mvc.perform(post("/auth/users").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("username", username, "role", role, "password", password))))
+                .andExpect(status().isCreated()).andReturn(), "id"));
+    }
+
+    private ResultActions login(String username, String password) throws Exception {
+        return mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(body(Map.of("username", username, "password", password))));
+    }
+
+    private String adminToken() throws Exception { return tokenFrom(login("admin01", PASSWORD)); }
+    private String tokenFrom(ResultActions response) throws Exception {
+        return "Bearer " + read(response.andExpect(status().isOk()).andReturn(), "token");
+    }
+    private String body(Map<String, String> value) throws Exception { return json.writeValueAsString(value); }
+    private String read(MvcResult result, String field) throws Exception {
+        return json.readTree(result.getResponse().getContentAsByteArray()).get(field).asText();
+    }
+}

@@ -45,6 +45,11 @@ public final class User {
         return new User(id, username, passwordHash, role, true, 0, null, 0L);
     }
 
+    public static User reconstitute(UUID id, String username, String passwordHash, Role role,
+                                    boolean active, int failedLoginAttempts, Instant lockedUntil, long version) {
+        return new User(id, username, passwordHash, role, active, failedLoginAttempts, lockedUntil, version);
+    }
+
     @Requirement({"BR-71"})
     public boolean isLocked(Instant now) {
         Objects.requireNonNull(now, "Thời điểm hiện tại không được null");

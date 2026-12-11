@@ -1,6 +1,7 @@
 package com.team12.hms.web.advice;
 
 import com.hms.domain.exception.DomainException;
+import com.team12.hms.application.service.AuthAppService.LoginDenied;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -14,6 +15,17 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(LoginDenied.class)
+    public ResponseEntity<Map<String, Object>> handleLoginDenied(LoginDenied ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                "status", 401,
+                "error", "Unauthorized",
+                "code", ex.code(),
+                "message", ex.getMessage(),
+                "timestamp", Instant.now().toString()
+        ));
+    }
 
     @ExceptionHandler(DomainException.class)
     public ResponseEntity<Map<String, Object>> handleDomainException(DomainException ex) {
