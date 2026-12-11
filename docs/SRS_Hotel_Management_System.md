@@ -460,7 +460,7 @@ graph TB
 - Multi-user concurrency sustained during shift changes without latency degradation or dropped connections.
 
 ### 5.2. Security
-- Credential-based authentication with signed JWT tokens (max validity **30 minutes**).
+- Credential-based authentication uses opaque UUID bearer tokens with server-side sessions. Sessions expire **30 minutes** after issuance. Logout revokes the token immediately (BR-72–74).
 - Account lockout for **15 minutes** after **5 consecutive failed login attempts** (BR-71).
 - Strict Role-Based Access Control (RBAC) enforced on all endpoints (BR-75, BR-79).
 - Passwords salted and cryptographically hashed with **BCrypt**; plaintext never stored or logged (BR-76).
