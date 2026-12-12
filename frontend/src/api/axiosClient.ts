@@ -1,40 +1,36 @@
 import axios from 'axios';
-
-const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api';
+import { apiBaseUrl } from './config';
+import { clearStoredSession, SESSION_EXPIRED_EVENT } from './session';
 
 export const axiosClient = axios.create({
-  baseURL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  baseURL: apiBaseUrl,
+  headers: { 'Content-Type': 'application/json' },
   timeout: 10000,
 });
 
-// Gắn JWT Token vào Request Header
-axiosClient.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token && config.headers) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+axiosClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token');
+  if (token && config.url !== '/auth/login') {
+    config.headers.set('Authorization', `Bearer ${token}`);
+  }
+  return config;
+});
 
-// Bắt lỗi 401 (Hết phiên/Chưa đăng nhập) và 403 (Trái quyền)
 axiosClient.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('currentUser');
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
+  (error: unknown) => {
+    if (axios.isAxiosError<{ message?: unknown }>(error)) {
+      const token = localStorage.getItem('token');
+      const sentAuthorization = error.config?.headers.get('Authorization');
+      if (error.response?.status === 401 && token && sentAuthorization === `Bearer ${token}`) {
+        clearStoredSession();
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
       }
-    } else if (error.response?.status === 403) {
-      if (window.location.pathname !== '/403') {
-        window.location.href = '/403';
+      const message = error.response?.data?.message;
+      if (typeof message === 'string' && message.trim()) {
+        error.message = message;
+      } else if (!error.response && !axios.isCancel(error)) {
+        error.message = 'Không kết nối được máy chủ. Vui lòng thử lại.';
       }
     }
     return Promise.reject(error);

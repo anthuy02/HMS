@@ -10,7 +10,7 @@ interface SidebarMenuItem {
   roles: string[];
 }
 
-export const Sidebar: React.FC = () => {
+export const Sidebar: React.FC<{ onNavigate?: () => void }> = ({ onNavigate }) => {
   const { user } = useAuth();
   const currentRole = user?.role || 'ADMIN';
   const isHousekeeper = currentRole === 'HOUSEKEEPER';
@@ -274,6 +274,7 @@ export const Sidebar: React.FC = () => {
 
           return (
             <NavLink
+              onClick={onNavigate}
               key={item.to}
               to={to}
               style={({ isActive }) => itemStyle(isActive || isOverviewActive, isAllowed)}
