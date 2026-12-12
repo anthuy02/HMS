@@ -5,6 +5,8 @@ import com.team12.hms.domain.common.ClockProvider;
 import com.team12.hms.infrastructure.persistence.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +20,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -47,6 +50,7 @@ class AuthApiIntegrationTest {
     void resetClock() {
         now.set(START);
         when(clock.now()).thenAnswer(call -> now.get());
+        when(clock.today()).thenAnswer(call -> now.get().atZone(ClockProvider.ZONE_VN).toLocalDate());
     }
 
     @Test
@@ -150,12 +154,19 @@ class AuthApiIntegrationTest {
         String firstName = username();
         String secondName = username();
         String seed = adminToken();
+        var previousAdmins = users.findAll().stream()
+                .filter(user -> user.isActive() && user.getRole().equals("ADMIN"))
+                .toList();
         UUID first = create(seed, firstName, "ADMIN", PASSWORD);
         UUID second = create(seed, secondName, "ADMIN", PASSWORD);
         String firstToken = tokenFrom(login(firstName, PASSWORD));
         String secondToken = tokenFrom(login(secondName, PASSWORD));
         var executor = Executors.newFixedThreadPool(2);
         try {
+            previousAdmins.forEach(user -> user.setActive(false));
+            users.saveAllAndFlush(previousAdmins);
+            assertThat(users.countByRoleAndActiveTrue("ADMIN")).isEqualTo(2);
+
             var start = new CountDownLatch(1);
             var a = executor.submit(() -> {
                 start.await();
@@ -170,12 +181,68 @@ class AuthApiIntegrationTest {
             int resultB = b.get(20, TimeUnit.SECONDS);
             assertThat((resultA == 200 ? 1 : 0) + (resultB == 200 ? 1 : 0)).isEqualTo(1);
             assertThat(resultA == 200 ? resultB : resultA).isIn(401, 403);
+            assertThat(users.countByRoleAndActiveTrue("ADMIN")).isEqualTo(1);
             assertThat(List.of(first, second).stream()
                     .map(id -> users.findById(id).orElseThrow().getRole())
                     .toList()).containsExactlyInAnyOrder("ADMIN", "MANAGER");
         } finally {
             executor.shutdownNow();
+            var accountsToRestore = users.findAllById(previousAdmins.stream().map(user -> user.getUserId()).toList());
+            accountsToRestore.forEach(user -> user.setActive(true));
+            var createdAccounts = users.findAllById(List.of(first, second));
+            createdAccounts.forEach(user -> user.setActive(false));
+            users.saveAllAndFlush(accountsToRestore);
+            users.saveAllAndFlush(createdAccounts);
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "letan01, PUT, /room-types/da0ac76e-cb12-4444-8af0-3750bd0b4a92/price, 403",
+            "donphong01, POST, /reservations, 403",
+            "quanly01, PATCH, /cleaning-tasks/da0ac76e-cb12-4444-8af0-3750bd0b4a92/status, 403",
+            "donphong01, GET, /reports/room-status, 403",
+            "donphong01, GET, /reports/revenue, 403",
+            "letan01, GET, /reports/today-operations, 200",
+            "donphong01, GET, /rooms, 200"
+    })
+    void enforcesPermissionsByMethod(String username, String method, String path, int expectedStatus) throws Exception {
+        String token = tokenFrom(login(username, PASSWORD));
+        mvc.perform(request(org.springframework.http.HttpMethod.valueOf(method), path)
+                        .header("Authorization", token))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3,422", "4,201", "30,201", "31,422"})
+    void enforcesUsernameLength(int length, int expectedStatus) throws Exception {
+        String name = "b" + UUID.randomUUID().toString().replace("-", "").substring(0, length - 1);
+        requestCreate(adminToken(), name, "RECEPTIONIST", PASSWORD).andExpect(status().is(expectedStatus));
+    }
+
+    @Test
+    void rejectsCaseInsensitiveDuplicateAndUnknownRole() throws Exception {
+        String admin = adminToken();
+        String name = username();
+        create(admin, name, "RECEPTIONIST", PASSWORD);
+        requestCreate(admin, name.toUpperCase(Locale.ROOT), "RECEPTIONIST", PASSWORD)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
+        requestCreate(admin, username(), "UNKNOWN", PASSWORD)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"7,422,422", "8,201,204", "64,201,204", "65,422,422"})
+    void countsNormalizedPasswordCodePointsOnCreateAndReset(int length, int createStatus, int resetStatus) throws Exception {
+        String admin = adminToken();
+        String normalized = "e\u0301".repeat(length);
+        requestCreate(admin, username(), "RECEPTIONIST", normalized).andExpect(status().is(createStatus));
+        UUID existingUser = create(admin, username(), "RECEPTIONIST", PASSWORD);
+        mvc.perform(put("/auth/users/{id}/password", existingUser).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("password", normalized))))
+                .andExpect(status().is(resetStatus));
     }
 
     private int demote(String token, UUID id) throws Exception {
@@ -189,10 +256,14 @@ class AuthApiIntegrationTest {
     }
 
     private UUID create(String admin, String username, String role, String password) throws Exception {
-        return UUID.fromString(read(mvc.perform(post("/auth/users").header("Authorization", admin)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("username", username, "role", role, "password", password))))
+        return UUID.fromString(read(requestCreate(admin, username, role, password)
                 .andExpect(status().isCreated()).andReturn(), "id"));
+    }
+
+    private ResultActions requestCreate(String admin, String username, String role, String password) throws Exception {
+        return mvc.perform(post("/auth/users").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(Map.of("username", username, "role", role, "password", password))));
     }
 
     private ResultActions login(String username, String password) throws Exception {
