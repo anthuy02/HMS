@@ -428,6 +428,8 @@ Spring app dùng `backend/hms-domain` từ PR #5 như một dependency Maven. Lu
 
 Các luồng tiếp theo chuyển sang domain mới theo task tương ứng: xác thực và quyền (BE-02), gateway và idempotency (BE-03), phòng (BE-04), tạo đơn và kiểm tồn (BE-05), vòng đời đơn và lưu trú (BE-06/07/10), hóa đơn và cấu hình (BE-08/09), dọn phòng (BE-11) và báo cáo (BE-12). Khi chuyển một luồng, nối port vào adapter hiện có, dùng cùng quy tắc domain trên mọi đường vào của luồng và kiểm chứng qua endpoint trước khi bỏ phần cũ.
 
+F01 dùng username theo lược đồ v2 và bearer UUID. Luồng đặt lại mật khẩu dùng `PUT /api/auth/users/{id}/password`. Mật khẩu mới và mật khẩu đặt lại được chuẩn hóa NFC, đưa qua SHA-256 có định dạng cố định rồi băm BCrypt. Tài khoản seed vẫn đăng nhập được với hash BCrypt hiện có. Log `hms.auth.audit` ghi hành động và ID tài khoản sau khi giao dịch hoàn tất.
+
 ---
 
 ## 🛠 Bộ Công Cụ Đo Lường V&V (Verification & Validation)

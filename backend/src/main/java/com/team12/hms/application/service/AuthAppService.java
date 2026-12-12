@@ -1,5 +1,8 @@
 package com.team12.hms.application.service;
 
+import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.ValidationException;
+import com.hms.domain.service.AdminProtectionPolicy;
 import com.team12.hms.application.port.in.AuthUseCase;
 import com.team12.hms.application.port.out.AuthTokenPort;
 import com.team12.hms.application.port.out.UserPort;
@@ -7,25 +10,39 @@ import com.team12.hms.domain.auth.AuthToken;
 import com.team12.hms.domain.auth.Role;
 import com.team12.hms.domain.auth.User;
 import com.team12.hms.domain.common.ClockProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.text.Normalizer;
 import java.time.Instant;
-import java.util.*;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
 
 @Service
 public class AuthAppService implements AuthUseCase {
+    private static final Logger AUDIT = LoggerFactory.getLogger("hms.auth.audit");
+    private static final String BCRYPT_SHA256 = "{bcrypt-sha256}";
 
     private final UserPort userPort;
     private final AuthTokenPort authTokenPort;
     private final PasswordEncoder passwordEncoder;
     private final ClockProvider clockProvider;
+    private final AdminProtectionPolicy adminProtection = new AdminProtectionPolicy();
 
-    public AuthAppService(UserPort userPort,
-                          AuthTokenPort authTokenPort,
-                          PasswordEncoder passwordEncoder,
-                          ClockProvider clockProvider) {
+    public AuthAppService(UserPort userPort, AuthTokenPort authTokenPort,
+                          PasswordEncoder passwordEncoder, ClockProvider clockProvider) {
         this.userPort = userPort;
         this.authTokenPort = authTokenPort;
         this.passwordEncoder = passwordEncoder;
@@ -33,67 +50,43 @@ public class AuthAppService implements AuthUseCase {
     }
 
     @Override
-    @Transactional
-    public Map<String, Object> login(String usernameOrEmail, String password) {
-        Optional<User> userOpt = userPort.findByUsername(usernameOrEmail);
-        if (userOpt.isEmpty()) {
-            userOpt = userPort.findByEmail(usernameOrEmail);
+    @Transactional(noRollbackFor = LoginDenied.class)
+    public LoginResult login(String username, String password) {
+        if (username == null || password == null) {
+            throw denied("AUTH_INVALID_CREDENTIALS", "Tài khoản hoặc mật khẩu không chính xác.", null);
         }
-
-        if (userOpt.isEmpty()) {
-            throw new IllegalArgumentException("Tài khoản hoặc mật khẩu không chính xác.");
-        }
-
-        User user = userOpt.get();
+        User account = userPort.lockByUsername(username)
+                .orElseThrow(() -> denied("AUTH_INVALID_CREDENTIALS", "Tài khoản hoặc mật khẩu không chính xác.", null));
+        var user = com.hms.domain.model.User.reconstitute(account.getId(), account.getUsername(), account.getPasswordHash(),
+                domainRole(account.getRole()), account.isActive(), account.getFailedAttempts(), account.getLockedUntil(), 0);
         Instant now = clockProvider.now();
+        if (!user.isActive()) throw denied("AUTH_ACCOUNT_DISABLED", "Tài khoản đã bị vô hiệu hóa.", account.getId());
+        if (user.isLocked(now)) throw denied("AUTH_ACCOUNT_LOCKED", "Tài khoản đang bị tạm khóa.", account.getId());
 
-        // BR-71: Kiểm tra khóa 15 phút nếu nhập sai quá 5 lần
-        if (user.isLocked(now)) {
-            throw new IllegalArgumentException("Tài khoản đang bị tạm khóa 15 phút do nhập sai 5 lần liên tiếp (BR-71).");
-        }
-
-        if (!user.isActive()) {
-            throw new IllegalArgumentException("Tài khoản đã bị vô hiệu hóa.");
-        }
-
-        // Kiểm tra mật khẩu thuần túy bằng BCrypt (Không dùng backdoor plain password)
-        boolean matches = passwordEncoder.matches(password, user.getPasswordHash());
+        boolean matches = matches(password, user.getPasswordHash());
+        if (matches) user.resetFailedAttempts();
+        else user.recordFailedAttempt(now);
+        account.setFailedAttempts(user.getFailedLoginAttempts());
+        account.setLockedUntil(user.getLockedUntil());
+        userPort.save(account);
         if (!matches) {
-            user.recordFailedLogin(now);
-            userPort.save(user);
-            throw new IllegalArgumentException("Tài khoản hoặc mật khẩu không chính xác.");
+            if (user.isLocked(now)) throw denied("AUTH_ACCOUNT_LOCKED", "Tài khoản đang bị tạm khóa.", account.getId());
+            throw denied("AUTH_INVALID_CREDENTIALS", "Tài khoản hoặc mật khẩu không chính xác.", account.getId());
         }
-
-        // Reset failed attempts khi đăng nhập thành công
-        user.resetFailedLogins();
-        userPort.save(user);
-
-        // Tạo token mới với thời hạn đúng 30 phút theo BR-70 & ràng buộc ck_token_ttl
-        AuthToken token = new AuthToken(user.getId(), now);
+        AuthToken token = new AuthToken(account.getId(), now);
         authTokenPort.saveToken(token);
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("token", token.getToken().toString());
-        response.put("user", Map.of(
-            "id", user.getId().toString(),
-            "username", user.getUsername(),
-            "fullName", user.getFullName(),
-            "role", user.getRole().name(),
-            "email", user.getUsername() + "@hotel.vn"
-        ));
-        return response;
+        audit("LOGIN", account.getId(), account.getId());
+        return new LoginResult(token.getToken().toString(), account);
     }
 
     @Override
     @Transactional
     public void logout(String tokenStr) {
-        if (tokenStr != null && !tokenStr.isBlank()) {
-            try {
-                UUID token = UUID.fromString(tokenStr);
-                authTokenPort.deleteToken(token);
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
+        UUID token = UUID.fromString(tokenStr);
+        userPort.findActiveByToken(token, clockProvider.now()).ifPresent(user -> {
+            authTokenPort.deleteToken(token);
+            audit("LOGOUT", user.getId(), user.getId());
+        });
     }
 
     @Override
@@ -103,44 +96,141 @@ public class AuthAppService implements AuthUseCase {
 
     @Override
     @Transactional
-    public User createUser(Map<String, String> data) {
-        String username = data.get("username");
+    public User createUser(UUID actorId, String username, String role, String password) {
+        lockAdminAction(actorId);
+        com.hms.domain.model.User.validateUsername(username);
         if (userPort.findByUsername(username).isPresent()) {
-            throw new IllegalArgumentException("Tên đăng nhập đã tồn tại.");
+            throw new ValidationException(ErrorCode.INVALID_USER_DATA, "Tên đăng nhập đã tồn tại.");
         }
-
-        Role role;
-        try {
-            role = Role.valueOf(data.getOrDefault("role", "RECEPTIONIST").toUpperCase());
-        } catch (Exception ex) {
-            role = Role.RECEPTIONIST;
-        }
-
-        String passwordHash = passwordEncoder.encode(data.getOrDefault("password", "Hotel@2026"));
-        User user = new User(UUID.randomUUID(), username, passwordHash, data.get("fullName"), role);
-        return userPort.save(user);
+        User saved = userPort.save(new User(UUID.randomUUID(), username, encode(password), username, parseRole(role)));
+        audit("CREATE_USER", actorId, saved.getId());
+        return saved;
     }
 
     @Override
     @Transactional
-    public User toggleActive(UUID userId) {
-        User user = userPort.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng."));
+    public User toggleActive(UUID actorId, UUID userId) {
+        lockAdminAction(actorId);
+        User user = lockedUser(userId);
+        if (user.isActive()) {
+            adminProtection.validateDeactivate(actorId, userId, domainRole(user.getRole()), true, activeAdminCount());
+        }
         user.setActive(!user.isActive());
-        return userPort.save(user);
+        User saved = userPort.save(user);
+        if (!saved.isActive()) authTokenPort.revokeUserTokens(userId);
+        audit(saved.isActive() ? "ENABLE_USER" : "DISABLE_USER", actorId, userId);
+        return saved;
     }
 
     @Override
     @Transactional
-    public User updateUser(UUID userId, Map<String, String> data) {
-        User user = userPort.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng."));
-        if (data.containsKey("role")) {
+    public User updateRole(UUID actorId, UUID userId, String requestedRole) {
+        lockAdminAction(actorId);
+        User user = lockedUser(userId);
+        Role role = parseRole(requestedRole);
+        if (user.getRole() == role) return user;
+        adminProtection.validateRoleChange(actorId, userId, domainRole(user.getRole()), user.isActive(),
+                domainRole(role), activeAdminCount());
+        user.setRole(role);
+        User saved = userPort.save(user);
+        authTokenPort.revokeUserTokens(userId);
+        audit("CHANGE_ROLE", actorId, userId);
+        return saved;
+    }
+
+    @Override
+    @Transactional
+    public void resetPassword(UUID actorId, UUID userId, String password) {
+        lockAdminAction(actorId);
+        User user = lockedUser(userId);
+        user.setPasswordHash(encode(password));
+        user.resetFailedLogins();
+        userPort.save(user);
+        authTokenPort.revokeUserTokens(userId);
+        audit("RESET_PASSWORD", actorId, userId);
+    }
+
+    private void lockAdminAction(UUID actorId) {
+        userPort.lockAccountAdministration();
+        if (userPort.findById(actorId).filter(user -> user.isActive() && user.getRole() == Role.ADMIN).isEmpty()) {
+            throw new AccessDeniedException("Tài khoản hiện tại không có quyền quản lý tài khoản.");
+        }
+    }
+
+    private User lockedUser(UUID id) {
+        return userPort.lockById(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản."));
+    }
+
+    private int activeAdminCount() {
+        return Math.toIntExact(userPort.countActiveAdmins());
+    }
+
+    private static Role parseRole(String role) {
+        if (role != null) {
             try {
-                user.setRole(Role.valueOf(data.get("role").toUpperCase()));
-            } catch (Exception ignored) {
+                return Role.valueOf(role);
+            } catch (IllegalArgumentException ignored) {
+                // Unsupported roles are rejected by BR-93.
             }
         }
-        return userPort.save(user);
+        throw new ValidationException(ErrorCode.INVALID_USER_DATA, "Vai trò không hợp lệ.");
+    }
+
+    private static com.hms.domain.model.Role domainRole(Role role) {
+        return com.hms.domain.model.Role.valueOf(role.name());
+    }
+
+    private String encode(String password) {
+        com.hms.domain.model.User.validatePasswordNFC(password);
+        return BCRYPT_SHA256 + passwordEncoder.encode(bcryptInput(password));
+    }
+
+    private boolean matches(String password, String hash) {
+        try {
+            com.hms.domain.model.User.validatePasswordNFC(password);
+        } catch (ValidationException ex) {
+            return false;
+        }
+        if (hash.startsWith(BCRYPT_SHA256)) {
+            return passwordEncoder.matches(bcryptInput(password), hash.substring(BCRYPT_SHA256.length()));
+        }
+        String normalized = Normalizer.normalize(password, Normalizer.Form.NFC);
+        return normalized.getBytes(StandardCharsets.UTF_8).length <= 72 && passwordEncoder.matches(normalized, hash);
+    }
+
+    private static String bcryptInput(String password) {
+        // Encode all NFC bytes while staying within BCrypt's 72-byte input limit.
+        byte[] bytes = Normalizer.normalize(password, Normalizer.Form.NFC).getBytes(StandardCharsets.UTF_8);
+        try {
+            return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+
+    private LoginDenied denied(String code, String message, UUID id) {
+        audit(code, id, id);
+        return new LoginDenied(code, message);
+    }
+
+    private void audit(String action, UUID actor, UUID target) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                AUDIT.info("action={} actorId={} targetId={}", action, actor, target);
+            }
+        });
+    }
+
+    public static final class LoginDenied extends RuntimeException {
+        private final String code;
+
+        public LoginDenied(String code, String message) {
+            super(message);
+            this.code = code;
+        }
+
+        public String code() { return code; }
     }
 }

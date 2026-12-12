@@ -7,13 +7,17 @@ import java.util.UUID;
  * [BR-72, BR-73] AuthToken with 30-minute strict TTL.
  */
 public class AuthToken {
-    private UUID token;
-    private UUID userId;
-    private Instant issuedAt;
-    private Instant expiresAt;
+    private final UUID token;
+    private final UUID userId;
+    private final Instant issuedAt;
+    private final Instant expiresAt;
 
     public AuthToken(UUID userId, Instant issuedAt) {
-        this.token = UUID.randomUUID();
+        this(UUID.randomUUID(), userId, issuedAt);
+    }
+
+    public AuthToken(UUID token, UUID userId, Instant issuedAt) {
+        this.token = token;
         this.userId = userId;
         this.issuedAt = issuedAt;
         // BR-73: TTL chính xác 30 phút từ issued_at
@@ -26,5 +30,6 @@ public class AuthToken {
 
     public UUID getToken() { return token; }
     public UUID getUserId() { return userId; }
+    public Instant getIssuedAt() { return issuedAt; }
     public Instant getExpiresAt() { return expiresAt; }
 }

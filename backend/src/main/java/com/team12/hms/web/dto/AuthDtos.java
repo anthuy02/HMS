@@ -18,6 +18,8 @@ public class AuthDtos {
             UserDto user
     ) {}
 
+    public record ResetPasswordRequest(String password) {}
+
     public record CreateUserRequest(
             String username,
             String fullName,
