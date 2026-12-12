@@ -59,6 +59,10 @@ components:
         error:
           type: string
           example: Conflict
+        code:
+          type: string
+          description: Mã lỗi nghiệp vụ ổn định khi API cung cấp
+          example: ADMIN_PROTECTION_VIOLATION
         message:
           type: string
           example: Phòng đã có khách nhận, không thể check-in lại.
@@ -95,9 +99,7 @@ paths:
         '200':
           description: Đăng nhập thành công, trả về opaque token và thông tin người dùng
         '401':
-          description: Sai thông tin đăng nhập hoặc tài khoản đang bị khóa 15 phút (BR-71)
-        '422':
-          description: Mật khẩu không thỏa mãn 8..64 ký tự Unicode (BR-70)
+          description: Sai thông tin đăng nhập, tài khoản bị khóa 15 phút hoặc bị vô hiệu hóa
 
   /auth/logout:
     post:
@@ -105,6 +107,8 @@ paths:
       responses:
         '200':
           description: Đăng xuất thành công
+        '401':
+          description: Token thiếu, hết hạn hoặc đã bị thu hồi
 
   /auth/me:
     get:
@@ -112,6 +116,8 @@ paths:
       responses:
         '200':
           description: Thông tin user hiện hành
+        '401':
+          description: Token thiếu, hết hạn hoặc đã bị thu hồi
 
   /auth/users:
     get:
@@ -126,6 +132,8 @@ paths:
       responses:
         '201':
           description: Tạo tài khoản thành công
+        '400':
+          description: Nội dung JSON hoặc tham số sai định dạng
         '403':
           description: Chỉ ADMIN được tạo tài khoản
         '422':
@@ -133,15 +141,67 @@ paths:
 
   /auth/users/{id}:
     put:
-      summary: Cập nhật thông tin / vai trò tài khoản [F01 - BR-93]
+      summary: Đổi vai trò tài khoản và thu hồi các phiên đang hoạt động [F01 - BR-93]
       parameters:
         - name: id
           in: path
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [ADMIN, MANAGER, RECEPTIONIST, HOUSEKEEPER]
       responses:
         '200':
           description: Cập nhật thành công
+        '400':
+          description: ID hoặc nội dung JSON sai định dạng
+        '404':
+          description: Không tìm thấy tài khoản
+        '409':
+          description: Vi phạm quy tắc bảo vệ Admin (BR-94)
+        '422':
+          description: Vai trò không hợp lệ
+
+  /auth/users/{id}/password:
+    put:
+      summary: Admin đặt lại mật khẩu và thu hồi phiên [F01 - BR-70, BR-93]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  format: password
+      responses:
+        '204':
+          description: Đã đặt lại mật khẩu
+        '400':
+          description: ID hoặc nội dung JSON sai định dạng
+        '401':
+          description: Token không hợp lệ
+        '403':
+          description: Cần quyền Admin
+        '404':
+          description: Không tìm thấy tài khoản
+        '422':
+          description: Mật khẩu không thỏa mãn BR-70
 
   /auth/users/{id}/toggle-active:
     patch:
@@ -154,6 +214,8 @@ paths:
       responses:
         '200':
           description: Cập nhật trạng thái active thành công
+        '400':
+          description: ID sai định dạng UUID
         '409':
           description: Không được phép vô hiệu hóa tài khoản ADMIN cuối cùng
 

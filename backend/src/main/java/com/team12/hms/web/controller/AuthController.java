@@ -4,9 +4,10 @@ import com.team12.hms.application.port.in.AuthUseCase;
 import com.team12.hms.domain.auth.User;
 import com.team12.hms.web.dto.AuthDtos;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -22,31 +23,22 @@ public class AuthController {
         this.authUseCase = authUseCase;
     }
 
-    @SuppressWarnings("unchecked")
     @PostMapping("/login")
     public ResponseEntity<AuthDtos.LoginResponse> login(@RequestBody AuthDtos.LoginRequest req) {
         String username = req.username() != null ? req.username() : req.email();
-        Map<String, Object> result = authUseCase.login(username, req.password());
-
-        String token = (String) result.get("token");
-        Map<String, Object> uMap = (Map<String, Object>) result.get("user");
-        AuthDtos.UserDto userDto = new AuthDtos.UserDto(
-                UUID.fromString((String) uMap.get("id")),
-                (String) uMap.get("username"),
-                (String) uMap.get("fullName"),
-                (String) uMap.get("role"),
-                true
-        );
-
-        return ResponseEntity.ok(new AuthDtos.LoginResponse(token, userDto));
+        var result = authUseCase.login(username, req.password());
+        return ResponseEntity.ok(new AuthDtos.LoginResponse(result.token(), toDto(result.user())));
     }
 
     @PostMapping("/logout")
     public ResponseEntity<Map<String, String>> logout(@RequestHeader(value = "Authorization", required = false) String authHeader) {
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            authUseCase.logout(authHeader.substring(7).trim());
-        }
+        authUseCase.logout(authHeader.substring(7).trim());
         return ResponseEntity.ok(Map.of("message", "Đăng xuất thành công."));
+    }
+
+    @GetMapping("/me")
+    public AuthDtos.UserDto me(@AuthenticationPrincipal User user) {
+        return toDto(user);
     }
 
     @GetMapping("/users")
@@ -58,35 +50,30 @@ public class AuthController {
     }
 
     @PostMapping("/users")
-    public ResponseEntity<AuthDtos.UserDto> createUser(@RequestBody AuthDtos.CreateUserRequest req) {
-        Map<String, String> data = new HashMap<>();
-        data.put("username", req.username());
-        data.put("fullName", req.fullName());
-        data.put("role", req.role());
-        data.put("email", req.email());
-        data.put("phone", req.phone());
-        if (req.password() != null) data.put("password", req.password());
-
-        User user = authUseCase.createUser(data);
+    public ResponseEntity<AuthDtos.UserDto> createUser(@AuthenticationPrincipal User actor,
+                                                       @RequestBody AuthDtos.CreateUserRequest req) {
+        User user = authUseCase.createUser(actor.getId(), req.username(), req.role(), req.password());
         return ResponseEntity.status(201).body(toDto(user));
     }
 
     @PatchMapping("/users/{id}/toggle-active")
-    public ResponseEntity<AuthDtos.UserDto> toggleActive(@PathVariable UUID id) {
-        User user = authUseCase.toggleActive(id);
+    public ResponseEntity<AuthDtos.UserDto> toggleActive(@AuthenticationPrincipal User actor, @PathVariable UUID id) {
+        User user = authUseCase.toggleActive(actor.getId(), id);
         return ResponseEntity.ok(toDto(user));
     }
 
     @PutMapping("/users/{id}")
-    public ResponseEntity<AuthDtos.UserDto> updateUser(@PathVariable UUID id, @RequestBody AuthDtos.UpdateUserRequest req) {
-        Map<String, String> data = new HashMap<>();
-        if (req.role() != null) data.put("role", req.role());
-        if (req.fullName() != null) data.put("fullName", req.fullName());
-        if (req.phone() != null) data.put("phone", req.phone());
-        if (req.email() != null) data.put("email", req.email());
-
-        User user = authUseCase.updateUser(id, data);
+    public ResponseEntity<AuthDtos.UserDto> updateUser(@AuthenticationPrincipal User actor,
+                                                       @PathVariable UUID id, @RequestBody AuthDtos.UpdateUserRequest req) {
+        User user = authUseCase.updateRole(actor.getId(), id, req.role());
         return ResponseEntity.ok(toDto(user));
+    }
+
+    @PutMapping("/users/{id}/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@AuthenticationPrincipal User actor, @PathVariable UUID id,
+                              @RequestBody AuthDtos.ResetPasswordRequest req) {
+        authUseCase.resetPassword(actor.getId(), id, req.password());
     }
 
     private AuthDtos.UserDto toDto(User u) {
