@@ -374,7 +374,7 @@ HMS/
 ### 1. Cài đặt Dependencies
 ```bash
 cd frontend
-pnpm install
+npm ci
 ```
 
 ### 2. Thiết lập Biến môi trường
@@ -386,13 +386,14 @@ cp .env.example .env
 
 ### 3. Khởi chạy Ứng dụng
 ```bash
-pnpm run dev
+npm run dev
 ```
 Truy cập: `http://localhost:5173` (Nhấp chọn nhanh 1 trong 5 tài khoản mẫu tại màn hình đăng nhập).
 
 ### 4. Kiểm thử Tự động E2E (Playwright)
 ```bash
-pnpm run test:e2e
+npx playwright install chromium
+npm run test:e2e
 ```
 
 ---
@@ -429,7 +430,43 @@ docker compose -p hms-ops-smoke logs --no-color
 docker compose -p hms-ops-smoke down
 ```
 
-Đổi tên project cho lần kiểm chứng DB sạch tiếp theo vì `down` giữ volume. Với volume cũ từng nạp cả V1 và V2 bằng script PostgreSQL, chỉ đặt `HMS_FLYWAY_BASELINE_VERSION=2` sau khi đã kiểm tra hai migration thực sự có trong DB và bảng lịch sử Flyway chưa tồn tại. Workflow `Staging smoke (Real API)` chạy trên DB tạm, thu log Compose trong artifact `staging-smoke-logs` và dọn stack sau khi kiểm thử.
+Đổi tên project cho lần kiểm chứng DB sạch tiếp theo vì `down` giữ volume. Workflow `Staging smoke (Real API)` chạy trên DB tạm, thu log Compose trong artifact `staging-smoke-logs` và dọn stack sau khi kiểm thử.
+
+### Nâng cấp volume PostgreSQL từ Compose cũ
+
+Compose cũ từng nạp V1 và V2 qua script khởi tạo PostgreSQL. Nếu backend đã tạo dòng `BASELINE` ở phiên bản `1`, chỉ đổi `HMS_FLYWAY_BASELINE_VERSION` sang `2` sẽ vẫn để Flyway đọc lịch sử cũ và thử chạy lại V2. Thực hiện các lệnh từ thư mục gốc với đúng tên Compose project đã tạo volume.
+
+**Tạo lại DB khi có thể bỏ dữ liệu.** `down --volumes` xóa volume dữ liệu của project. Bỏ biến `HMS_FLYWAY_BASELINE_VERSION` nếu đã đặt trước đó để Flyway chạy V1 và V2 trên DB sạch.
+
+```bash
+docker compose down --volumes
+docker compose up --build --wait --wait-timeout 180
+```
+
+**Giữ dữ liệu đã có.** Dừng các dịch vụ ghi dữ liệu, sao lưu DB và kiểm tra lịch sử trước khi thay đổi.
+
+```bash
+docker compose stop frontend-client backend-server
+docker compose up -d --wait postgres-db
+docker compose exec -T postgres-db pg_dump -U hms_user -d hms_db -Fc -f /tmp/hms-before-baseline.dump
+docker compose exec -T postgres-db pg_restore --list /tmp/hms-before-baseline.dump
+docker compose cp postgres-db:/tmp/hms-before-baseline.dump ../hms-before-baseline.dump
+docker compose exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT installed_rank, version, type, success FROM public.flyway_schema_history ORDER BY installed_rank"
+```
+
+Đối chiếu schema với `db/migration/V1__init_schema.sql` và xác nhận V2 đã được nạp đầy đủ qua hồ sơ khởi tạo hoặc đối chiếu dữ liệu với `db/migration/V2__seed_data.sql`. V2 nạp tài khoản, cấu hình, ngày lễ, loại phòng, phòng, dịch vụ và voucher. Chỉ thay lịch sử khi đã kiểm tra bản sao lưu, DB có đủ V1 và V2, và lịch sử đang bị kẹt ở `BASELINE` 1, không có migration thành công nào khác. Nếu chưa xác nhận được các điều kiện này, giữ nguyên lịch sử để kiểm tra tiếp. Nếu DB đã có lịch sử Flyway hợp lệ cho V2, dùng quy trình khởi chạy bình thường. Nếu bảng lịch sử chưa từng được tạo nhưng V1 và V2 đã có đủ, bỏ qua lệnh `DROP TABLE` dưới đây.
+
+```bash
+docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -c 'DROP TABLE public.flyway_schema_history'
+HMS_FLYWAY_BASELINE_VERSION=2 docker compose up --build --wait --wait-timeout 180
+docker compose exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT version, type, success FROM public.flyway_schema_history ORDER BY installed_rank"
+```
+
+Trên PowerShell, đặt `$env:HMS_FLYWAY_BASELINE_VERSION = '2'` trước khi chạy `docker compose up`. Sau khi stack healthy, xác nhận lịch sử có dòng `BASELINE` phiên bản `2` với `success = true` và kiểm tra dữ liệu cần giữ. Có thể bỏ biến môi trường sau khi Flyway đã ghi baseline mới.
+
+### Doanh thu trên staging
+
+`GET /api/reports/revenue` hiện trả tổng doanh thu mẫu **48.500.000 VNĐ**, kể cả khi DB chưa có hóa đơn. Nghiệm thu số liệu theo hóa đơn thuộc BE-12.
 
 ---
 

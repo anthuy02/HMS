@@ -29,8 +29,20 @@ try {
   const { token } = await login.json();
   assert.ok(typeof token === 'string' && token.length > 0, 'Spring must issue a token');
   const headers = { Authorization: `Bearer ${token}` };
+
+  const malformedUser = await page.request.post('/api/auth/users', {
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    data: '{',
+  });
+  assert.equal(malformedUser.status(), 400, 'Malformed JSON must retain HTTP 400 through Nginx');
+  assert.equal((await malformedUser.json()).code, 'INVALID_REQUEST_BODY');
+
+  const wrongMethod = await page.request.post('/api/auth/users/00000000-0000-0000-0000-000000000000/toggle-active', { headers });
+  assert.equal(wrongMethod.status(), 405, 'POST to a PATCH-only endpoint must retain HTTP 405 through Nginx');
+  assert.ok(wrongMethod.headers().allow?.includes('PATCH'), 'The Allow header must include PATCH');
+
   const me = await page.request.get('/api/auth/me', { headers });
-  assert.equal(me.status(), 200, 'Protected endpoint must accept the issued token');
+  assert.equal(me.status(), 200, 'The issued token must still work after the request errors');
   const user = await me.json();
   assert.equal(user.username, 'admin01');
   assert.equal(user.role, 'ADMIN');
@@ -38,7 +50,7 @@ try {
   const rooms = await page.request.get('/api/rooms', { headers });
   assert.equal(rooms.status(), 200, 'Rooms must be available through the proxy');
   assert.ok((await rooms.json()).some((room) => room.roomNumber === '101'), 'Seeded room 101 must come from the API');
-  console.log('PASS: Chromium login reached Spring through Nginx. Session and seeded rooms are available through the API.');
+  console.log('PASS: Chromium login, HTTP 400/405, session and seeded rooms verified through Nginx.');
 } finally {
   await browser.close();
 }
