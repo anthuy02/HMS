@@ -374,7 +374,7 @@ HMS/
 ### 1. Cài đặt Dependencies
 ```bash
 cd frontend
-pnpm install
+npm ci
 ```
 
 ### 2. Thiết lập Biến môi trường
@@ -386,26 +386,87 @@ cp .env.example .env
 
 ### 3. Khởi chạy Ứng dụng
 ```bash
-pnpm run dev
+npm run dev
 ```
 Truy cập: `http://localhost:5173` (Nhấp chọn nhanh 1 trong 5 tài khoản mẫu tại màn hình đăng nhập).
 
 ### 4. Kiểm thử Tự động E2E (Playwright)
 ```bash
-pnpm run test:e2e
+npx playwright install chromium
+npm run test:e2e
 ```
 
 ---
 
 ## 🐳 Khởi Chạy Toàn Bộ Hệ Thống Với Docker Compose
 
-Khởi chạy đồng bộ PostgreSQL 17 + Backend Spring Boot + Frontend:
+Khởi chạy môi trường staging cục bộ gồm PostgreSQL 17, Spring Boot và frontend qua Nginx:
 ```bash
-docker compose up -d --build
+docker compose up --build --wait --wait-timeout 180
 ```
 - **PostgreSQL 17:** `localhost:5432` (database: `hms_db`, user: `hms_user`)
 - **Backend API:** `http://localhost:8080/api`
 - **Frontend SPA:** `http://localhost:5173`
+
+Frontend Docker được build với `VITE_USE_MOCK=false` và gọi `/api` qua Nginx. Spring dùng Flyway để áp dụng V1 và nạp seed V2 trên DB sạch. Có thể đổi cổng máy chủ bằng các biến `HMS_WEB_PORT`, `HMS_API_PORT` và `HMS_DB_PORT`. Compose chỉ mở các cổng trên loopback.
+
+Để kiểm chứng một lượt trên DB sạch, dùng một tên Compose project riêng. Ví dụ dưới đây chạy bằng PowerShell từ thư mục gốc:
+
+```powershell
+$env:HMS_WEB_PORT = '0'
+$env:HMS_API_PORT = '0'
+$env:HMS_DB_PORT = '0'
+docker compose -p hms-ops-smoke up --build --wait --wait-timeout 180
+$address = docker compose -p hms-ops-smoke port frontend-client 80
+$env:HMS_SMOKE_BASE_URL = 'http://' + $address
+Push-Location frontend
+npm ci
+npx playwright install chromium
+npm run test:staging
+Pop-Location
+docker compose -p hms-ops-smoke exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"
+docker compose -p hms-ops-smoke exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT u.username, t.expires_at - t.issued_at AS ttl FROM auth_tokens t JOIN users u USING (user_id) WHERE u.username = 'admin01' AND NOT t.revoked"
+docker compose -p hms-ops-smoke logs --no-color
+docker compose -p hms-ops-smoke down
+```
+
+Đổi tên project cho lần kiểm chứng DB sạch tiếp theo vì `down` giữ volume. Workflow `Staging smoke (Real API)` chạy trên DB tạm, thu log Compose trong artifact `staging-smoke-logs` và dọn stack sau khi kiểm thử.
+
+### Nâng cấp volume PostgreSQL từ Compose cũ
+
+Compose cũ từng nạp V1 và V2 qua script khởi tạo PostgreSQL. Nếu backend đã tạo dòng `BASELINE` ở phiên bản `1`, chỉ đổi `HMS_FLYWAY_BASELINE_VERSION` sang `2` sẽ vẫn để Flyway đọc lịch sử cũ và thử chạy lại V2. Thực hiện các lệnh từ thư mục gốc với đúng tên Compose project đã tạo volume.
+
+**Tạo lại DB khi có thể bỏ dữ liệu.** `down --volumes` xóa volume dữ liệu của project. Bỏ biến `HMS_FLYWAY_BASELINE_VERSION` nếu đã đặt trước đó để Flyway chạy V1 và V2 trên DB sạch.
+
+```bash
+docker compose down --volumes
+docker compose up --build --wait --wait-timeout 180
+```
+
+**Giữ dữ liệu đã có.** Dừng các dịch vụ ghi dữ liệu, sao lưu DB và kiểm tra lịch sử trước khi thay đổi.
+
+```bash
+docker compose stop frontend-client backend-server
+docker compose up -d --wait postgres-db
+docker compose exec -T postgres-db pg_dump -U hms_user -d hms_db -Fc -f /tmp/hms-before-baseline.dump
+docker compose exec -T postgres-db pg_restore --list /tmp/hms-before-baseline.dump
+docker compose cp postgres-db:/tmp/hms-before-baseline.dump ../hms-before-baseline.dump
+docker compose exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT installed_rank, version, type, success FROM public.flyway_schema_history ORDER BY installed_rank"
+```
+
+Đối chiếu schema với `db/migration/V1__init_schema.sql` và xác nhận V2 đã được nạp đầy đủ qua hồ sơ khởi tạo hoặc đối chiếu dữ liệu với `db/migration/V2__seed_data.sql`. V2 nạp tài khoản, cấu hình, ngày lễ, loại phòng, phòng, dịch vụ và voucher. Chỉ thay lịch sử khi đã kiểm tra bản sao lưu, DB có đủ V1 và V2, và lịch sử đang bị kẹt ở `BASELINE` 1, không có migration thành công nào khác. Nếu chưa xác nhận được các điều kiện này, giữ nguyên lịch sử để kiểm tra tiếp. Nếu DB đã có lịch sử Flyway hợp lệ cho V2, dùng quy trình khởi chạy bình thường. Nếu bảng lịch sử chưa từng được tạo nhưng V1 và V2 đã có đủ, bỏ qua lệnh `DROP TABLE` dưới đây.
+
+```bash
+docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -c 'DROP TABLE public.flyway_schema_history'
+HMS_FLYWAY_BASELINE_VERSION=2 docker compose up --build --wait --wait-timeout 180
+docker compose exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT version, type, success FROM public.flyway_schema_history ORDER BY installed_rank"
+```
+
+Trên PowerShell, đặt `$env:HMS_FLYWAY_BASELINE_VERSION = '2'` trước khi chạy `docker compose up`. Sau khi stack healthy, xác nhận lịch sử có dòng `BASELINE` phiên bản `2` với `success = true` và kiểm tra dữ liệu cần giữ. Có thể bỏ biến môi trường sau khi Flyway đã ghi baseline mới.
+
+### Doanh thu trên staging
+
+`GET /api/reports/revenue` hiện trả tổng doanh thu mẫu **48.500.000 VNĐ**, kể cả khi DB chưa có hóa đơn. Nghiệm thu số liệu theo hóa đơn thuộc BE-12.
 
 ---
 
@@ -427,6 +488,8 @@ mvn -pl backend -am verify
 Spring app dùng `backend/hms-domain` từ PR #5 như một dependency Maven. Luồng tạo đơn gọi `GuestInfo` của domain mới để kiểm tra và chuẩn hóa dữ liệu khách trước khi lưu qua `ReservationPort`. Controller và adapter JPA tiếp tục dùng hợp đồng hiện tại của Spring app.
 
 Các luồng tiếp theo chuyển sang domain mới theo task tương ứng: xác thực và quyền (BE-02), gateway và idempotency (BE-03), phòng (BE-04), tạo đơn và kiểm tồn (BE-05), vòng đời đơn và lưu trú (BE-06/07/10), hóa đơn và cấu hình (BE-08/09), dọn phòng (BE-11) và báo cáo (BE-12). Khi chuyển một luồng, nối port vào adapter hiện có, dùng cùng quy tắc domain trên mọi đường vào của luồng và kiểm chứng qua endpoint trước khi bỏ phần cũ.
+
+F01 dùng username theo lược đồ v2 và bearer UUID. Luồng đặt lại mật khẩu dùng `PUT /api/auth/users/{id}/password`. Mật khẩu mới và mật khẩu đặt lại được chuẩn hóa NFC, đưa qua SHA-256 có định dạng cố định rồi băm BCrypt. Tài khoản seed vẫn đăng nhập được với hash BCrypt hiện có. Log `hms.auth.audit` ghi hành động và ID tài khoản sau khi giao dịch hoàn tất.
 
 ---
 

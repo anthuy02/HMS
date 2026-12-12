@@ -9,7 +9,8 @@
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
     "type-check": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:staging": "node scripts/staging-smoke.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.35.1",

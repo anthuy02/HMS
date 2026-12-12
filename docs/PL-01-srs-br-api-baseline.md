@@ -52,6 +52,10 @@ OPEN-3/4 áp dụng lịch dương lặp hằng năm và giữ `Set<MonthDay>` �
 | Danh sách và thực hiện nhiệm vụ | 403 | Đọc | Đọc | Đọc theo phạm vi, nhận và hoàn tất |
 | Báo cáo | Đầy đủ | Đầy đủ | Trạng thái phòng và vận hành hôm nay | 403 |
 
+- **BR-77/94** · Khi còn đúng hai Admin và cả hai đồng thời yêu cầu hạ quyền nhau, chỉ một yêu cầu thành công và còn đúng một Admin hoạt động. Nếu yêu cầu bên thua đã qua xác thực, lần kiểm tra quyền trong giao dịch trả 403 vì vai trò đã đổi. Nếu yêu cầu đến bước xác thực sau khi phiên bị thu hồi, API trả 401. Mã 409 áp dụng khi người thao tác vẫn có quyền Admin nhưng yêu cầu vi phạm quy tắc bảo vệ Admin.
+- **BE-04** · API hiện tại chỉ cho Manager gọi `POST /room-types` vì payload bắt buộc có giá. Khi triển khai quản lý loại phòng, tách hoặc kiểm quyền cập nhật giá riêng để Admin có thể quản lý loại phòng theo ma trận mà vẫn chỉ được xem giá.
+- **FE-02** · Gọi `PATCH /auth/users/{id}/toggle-active`. Lược đồ v2 lưu username và vai trò, nên biểu mẫu tạo tài khoản cần gửi username, role và password. `fullName`, `email` và `phone` hiện không được lưu. Nhánh FE-01 đã sửa phương thức gọi toggle thành PATCH.
+
 ## Baseline API đề xuất và khoảng cách hiện tại
 
 - **Lỗi REST** · Giữ cấu trúc `status`, `error`, `message`, `timestamp` của OpenAPI. Đề xuất thêm `code` ổn định cho FE/QA, ánh xạ từ `ErrorCode` nếu domain đã có. Kiểm token trước (401), quyền tiếp theo (403), rồi cú pháp/tham số (400), xung đột trạng thái và đồng thời (409), dữ liệu nghiệp vụ sai hoặc key reused khác payload (422). Riêng cấu hình voucher sai là 400 theo OPEN-35.

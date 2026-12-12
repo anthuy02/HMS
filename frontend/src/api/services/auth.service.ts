@@ -25,7 +25,7 @@ export const authService = {
 
   toggleUserActive: async (userId: string, currentAdminId: string): Promise<User> => {
     if (isMock) return mockHandlers.toggleUserActive(userId, currentAdminId);
-    const res = await axiosClient.post<User>(`/auth/users/${userId}/toggle-active`, { currentAdminId });
+    const res = await axiosClient.patch<User>(`/auth/users/${userId}/toggle-active`);
     return res.data;
   },
 
