@@ -132,6 +132,8 @@ paths:
       responses:
         '201':
           description: Tạo tài khoản thành công
+        '400':
+          description: Nội dung JSON hoặc tham số sai định dạng
         '403':
           description: Chỉ ADMIN được tạo tài khoản
         '422':
@@ -159,6 +161,10 @@ paths:
       responses:
         '200':
           description: Cập nhật thành công
+        '400':
+          description: ID hoặc nội dung JSON sai định dạng
+        '404':
+          description: Không tìm thấy tài khoản
         '409':
           description: Vi phạm quy tắc bảo vệ Admin (BR-94)
         '422':
@@ -186,6 +192,8 @@ paths:
       responses:
         '204':
           description: Đã đặt lại mật khẩu
+        '400':
+          description: ID hoặc nội dung JSON sai định dạng
         '401':
           description: Token không hợp lệ
         '403':
@@ -206,6 +214,8 @@ paths:
       responses:
         '200':
           description: Cập nhật trạng thái active thành công
+        '400':
+          description: ID sai định dạng UUID
         '409':
           description: Không được phép vô hiệu hóa tài khoản ADMIN cuối cùng
 
