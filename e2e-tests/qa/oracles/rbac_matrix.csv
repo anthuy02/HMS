@@ -1,0 +1,21 @@
+hanh_dong,admin,quan_ly,le_tan,don_phong,api,ghi_chu
+Quản lý tài khoản và vai trò,OK,403,403,403,/auth/users,BR-93
+Đọc cấu hình và ngày lễ,OK,OK,OK,403,GET /config; GET /holidays,BR-79
+Sửa cấu hình và ngày lễ,OK,403,403,403,PUT /config,BR-88; BR-89. Hợp đồng API chưa có thao tác sửa ngày lễ (BE-09)
+Đọc danh mục dịch vụ,OK,OK,OK,403,GET /service-catalog,BR-110
+Sửa danh mục dịch vụ,OK,403,403,403,,BR-110. Hợp đồng API chưa có (BE-09)
+Đọc phòng và trạng thái phòng,OK,OK,OK,OK,GET /rooms,BR-79
+Tạo sửa xóa phòng; bảo trì,OK,OK,403,403,POST /rooms; PUT /rooms/{id}; DELETE /rooms/{id},BR-100; BR-102; BR-104 (BE-04)
+Sửa loại phòng và giữ nguyên giá,OK,OK,403,403,,BR-101. Hợp đồng API chưa có (BE-04)
+Đọc giá phòng,OK,OK,OK,403,GET /room-types,BR-75
+Đổi giá phòng,403,OK,403,403,,BR-101. Hợp đồng API chưa có (BE-04)
+Đọc voucher,OK,OK,OK,403,,BR-79. Hợp đồng API chưa có (BE-09)
+Tạo sửa voucher,403,OK,403,403,,BR-44. Hợp đồng API chưa có (BE-09)
+Tìm phòng; đặt; hủy; đổi lịch; gán phòng; sửa khách,403,OK,OK,403,/reservations,BR-27
+Check-in; check-out,403,OK,OK,403,POST /reservations/{id}/check-in; POST /reservations/{id}/check-out,BR-80; BR-83
+Thêm dịch vụ; xem số dư; hóa đơn,403,OK,OK,403,POST /reservations/{id}/services; GET /reservations/{id}/interim-balance; GET /invoices,BR-37; BR-87
+Giao việc dọn,403,OK,OK,403,,BR-113. Hợp đồng API chưa có (BE-11)
+Xem việc dọn,403,OK,OK,Hạn chế,GET /cleaning-tasks,BR-113: dọn phòng chỉ thấy việc của mình và việc chưa giao
+Nhận và hoàn tất việc dọn,403,403,403,OK,PATCH /cleaning-tasks/{id}/status,BR-112
+Báo cáo doanh thu và thống kê theo kỳ,OK,OK,403,403,GET /reports/revenue,BR-124
+Vận hành hôm nay,OK,OK,OK,403,GET /reports/today-operations,BR-124
