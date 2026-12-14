@@ -165,7 +165,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Perform Check-in action (BR-80, BR-81)
   const handleCheckInClick = (row: CheckInRow) => {
-    const matched = reservations.find((r) => r.reservationCode === row.reservationCode || r.id === row.id);
+    const matched = row.rawRes ?? reservations.find((r) => r.id === row.id || r.reservationCode === row.reservationCode);
     if (matched) {
       setSelectedCheckInRes(matched);
     } else {
@@ -180,7 +180,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Perform Check-out action (BR-84)
   const handleCheckOutClick = (row: CheckOutRow) => {
-    const matched = reservations.find((r) => r.reservationCode === row.reservationCode || r.id === row.id);
+    const matched = row.rawRes ?? reservations.find((r) => r.id === row.id || r.reservationCode === row.reservationCode);
     if (matched) {
       setSelectedCheckOutRes(matched);
     } else {
@@ -194,6 +194,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   const handleOpenQuickService = (row: CheckOutRow) => {
     setServiceTargetRow(row);
+    setServiceCode(catalogItems[0]?.code ?? '');
     setServiceMode('CATALOG');
     setServiceQty(1);
     setDamageAmount(200000);
@@ -207,18 +208,19 @@ export const FrontDeskOperationPage: React.FC = () => {
     try {
       if (serviceMode === 'CATALOG') {
         const picked = catalogItems.find((c) => c.code === serviceCode);
-        await serviceHkService.orderService(serviceTargetRow.roomNumber, serviceCode, serviceQty);
+        if (!picked) throw new Error('Vui lòng chọn dịch vụ đang hoạt động.');
+        await serviceHkService.orderService(serviceTargetRow, serviceCode, serviceQty);
         notify({
-          title: 'Đã thêm dịch vụ vào phòng',
-          message: `Đã cộng ${serviceQty}× ${picked?.name || serviceCode} vào hóa đơn Phòng ${serviceTargetRow.roomNumber}.`,
+          title: 'Đã gửi yêu cầu dịch vụ',
+          message: `Phòng ${serviceTargetRow.roomNumber} • ${serviceQty}× ${picked.name}.`,
           type: 'success',
           addToCenter: true,
         });
       } else {
-        await serviceHkService.recordDamage(serviceTargetRow.roomNumber, damageAmount, damageNote.trim() || 'Hư hại tài sản');
+        await serviceHkService.recordDamage(serviceTargetRow, damageAmount, damageNote.trim() || 'Hư hại tài sản');
         notify({
-          title: 'Đã ghi nhận Bồi thường hư hao',
-          message: `Cập nhật ${damageAmount.toLocaleString('vi-VN')}đ cho Phòng ${serviceTargetRow.roomNumber}.`,
+          title: 'Đã gửi thông tin bồi thường',
+          message: `Phòng ${serviceTargetRow.roomNumber} • ${damageAmount.toLocaleString('vi-VN')}đ.`,
           type: 'warning',
           addToCenter: true,
         });
@@ -237,7 +239,7 @@ export const FrontDeskOperationPage: React.FC = () => {
     let baseRows: CheckInRow[] = defaultCheckInRows;
     if (!useMockApi || (selectedDate && selectedDate !== '2026-10-28')) {
       baseRows = reservations
-        .filter((r) => (!selectedDate || r.checkInDate === selectedDate) && r.status !== 'CANCELLED')
+        .filter((r) => (!selectedDate || r.checkInDate === selectedDate) && r.status === 'CONFIRMED')
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
@@ -262,7 +264,7 @@ export const FrontDeskOperationPage: React.FC = () => {
     let baseRows: CheckOutRow[] = defaultCheckOutRows;
     if (!useMockApi || (selectedDate && selectedDate !== '2026-10-28')) {
       baseRows = reservations
-        .filter((r) => (!selectedDate || r.checkOutDate === selectedDate) && r.status !== 'CANCELLED')
+        .filter((r) => (!selectedDate || r.checkOutDate === selectedDate) && (r.status === 'CHECKED_IN' || r.status === 'CHECKED_OUT'))
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
@@ -890,7 +892,7 @@ export const FrontDeskOperationPage: React.FC = () => {
               icon={<ExternalLink size={14} />}
               onClick={() => {
                 setServiceTargetRow(null);
-                navigate('/service-orders');
+                navigate(`/service-orders?reservationId=${encodeURIComponent(serviceTargetRow?.id ?? '')}`);
               }}
             >
               Mở trang Dịch vụ
@@ -899,7 +901,7 @@ export const FrontDeskOperationPage: React.FC = () => {
             <Button type="button" variant="outline" onClick={() => setServiceTargetRow(null)}>
               Hủy
             </Button>
-            <Button type="submit" form="fd-quick-service-form" variant="primary" isLoading={serviceSubmitting}>
+            <Button type="submit" form="fd-quick-service-form" variant="primary" isLoading={serviceSubmitting} disabled={serviceMode === 'CATALOG' && !catalogItems.length}>
               {serviceMode === 'CATALOG' ? 'Thêm vào hóa đơn' : 'Ghi nhận hư hao'}
             </Button>
           </>

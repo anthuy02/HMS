@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMockApi } from '../../../api/config';
+import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { User, Tag, Receipt, PlusCircle, CheckCircle2, Save } from 'lucide-react';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect, QuantityStepper } from '../../../components/common/FormControls';
@@ -14,7 +16,7 @@ export interface BookingFormProps {
   isOpen?: boolean;
   initialReservation?: Reservation | null;
   onClose: () => void;
-  onSuccess: () => void;
+  onReservationsChanged: () => void;
 }
 
 const DEFAULT_RATES: Record<RoomType, number> = {
@@ -35,7 +37,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   isOpen = true,
   initialReservation = null,
   onClose,
-  onSuccess,
+  onReservationsChanged,
 }) => {
   const { notify } = useNotification();
   const isEditMode = Boolean(initialReservation);
@@ -50,7 +52,9 @@ export const BookingForm: React.FC<BookingFormProps> = ({
 
   // Booking config
   const [bookingType, setBookingType] = useState<BookingType>(initialReservation?.bookingType || 'NIGHTLY');
-  const [roomType, setRoomType] = useState<RoomType>(initialReservation?.roomType || 'DELUXE');
+  const [roomType, setRoomType] = useState<RoomType>(
+    initialReservation?.roomType ?? (useMockApi ? 'DELUXE' : rooms.find((room) => room.roomTypeId)?.type ?? '')
+  );
   const [roomQuantity, setRoomQuantity] = useState<number>(1);
   const [checkInDate, setCheckInDate] = useState(initialReservation?.checkInDate || today);
   const [checkOutDate, setCheckOutDate] = useState(
@@ -132,7 +136,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   const roomRates = useMemo(() => {
-    const rates = new Map(Object.entries(DEFAULT_RATES));
+    const rates = new Map(useMockApi ? Object.entries(DEFAULT_RATES) : []);
     rooms.forEach((room) => {
       if (room.pricePerNight > 0) rates.set(room.type, room.pricePerNight);
     });
@@ -208,13 +212,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     setVoucherMessage({ text: `Mã "${code}" không hợp lệ hoặc đã hết hạn. Thử SALE10 hoặc OFF300K.`, ok: false });
   };
 
-  const hasEditChanges = useMemo(() => {
+  const pendingCreate = useRef<{ payload: string; key: string } | null>(null);
+  const [createdCount, setCreatedCount] = useState(0);
+  const scheduleKey = useMemo(() => generateIdempotencyKey(), [checkInDate, checkOutDate]);
+  const changedDates = initialReservation && (
+    checkInDate !== initialReservation.checkInDate ||
+    (bookingType === 'NIGHTLY' && checkOutDate !== initialReservation.checkOutDate)
+  );
+  const hasOtherChanges = useMemo(() => {
     if (!isEditMode || !initialReservation) return true;
-    const initCheckOut =
-      initialReservation.bookingType === 'HOURLY'
-        ? initialReservation.checkInDate
-        : initialReservation.checkOutDate;
-    const currCheckOut = bookingType === 'HOURLY' ? checkInDate : checkOutDate;
     return (
       fullName.trim() !== (initialReservation.guestInfo.fullName || '').trim() ||
       phone.trim() !== (initialReservation.guestInfo.phone || '').trim() ||
@@ -222,8 +228,6 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       vipGuest !== Boolean(initialReservation.vipGuest) ||
       bookingType !== initialReservation.bookingType ||
       roomType !== initialReservation.roomType ||
-      checkInDate !== initialReservation.checkInDate ||
-      currCheckOut !== initCheckOut ||
       (bookingType === 'HOURLY' &&
         (hourlyStartTime !== (initialReservation.hourlyStartTime || '09:00') ||
           hourlyDurationHours !== (initialReservation.hourlyDurationHours || 3))) ||
@@ -242,8 +246,6 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     vipGuest,
     bookingType,
     roomType,
-    checkInDate,
-    checkOutDate,
     hourlyStartTime,
     hourlyDurationHours,
     adultCount,
@@ -255,8 +257,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setErrorMsg('');
     setLoading(true);
+    let completed = createdCount;
 
     try {
       const effectiveCheckOut = bookingType === 'HOURLY' ? checkInDate : checkOutDate;
@@ -285,7 +289,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       };
 
       if (isEditMode && initialReservation) {
-        await reservationService.updateReservation(initialReservation.id, payload);
+        if (!useMockApi && changedDates) {
+          if (initialReservation.bookingType !== 'NIGHTLY' || initialReservation.status !== 'CONFIRMED') {
+            throw new Error('Chỉ có thể đổi lịch đơn theo đêm đã xác nhận.');
+          }
+          if (hasOtherChanges) throw new Error('Vui lòng lưu thay đổi ngày riêng với các thông tin khác.');
+          await reservationService.rescheduleReservation(initialReservation.id, checkInDate, checkOutDate, scheduleKey);
+        } else {
+          await reservationService.updateReservation(initialReservation.id, payload);
+        }
         notify({
           title: 'Cập nhật đặt phòng thành công',
           message: `Đã lưu toàn bộ thông tin mới cho đơn ${initialReservation.reservationCode}.`,
@@ -294,21 +306,33 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           link: '/reservations',
         });
       } else {
-        for (let i = 0; i < roomQuantity; i++) {
-          await reservationService.createReservation(payload);
+        const roomTypeId = rooms.find((room) => room.type === roomType)?.roomTypeId;
+        const request = { ...payload, roomTypeId };
+        const signature = JSON.stringify(request);
+        // Each room is a separate booking. Resume at the first unconfirmed request.
+        while (completed < roomQuantity) {
+          if (pendingCreate.current?.payload !== signature) {
+            pendingCreate.current = { payload: signature, key: generateIdempotencyKey() };
+          }
+          await reservationService.createReservation(request, pendingCreate.current.key);
+          pendingCreate.current = null;
+          completed++;
+          setCreatedCount(completed);
         }
 
         notify({
           title: 'Tạo đặt phòng thành công',
-          message: `Đã tạo ${roomQuantity} đơn đặt phòng cho khách ${fullName.trim()} và ghi nhận tiền cọc ${pricing.depositRequired.toLocaleString('vi-VN')}đ.`,
+          message: `Đã tạo ${roomQuantity} đơn đặt phòng cho khách ${fullName.trim()}.`,
           type: 'success',
           addToCenter: true,
           link: '/reservations',
         });
       }
-      onSuccess();
+      onReservationsChanged();
       onClose();
     } catch (err: any) {
+      // Refresh the list even when only part of a multi-room booking succeeded.
+      if (completed > createdCount) onReservationsChanged();
       setErrorMsg(
         err?.message ||
           (isEditMode
@@ -342,7 +366,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             form="create-reservation-form"
             variant="primary"
             isLoading={loading}
-            disabled={loading || (isEditMode && !hasEditChanges)}
+            disabled={loading || (isEditMode && !changedDates && !hasOtherChanges)}
             icon={isEditMode ? <Save size={15} /> : <PlusCircle size={15} />}
           >
             {isEditMode ? 'Lưu thay đổi' : 'Tạo đặt phòng'}
@@ -363,6 +387,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
               fontWeight: 600,
             }}
           >
+            {createdCount > 0 && <p>Đã tạo {createdCount}/{roomQuantity} đơn. Thử lại để tiếp tục với các đơn còn lại.</p>}
             {errorMsg}
           </div>
         )}
@@ -501,7 +526,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           <LuxurySelect
             label="Số lượng phòng"
             requiredMark
-            disabled={isEditMode}
+            disabled={isEditMode || createdCount > 0}
             value={String(roomQuantity)}
             onChange={(e) => setRoomQuantity(Number(e.target.value))}
             options={[

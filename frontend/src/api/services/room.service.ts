@@ -33,8 +33,8 @@ export const roomService = {
       ? await context.client.fetchQuery(roomTypesQuery)
       : await roomTypesQuery.queryFn();
     const byId = new Map(types.map((type) => [type.id, type]));
-    return rooms.map(({ roomTypeId, ...room }) => {
-      const details = byId.get(roomTypeId);
+    return rooms.map((room) => {
+      const details = byId.get(room.roomTypeId);
       return {
         ...room,
         type: details?.name.trim() || 'Chưa xác định',

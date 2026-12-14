@@ -4,6 +4,7 @@ import { renderQueryState } from '../../../components/common/queryState';
 import { useNavigate } from 'react-router-dom';
 import { CreditCard, DoorOpen, XCircle } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
+import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { roomService } from '../../../api/services/room.service';
 import { Reservation } from '../../../types/reservation.types';
 import { BookingForm } from '../components/BookingForm';
@@ -25,7 +26,8 @@ export const ReservationListPage: React.FC = () => {
   const [viewDetailRes, setViewDetailRes] = useState<Reservation | null>(null);
 
   // Business Action Modals
-  const [cancelRes, setCancelRes] = useState<Reservation | null>(null);
+  const [cancelRes, setCancelRes] = useState<{ reservation: Reservation; key: string } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const [preAssignRes, setPreAssignRes] = useState<Reservation | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState('');
@@ -53,10 +55,11 @@ export const ReservationListPage: React.FC = () => {
 
   // Action Handlers
   const handleCancel = async () => {
-    if (!cancelRes) return;
+    if (!cancelRes || cancelling) return;
+    setCancelling(true);
     try {
-      const code = cancelRes.reservationCode;
-      const result = await reservationService.cancelReservation(cancelRes.id);
+      const code = cancelRes.reservation.reservationCode;
+      const result = await reservationService.cancelReservation(cancelRes.reservation.id, cancelRes.key);
       setCancelRes(null);
       queryClient.invalidateQueries({ queryKey: ['reservations'] });
       queryClient.invalidateQueries({ queryKey: ['rooms'] });
@@ -68,6 +71,8 @@ export const ReservationListPage: React.FC = () => {
       });
     } catch (err: any) {
       notify({ title: 'Lỗi khi hủy đơn', message: err.message || 'Không thể hủy đơn.', type: 'error' });
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -877,9 +882,7 @@ export const ReservationListPage: React.FC = () => {
             setIsBookingModalOpen(false);
             setEditingReservation(null);
           }}
-          onSuccess={() => {
-            setIsBookingModalOpen(false);
-            setEditingReservation(null);
+          onReservationsChanged={() => {
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
             queryClient.invalidateQueries({ queryKey: ['rooms'] });
           }}
@@ -917,7 +920,7 @@ export const ReservationListPage: React.FC = () => {
                   onClick={() => {
                     const target = viewDetailRes;
                     setViewDetailRes(null);
-                    setCancelRes(target);
+                    setCancelRes({ reservation: target, key: generateIdempotencyKey() });
                   }}
                 >
                   Hủy đơn
@@ -978,16 +981,16 @@ export const ReservationListPage: React.FC = () => {
       {/* Modal 3: Hủy phòng hoàn cọc */}
       <Modal
         isOpen={Boolean(cancelRes)}
-        onClose={() => setCancelRes(null)}
-        title={`Xác Nhận Hủy Đơn ${cancelRes?.reservationCode || ''}`}
+        onClose={() => { if (!cancelling) setCancelRes(null); }}
+        title={`Xác Nhận Hủy Đơn ${cancelRes?.reservation.reservationCode || ''}`}
         subtitle="Quy tắc hoàn tiền cọc tự động theo thời gian thông báo"
         maxWidth="460px"
         footer={
           <>
-            <Button variant="outline" onClick={() => setCancelRes(null)}>
+            <Button variant="outline" disabled={cancelling} onClick={() => setCancelRes(null)}>
               Giữ đơn
             </Button>
-            <Button variant="danger" onClick={handleCancel}>
+            <Button variant="danger" isLoading={cancelling} onClick={handleCancel}>
               Xác nhận Hủy phòng
             </Button>
           </>

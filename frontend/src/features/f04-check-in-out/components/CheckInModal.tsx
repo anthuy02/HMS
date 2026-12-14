@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Reservation } from '../../../types/reservation.types';
 import { stayService } from '../../../api/services/stay.service';
+import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { formatDateVN } from '../../../utils/formatters';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
@@ -14,6 +15,7 @@ interface CheckInModalProps {
 
 export const CheckInModal: React.FC<CheckInModalProps> = ({ isOpen, reservation, onClose, onSuccess }) => {
   const [loading, setLoading] = useState(false);
+  const [idempotencyKey] = useState(generateIdempotencyKey);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
@@ -23,7 +25,7 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({ isOpen, reservation,
     setLoading(true);
     try {
       // Gọi service thực hiện BR03: Đổi phòng sang OCCUPIED, đơn sang CHECKED_IN
-      await stayService.checkIn(reservation.id);
+      await stayService.checkIn(reservation.id, reservation.roomId ?? undefined, idempotencyKey);
       onSuccess();
     } catch (err: any) {
       setError(err.message || 'Lỗi khi nhận phòng');

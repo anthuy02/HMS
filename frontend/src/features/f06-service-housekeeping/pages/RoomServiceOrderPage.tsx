@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { renderQueryState } from '../../../components/common/queryState';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
-import { roomService } from '../../../api/services/room.service';
+import { reservationService } from '../../../api/services/reservation.service';
 import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
 import { ModalSection } from '../../../components/common/Modal';
@@ -14,12 +15,12 @@ export const RoomServiceOrderPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
 
   // Form Service Catalog
-  const [selectedRoomNumber, setSelectedRoomNumber] = useState('103');
-  const [selectedServiceCode, setSelectedServiceCode] = useState('MB01');
+  const [params] = useSearchParams();
+  const [selectedStayId, setSelectedStayId] = useState(params.get('reservationId') ?? '');
+  const [selectedServiceCode, setSelectedServiceCode] = useState('');
   const [quantity, setQuantity] = useState(1);
 
   // Form Damage (BR-36)
-  const [damageRoomNumber, setDamageRoomNumber] = useState('103');
   const [damageAmount, setDamageAmount] = useState(200000);
   const [damageNote, setDamageNote] = useState('');
 
@@ -32,22 +33,28 @@ export const RoomServiceOrderPage: React.FC = () => {
   });
   const { data: catalog = [] } = catalogQuery;
 
-  const roomsQuery = useQuery({
-    queryKey: ['rooms'],
-    queryFn: roomService.getRooms,
+  const staysQuery = useQuery({
+    queryKey: ['reservations'],
+    queryFn: reservationService.getReservations,
+    select: (items) => items.filter((item) => item.status === 'CHECKED_IN' && item.roomNumber),
   });
-  const { data: rooms = [] } = roomsQuery;
-
-  const occupiedRooms = rooms.filter((r) => r.status === 'OCCUPIED');
+  const stays = staysQuery.data ?? [];
+  const selectedStay = stays.find((stay) => stay.id === selectedStayId);
+  const selectedItem = catalog.find((item) => item.code === selectedServiceCode) ?? catalog[0];
+  const roomOptions = [
+    { value: '', label: 'Chọn phòng đang lưu trú' },
+    ...stays.map((stay) => ({ value: stay.id, label: `Phòng ${stay.roomNumber} - ${stay.roomType}` })),
+  ];
 
   const handleOrderCatalog = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedStay || !selectedItem) return;
     setLoading(true);
     try {
-      await serviceHkService.orderService(selectedRoomNumber, selectedServiceCode, quantity);
+      await serviceHkService.orderService(selectedStay, selectedItem.code, quantity);
       notify({
-        title: 'Đã thêm dịch vụ',
-        message: `Đã thêm dịch vụ thành công vào hóa đơn phòng ${selectedRoomNumber}!`,
+        title: 'Đã gửi yêu cầu dịch vụ',
+        message: `Phòng ${selectedStay.roomNumber} • ${quantity}× ${selectedItem.name}.`,
         type: 'success',
         addToCenter: true,
       });
@@ -61,12 +68,13 @@ export const RoomServiceOrderPage: React.FC = () => {
 
   const handleRecordDamage = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedStay) return;
     setLoading(true);
     try {
-      await serviceHkService.recordDamage(damageRoomNumber, damageAmount, damageNote);
+      await serviceHkService.recordDamage(selectedStay, damageAmount, damageNote);
       notify({
-        title: 'Đã ghi nhận hư hao',
-        message: `Đã ghi nhận bồi thường hư hại tài sản vào phòng ${damageRoomNumber}!`,
+        title: 'Đã gửi thông tin bồi thường',
+        message: `Phòng ${selectedStay.roomNumber} • ${damageAmount.toLocaleString('vi-VN')}đ.`,
         type: 'warning',
         addToCenter: true,
       });
@@ -79,7 +87,7 @@ export const RoomServiceOrderPage: React.FC = () => {
     }
   };
 
-  const queryState = renderQueryState(catalogQuery, roomsQuery);
+  const queryState = renderQueryState(catalogQuery, staysQuery);
   if (queryState) return queryState;
 
   return (
@@ -146,6 +154,7 @@ export const RoomServiceOrderPage: React.FC = () => {
         </button>
       </div>
 
+      {!stays.length && <p role="status">Chưa có phòng đang lưu trú.</p>}
       {activeTab === 'CATALOG' ? (
         <form
           onSubmit={handleOrderCatalog}
@@ -167,12 +176,10 @@ export const RoomServiceOrderPage: React.FC = () => {
                 label="Chọn Phòng nhận dịch vụ"
                 requiredMark
                 required
-                value={selectedRoomNumber}
-                onChange={(e) => setSelectedRoomNumber(e.target.value)}
-                options={occupiedRooms.map((r) => ({
-                  value: r.roomNumber,
-                  label: `Phòng ${r.roomNumber} - ${r.type}`,
-                }))}
+                value={selectedStay?.id ?? ''}
+                onChange={(e) => setSelectedStayId(e.target.value)}
+                options={roomOptions}
+                disabled={!stays.length}
               />
 
               <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px', alignItems: 'end' }}>
@@ -180,7 +187,7 @@ export const RoomServiceOrderPage: React.FC = () => {
                   label="Mặt hàng dịch vụ trong danh mục"
                   requiredMark
                   required
-                  value={selectedServiceCode}
+                  value={selectedItem?.code ?? ''}
                   onChange={(e) => setSelectedServiceCode(e.target.value)}
                   options={catalog.map((item) => ({
                     value: item.code,
@@ -192,7 +199,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
-          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={occupiedRooms.length === 0}>
+          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={!selectedStay || !selectedItem}>
             {loading ? 'Đang gửi...' : 'Thêm vào Hóa đơn Phòng'}
           </Button>
         </form>
@@ -217,12 +224,10 @@ export const RoomServiceOrderPage: React.FC = () => {
                 label="Chọn Phòng phát sinh hư hao"
                 requiredMark
                 required
-                value={damageRoomNumber}
-                onChange={(e) => setDamageRoomNumber(e.target.value)}
-                options={occupiedRooms.map((r) => ({
-                  value: r.roomNumber,
-                  label: `Phòng ${r.roomNumber} - ${r.type}`,
-                }))}
+                value={selectedStay?.id ?? ''}
+                onChange={(e) => setSelectedStayId(e.target.value)}
+                options={roomOptions}
+                disabled={!stays.length}
               />
 
               <LuxuryInput
@@ -231,7 +236,7 @@ export const RoomServiceOrderPage: React.FC = () => {
                 type="number"
                 min={1}
                 max={50000000}
-                step={10000}
+                step={1}
                 required
                 value={damageAmount}
                 onChange={(e) => setDamageAmount(Number(e.target.value))}
@@ -263,7 +268,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
-          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={occupiedRooms.length === 0}>
+          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={!selectedStay}>
             {loading ? 'Đang ghi nhận...' : 'Ghi nhận Khoản bồi thường vào Hóa đơn'}
           </Button>
         </form>

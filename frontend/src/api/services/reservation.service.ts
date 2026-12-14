@@ -1,5 +1,6 @@
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
+import { getIdempotencyHeaders } from '../idempotencyHelper';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Reservation, AvailabilityQuery } from '../../types/reservation.types';
 import { Room } from '../../types/room.types';
@@ -17,6 +18,7 @@ export const reservationService = {
     const { data } = await axiosClient.get<ReservationResponse[]>('/reservations');
     return data.map(({ guestName, guestPhone, guestEmail, roomTypeName, ...reservation }) => ({
       ...reservation,
+      reservationCode: reservation.reservationCode || reservation.id,
       guestInfo: { fullName: guestName, phone: guestPhone, email: guestEmail },
       roomType: roomTypeName,
     }));
@@ -28,22 +30,35 @@ export const reservationService = {
     return res.data;
   },
 
-  createReservation: async (data: any): Promise<Reservation> => {
+  createReservation: async (
+    data: Parameters<typeof mockHandlers.createReservation>[0] & { roomTypeId?: string },
+    idempotencyKey?: string,
+  ) => {
     if (isMock) return mockHandlers.createReservation(data);
-    const res = await axiosClient.post<Reservation>('/reservations', data);
+    const { roomTypeId, guestInfo, bookingType, checkInDate, checkOutDate } = data;
+    if (!roomTypeId) throw new Error('Vui lòng chọn hạng phòng có trong danh mục.');
+    const res = await axiosClient.post<ReservationResponse>('/reservations', {
+      roomTypeId, bookingType, checkInDate, checkOutDate,
+      guestName: guestInfo.fullName,
+      guestPhone: guestInfo.phone,
+      guestEmail: guestInfo.email,
+    }, { headers: getIdempotencyHeaders(idempotencyKey) });
     return res.data;
   },
 
-  rescheduleReservation: async (id: string, newCheckIn: string, newCheckOut: string): Promise<Reservation> => {
+  rescheduleReservation: async (id: string, newCheckIn: string, newCheckOut: string, idempotencyKey?: string) => {
     if (isMock) return mockHandlers.rescheduleReservation(id, newCheckIn, newCheckOut);
-    const res = await axiosClient.post<Reservation>(`/reservations/${id}/reschedule`, { newCheckIn, newCheckOut });
+    const res = await axiosClient.put<Reservation>(`/reservations/${id}/reschedule`,
+      { newCheckIn, newCheckOut },
+      { headers: getIdempotencyHeaders(idempotencyKey) });
     return res.data;
   },
 
-  cancelReservation: async (id: string): Promise<{ reservation: Reservation; refundAmount: number; refundPercentLabel: string }> => {
+  cancelReservation: async (id: string, idempotencyKey?: string) => {
     if (isMock) return mockHandlers.cancelReservation(id);
-    const res = await axiosClient.post(`/reservations/${id}/cancel`);
-    return res.data;
+    const { data } = await axiosClient.post<{ refundPercent: number; refundAmount: number }>(
+      `/reservations/${id}/cancel`, null, { headers: getIdempotencyHeaders(idempotencyKey) });
+    return { ...data, refundPercentLabel: `${data.refundPercent}%` };
   },
 
   updateGuestProfile: async (id: string, guestInfo: { fullName: string; phone: string; email?: string }): Promise<Reservation> => {

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { Reservation } from '../../../types/reservation.types';
 import { stayService, type CheckOutResult } from '../../../api/services/stay.service';
 import { calculateLateCheckOutFee } from '../../../utils/dateValidation';
@@ -21,22 +22,25 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const checkout = useMemo(() => {
+    const [hours, minutes] = (actualTime || '12:00').split(':').map(Number);
+    const date = new Date();
+    date.setHours(hours, minutes, 0, 0);
+    return { date, key: generateIdempotencyKey() };
+  }, [actualTime]);
 
   if (!isOpen) return null;
 
   // Giả lập tính toán phụ thu theo giờ nhập
   const mockDailyRate = (reservation.totalPrice || reservation.snapNightlyRate || 600000) / 2;
-  const [h, m] = actualTime.split(':').map(Number);
-  const mockDate = new Date();
-  mockDate.setHours(h || 12, m || 0, 0, 0);
-  const lateInfo = calculateLateCheckOutFee(mockDailyRate, mockDate);
+  const lateInfo = calculateLateCheckOutFee(mockDailyRate, checkout.date);
 
   const handleConfirmCheckout = async () => {
     setError('');
     setLoading(true);
     try {
       // BR04 / BR-65: Check-out chuyển phòng sang CLEANING, tạo CleaningTask & tính phụ thu
-      const result = await stayService.checkOut(reservation.id, mockDate.toISOString());
+      const result = await stayService.checkOut(reservation.id, checkout.date.toISOString(), checkout.key);
       onSuccess(result);
     } catch (err: any) {
       setError(err.message || 'Lỗi khi trả phòng');
@@ -58,7 +62,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
           <Button variant="outline" onClick={onClose} disabled={loading}>
             Hủy
           </Button>
-          <Button variant="danger" onClick={handleConfirmCheckout} isLoading={loading}>
+          <Button variant="danger" onClick={handleConfirmCheckout} isLoading={loading} disabled={!actualTime}>
             Xác nhận Check-out
           </Button>
         </>

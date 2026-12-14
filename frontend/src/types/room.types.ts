@@ -10,6 +10,7 @@ export type RoomType = string;
 export interface Room {
   id: string;
   roomNumber: string;
+  roomTypeId?: string;
   floor: number;
   type: RoomType;
   pricePerNight: number;

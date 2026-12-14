@@ -2,9 +2,11 @@ import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Room, CleaningTask } from '../../types/room.types';
-import { Invoice } from '../../types/billing.types';
+import { Reservation } from '../../types/reservation.types';
 import { ServiceCatalogItem } from '../../types/systemConfig.types';
 import { Role } from '../../types/rbac.types';
+
+type ServiceTarget = Pick<Reservation, 'id' | 'roomNumber'>;
 
 type CatalogResponseItem = Omit<ServiceCatalogItem, 'category' | 'active'> & {
   category?: ServiceCatalogItem['category'];
@@ -49,15 +51,15 @@ export const serviceHkService = {
     return mockHandlers.saveCatalogItem(item, role, existingCode);
   },
 
-  orderService: async (roomNumber: string, itemCode: string, quantity: number): Promise<Invoice> => {
-    if (isMock) return mockHandlers.orderService(roomNumber, itemCode, quantity);
-    const res = await axiosClient.post<Invoice>(`/reservations/${roomNumber}/services`, { itemCode, quantity });
+  orderService: async (target: ServiceTarget, itemCode: string, quantity: number) => {
+    if (isMock) return mockHandlers.orderService(target.roomNumber ?? '', itemCode, quantity);
+    const res = await axiosClient.post<{ message: string }>(`/reservations/${target.id}/services`, { itemCode, quantity });
     return res.data;
   },
 
-  recordDamage: async (roomNumber: string, amount: number, note: string): Promise<Invoice> => {
-    if (isMock) return mockHandlers.recordDamage(roomNumber, amount, note);
-    const res = await axiosClient.post<Invoice>(`/reservations/${roomNumber}/services`, { amount, note, type: 'DAMAGE' });
+  recordDamage: async (target: ServiceTarget, amount: number, note: string) => {
+    if (isMock) return mockHandlers.recordDamage(target.roomNumber ?? '', amount, note);
+    const res = await axiosClient.post<{ message: string }>(`/reservations/${target.id}/services`, { amount, note, type: 'DAMAGE' });
     return res.data;
   },
 
