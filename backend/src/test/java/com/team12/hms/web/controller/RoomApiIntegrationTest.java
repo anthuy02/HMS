@@ -33,10 +33,12 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -213,6 +215,24 @@ class RoomApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"roomNumber":"S1003D","roomTypeId":"%s","status":null}
+                                """.formatted(typeId)))
+                .andExpect(status().isUnprocessableEntity());
+        assertThat(roomRepository.findById(roomId).orElseThrow().getRoomNumber()).isEqualTo(existingNumber);
+
+        // POST with status + statusProvided=false (BE04-F03: không thể lách qua @JsonIgnore)
+        mvc.perform(post("/rooms").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roomNumber":"S1003E","roomTypeId":"%s","status":"OCCUPIED","statusProvided":false}
+                                """.formatted(typeId)))
+                .andExpect(status().isUnprocessableEntity());
+        assertThat(roomRepository.countByRoomType_RoomTypeIdAndDeletedFalse(typeId)).isEqualTo(countBefore);
+
+        // PUT with status + statusProvided=false (BE04-F03)
+        mvc.perform(put("/rooms/{id}", roomId).header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"roomNumber":"S1003F","roomTypeId":"%s","status":"OCCUPIED","statusProvided":false}
                                 """.formatted(typeId)))
                 .andExpect(status().isUnprocessableEntity());
         assertThat(roomRepository.findById(roomId).orElseThrow().getRoomNumber()).isEqualTo(existingNumber);
@@ -534,6 +554,22 @@ class RoomApiIntegrationTest {
                 .isEqualByComparingTo("750000");
     }
 
+    @Test
+    @DisplayName("TS05-BR103-01c: Giảm sức chứa 3->2 khi chỉ có đơn CHECKED_IN 2 người lớn + 1 trẻ 6–11 trả 409")
+    void ts05_br103_01c_reduceCapacityBlockedByCheckedInReservation() throws Exception {
+        String name = "RT10301C-" + nextSeq();
+        UUID typeId = createRoomTypeViaApi(name, 3, 900_000);
+        UUID roomId = createRoomViaApi("C103" + nextSeq(), typeId);
+        setRoomStatus(roomId, "OCCUPIED", null);
+        saveCheckedInReservation(typeId, roomId,
+                LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 15), 2, 1, 0);
+
+        putRoomTypeRaw(managerToken, typeId, """
+                {"name":"%s","maxCapacity":2,"baseNightlyRate":900000}
+                """.formatted(name)).andExpect(status().isConflict());
+        assertRoomTypeInDb(typeId, name, 3, 900_000);
+    }
+
     // -------------------------------------------------------------------------
     // BR-104, BR-69, BR-65: Maintenance & return-to-service
     // -------------------------------------------------------------------------
@@ -730,6 +766,23 @@ class RoomApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("TS05-BR69-02d: Loại 2 phòng có đơn CHECKED_IN ở phòng 1 và đơn CONFIRMED chồng giờ -> bảo trì phòng 2 trả 409")
+    void ts05_br69_02d_checkedInReservationCountsTowardSupplyDemand() throws Exception {
+        UUID typeId = createRoomTypeViaApi("RT6902D-" + nextSeq(), 2, 600_000);
+        UUID room1 = createRoomViaApi("D69A" + nextSeq(), typeId);
+        UUID room2 = createRoomViaApi("D69B" + nextSeq(), typeId);
+
+        setRoomStatus(room1, "OCCUPIED", null);
+        saveCheckedInReservation(typeId, room1,
+                LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 15), 2, 0, 0);
+        saveNightlyReservation(typeId, null, "CONFIRMED",
+                LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 14), 2, 0, 0);
+
+        postOutOfService(managerToken, room2, "Bảo trì phòng 2").andExpect(status().isConflict());
+        assertThat(roomRepository.findById(room2).orElseThrow().getStatus()).isEqualTo("AVAILABLE");
+    }
+
+    @Test
     @DisplayName("TS05-BR69-03: Bảo trì phòng CLEANING hủy nhiệm vụ dọn PENDING và IN_PROGRESS trong cùng giao dịch")
     void ts05_br69_03_maintenanceCancelsOpenCleaningTasks() throws Exception {
         UUID typeId = createRoomTypeViaApi("RT6903-" + nextSeq(), 2, 600_000);
@@ -885,6 +938,59 @@ class RoomApiIntegrationTest {
                     roomRepository.saveAndFlush(r);
                 });
             }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("TS05-BR69-04b: Khóa bi quan room_types chặn bảo trì cho đến khi giao dịch đặt phòng commit (409)")
+    void ts05_br69_04b_deterministicPessimisticLockBlocksMaintenanceUntilBookingCommits() throws Exception {
+        UUID typeId = createRoomTypeViaApi("RT6904B-" + nextSeq(), 2, 600_000);
+        UUID roomId = createRoomViaApi("L694" + nextSeq(), typeId);
+
+        var executor = Executors.newFixedThreadPool(2);
+        var locked = new CountDownLatch(1);
+        var bSubmitted = new CountDownLatch(1);
+        var bFutureRef = new AtomicReference<Future<Integer>>();
+        var bDoneBeforeSave = new AtomicBoolean(true);
+
+        try {
+            Future<UUID> aFuture = executor.submit(() -> txTemplate.execute(status -> {
+                roomTypeRepository.lockById(typeId).orElseThrow();
+                locked.countDown();
+                try {
+                    assertThat(bSubmitted.await(10, TimeUnit.SECONDS)).isTrue();
+                    Thread.sleep(1_500L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException(e);
+                }
+                Future<Integer> bf = bFutureRef.get();
+                bDoneBeforeSave.set(bf == null || bf.isDone());
+                RoomTypeEntity rt = roomTypeRepository.findById(typeId).orElseThrow();
+                ReservationEntity res = buildBaseReservation(rt, null, "NIGHTLY", "CONFIRMED",
+                        LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), null, null, 2, 0, 0);
+                return reservationRepository.saveAndFlush(res).getReservationId();
+            }));
+
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+            Future<Integer> bFuture = executor.submit(() ->
+                    postOutOfService(managerToken, roomId, "Bảo trì khi loại phòng đang bị khóa")
+                            .andReturn().getResponse().getStatus());
+            bFutureRef.set(bFuture);
+            bSubmitted.countDown();
+
+            UUID savedResId = aFuture.get(20, TimeUnit.SECONDS);
+            int bStatus = bFuture.get(20, TimeUnit.SECONDS);
+
+            assertThat(bDoneBeforeSave.get())
+                    .as("Luồng B không được hoàn tất trước khi luồng A nhả khóa và commit")
+                    .isFalse();
+            assertThat(bStatus).isEqualTo(409);
+            assertThat(roomRepository.findById(roomId).orElseThrow().getStatus()).isEqualTo("AVAILABLE");
+            assertThat(reservationRepository.findById(savedResId)).isPresent();
         } finally {
             executor.shutdownNow();
         }
@@ -1101,6 +1207,23 @@ class RoomApiIntegrationTest {
         RoomEntity room = assignedRoomId != null ? roomRepository.findById(assignedRoomId).orElseThrow() : null;
         ReservationEntity res = buildBaseReservation(rt, room, "HOURLY", status,
                 date, date, startTime, (short) durationHours, 1, 0, 0);
+        return reservationRepository.saveAndFlush(res).getReservationId();
+    }
+
+    private UUID saveCheckedInReservation(
+            UUID roomTypeId,
+            UUID assignedRoomId,
+            LocalDate checkIn,
+            LocalDate checkOut,
+            int adults,
+            int child6to11,
+            int childUnder6
+    ) {
+        RoomTypeEntity rt = roomTypeRepository.findById(roomTypeId).orElseThrow();
+        RoomEntity room = roomRepository.findById(assignedRoomId).orElseThrow();
+        ReservationEntity res = buildBaseReservation(rt, room, "NIGHTLY", "CHECKED_IN",
+                checkIn, checkOut, null, null, adults, child6to11, childUnder6);
+        res.setActualCheckInTime(Instant.parse("2026-12-10T07:00:00Z"));
         return reservationRepository.saveAndFlush(res).getReservationId();
     }
 

@@ -222,8 +222,7 @@ public class RoomManagementPersistenceAdapter implements RoomManagementPort {
                 e.getHourlyStartTime(),
                 e.getHourlyDurationHours() != null ? e.getHourlyDurationHours().intValue() : null,
                 e.getAdultCount(),
-                e.getChild6to11Count(),
-                e.getAssignedRoom() != null ? e.getAssignedRoom().getRoomId() : null
+                e.getChild6to11Count()
         );
     }
 

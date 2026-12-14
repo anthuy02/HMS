@@ -24,8 +24,7 @@ public interface RoomManagementPort {
             LocalTime hourlyStartTime,
             Integer hourlyDurationHours,
             int adultCount,
-            int child6To11Count,
-            UUID assignedRoomId
+            int child6To11Count
     ) {}
 
     List<Room> findAllActiveRooms();

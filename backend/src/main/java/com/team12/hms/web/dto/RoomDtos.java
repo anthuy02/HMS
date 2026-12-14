@@ -1,5 +1,6 @@
 package com.team12.hms.web.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.math.BigDecimal;
@@ -52,6 +53,7 @@ public class RoomDtos {
             this.roomTypeId = roomTypeId;
         }
 
+        @JsonIgnore
         public boolean isStatusProvided() {
             return statusProvided;
         }
