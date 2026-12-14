@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 const baseURL = process.env.HMS_SMOKE_BASE_URL || 'http://127.0.0.1:5173';
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ baseURL });
+  const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 1600 } });
   const health = await page.request.get('/api/actuator/health');
   assert.equal(health.status(), 200, 'Health check through Nginx');
   assert.equal((await health.json()).status, 'UP');
@@ -49,7 +49,63 @@ try {
 
   const rooms = await page.request.get('/api/rooms', { headers });
   assert.equal(rooms.status(), 200, 'Rooms must be available through the proxy');
-  assert.ok((await rooms.json()).some((room) => room.roomNumber === '101'), 'Seeded room 101 must come from the API');
+  const seededRoom = (await rooms.json()).find((room) => room.roomNumber === '101');
+  assert.ok(seededRoom, 'Seeded room 101 must come from the API');
+
+  // Exercise room creation and maintenance through the UI and the real API.
+  await page.goto('/rooms');
+  await page.getByRole('button', { name: 'Thêm phòng' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+  const roomNumber = `T${Date.now().toString().slice(-8)}`;
+  await dialog.getByPlaceholder('Ví dụ: 104, 203...').fill(roomNumber);
+  const createResult = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/rooms' && response.request().method() === 'POST');
+  await dialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+  const created = await createResult;
+  assert.equal(created.status(), 201);
+  const createdRoom = await created.json();
+  assert.equal(createdRoom.roomNumber, roomNumber);
+  const row = page.locator('tr').filter({ hasText: 'Phòng 101' });
+  await expect(row).toBeVisible();
+  await row.getByTitle('Tùy chọn trạng thái phòng').click();
+  await page.getByRole('button', { name: 'Đặt bảo trì' }).click();
+  const maintenanceDialog = page.getByRole('dialog', { name: 'Đặt phòng 101 bảo trì' });
+  await expect(maintenanceDialog.getByText('Thêm phòng thành công')).toBeVisible();
+  await page.getByPlaceholder('Ví dụ: Sửa đường ống nước vệ sinh, bảo dưỡng điều hòa...').fill('Kiểm tra thiết bị');
+  const maintenanceResult = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/rooms/${seededRoom.id}` && response.request().method() === 'PUT');
+  await page.getByRole('button', { name: 'Xác nhận bảo trì' }).click();
+  assert.equal((await maintenanceResult).status(), 200);
+  await expect(row).toContainText('Bảo trì');
+
+  // Front desk defaults to the Vietnam business date, independent of browser timezone.
+  const receptionistContext = await browser.newContext({ baseURL, timezoneId: 'America/Los_Angeles' });
+  const receptionist = await receptionistContext.newPage();
+  await receptionist.clock.install({ time: new Date('2026-12-13T18:00:00Z') });
+  await receptionist.goto('/login');
+  await receptionist.locator('input[name="username"]').fill('letan01');
+  await receptionist.locator('input[type="password"]').fill('Hotel@2026');
+  await receptionist.locator('button[type="submit"]').click();
+  await expect(receptionist).not.toHaveURL(/\/login$/);
+  await receptionist.goto('/front-desk');
+  await expect(receptionist.getByRole('button', { name: /14\/12\/2026/ })).toBeVisible();
+  await receptionist.goto('/front-desk?date=2026-12-20');
+  await expect(receptionist.getByRole('button', { name: /20\/12\/2026/ })).toBeVisible();
+  // The catalog may use mixed-case names; ensure they do not duplicate mock defaults.
+  await receptionist.route('**/api/room-types', async (route) => {
+    const response = await route.fetch();
+    const types = await response.json();
+    await route.fulfill({ response, json: types.map((type) => ({
+      ...type, name: type.name.toUpperCase() === 'STANDARD' ? 'Standard' : type.name,
+    })) });
+  });
+  await receptionist.goto('/reservations');
+  await receptionist.getByRole('button', { name: 'Thêm đặt phòng' }).click();
+  const booking = receptionist.getByRole('dialog', { name: 'Tạo đặt phòng mới' });
+  await booking.getByRole('button', { name: /Standard.*600\.000/ }).click();
+  const standardOptions = booking.getByRole('option', { name: /standard/i });
+  await expect(standardOptions).toHaveCount(1);
+  await receptionistContext.close();
 
   // Admin can enter the page, but the API restricts reservations to front desk and management.
   await page.goto('/reservations');
@@ -67,7 +123,7 @@ try {
   await expect(page.getByRole('status')).toContainText('Phiên đăng nhập đã hết hạn');
   assert.equal(await page.evaluate(() => localStorage.getItem('token')), null);
   assert.equal(await page.evaluate(() => localStorage.getItem('currentUser')), null);
-  console.log('PASS: Login, HTTP 400/405, rooms, permission denial and simulated session expiry.');
+  console.log('PASS: Login, HTTP 400/405, room create/maintenance, Vietnam date, permission denial and simulated session expiry.');
 } finally {
   await browser.close();
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useMockApi } from '../../../api/config';
 import { User, Tag, Receipt, PlusCircle, CheckCircle2, Save } from 'lucide-react';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect, QuantityStepper } from '../../../components/common/FormControls';
@@ -50,7 +51,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
 
   // Booking config
   const [bookingType, setBookingType] = useState<BookingType>(initialReservation?.bookingType || 'NIGHTLY');
-  const [roomType, setRoomType] = useState<RoomType>(initialReservation?.roomType || 'DELUXE');
+  const [roomType, setRoomType] = useState<RoomType>(initialReservation?.roomType || (useMockApi ? 'DELUXE' : rooms[0]?.type || ''));
   const [roomQuantity, setRoomQuantity] = useState<number>(1);
   const [checkInDate, setCheckInDate] = useState(initialReservation?.checkInDate || today);
   const [checkOutDate, setCheckOutDate] = useState(
@@ -132,7 +133,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   const roomRates = useMemo(() => {
-    const rates = new Map(Object.entries(DEFAULT_RATES));
+    const rates = new Map(useMockApi ? Object.entries(DEFAULT_RATES) : []);
     rooms.forEach((room) => {
       if (room.pricePerNight > 0) rates.set(room.type, room.pricePerNight);
     });
@@ -494,7 +495,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             onChange={(e) => setRoomType(e.target.value as RoomType)}
             options={Array.from(roomRates, ([value, rate]) => ({
               value,
-              label: value.charAt(0) + value.slice(1).toLowerCase() + ' - ' + rate.toLocaleString('vi-VN') + 'đ/đêm',
+              label: value + ' - ' + rate.toLocaleString('vi-VN') + 'đ/đêm',
             }))}
           />
 
