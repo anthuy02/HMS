@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMockApi } from '../../../api/config';
 import { roomService } from '../../../api/services/room.service';
 import { Room, RoomStatus } from '../../../types/room.types';
 import { RoomFormModal } from '../components/RoomFormModal';
@@ -11,12 +12,19 @@ import { SearchInput, LuxurySelect, Pagination } from '../../../components/commo
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 
-// Fallback seed rooms matching Figma node 9-556 if mockDb is clean
+function roomTypeLabel(type: string) {
+  if (type === 'STANDARD') return 'Standard';
+  if (type === 'DELUXE') return 'Deluxe';
+  if (type === 'SUITE') return 'Suite';
+  return type;
+}
+
 export const RoomCatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { notify } = useNotification();
-  const currentRole = user?.role || 'ADMIN';
+  const currentRole = user?.role ?? 'RECEPTIONIST';
+  const canManageRooms = currentRole === 'ADMIN' || currentRole === 'MANAGER';
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -64,6 +72,7 @@ export const RoomCatalogPage: React.FC = () => {
   });
 
   const allRooms = dbRooms;
+  const roomTypes = Array.from(new Set(allRooms.map((room) => room.type)));
 
   // Filtered rooms
   const filteredRooms = useMemo(() => {
@@ -282,7 +291,7 @@ export const RoomCatalogPage: React.FC = () => {
           </p>
         </div>
 
-        <button
+        {canManageRooms && <button
           onClick={handleOpenCreateModal}
           style={{
             display: 'inline-flex',
@@ -304,7 +313,7 @@ export const RoomCatalogPage: React.FC = () => {
         >
           <span style={{ fontSize: '16px', lineHeight: 1 }}>+</span>
           <span>Thêm phòng</span>
-        </button>
+        </button>}
       </div>
 
       {/* Filter and Search Bar */}
@@ -337,9 +346,7 @@ export const RoomCatalogPage: React.FC = () => {
           containerStyle={{ minWidth: '190px' }}
           options={[
             { value: 'ALL', label: 'Tất cả loại phòng' },
-            { value: 'STANDARD', label: 'Standard' },
-            { value: 'DELUXE', label: 'Deluxe' },
-            { value: 'SUITE', label: 'Suite' },
+            ...roomTypes.map((type) => ({ value: type, label: roomTypeLabel(type) })),
           ]}
         />
 
@@ -457,14 +464,11 @@ export const RoomCatalogPage: React.FC = () => {
             ) : pagedRooms.length === 0 ? (
               <tr>
                 <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
-                  Không tìm thấy phòng phù hợp với điều kiện tìm kiếm.
+                  {allRooms.length ? 'Không tìm thấy phòng phù hợp với điều kiện tìm kiếm.' : 'Chưa có phòng.'}
                 </td>
               </tr>
             ) : (
               pagedRooms.map((room, rowIdx) => {
-                const roomTypeLabel =
-                  room.type === 'STANDARD' ? 'Standard' : room.type === 'DELUXE' ? 'Deluxe' : 'Suite';
-
                 return (
                   <tr
                     key={room.id}
@@ -484,19 +488,20 @@ export const RoomCatalogPage: React.FC = () => {
                           Phòng {room.roomNumber}
                         </span>
                         <span style={{ fontSize: '11.5px', color: '#8c7a6b' }}>
-                          Tầng {room.floor} &bull; Tối đa {room.maxCapacity} khách
+                          {room.floor > 0 && <>Tầng {room.floor} &bull; </>}
+                          {room.maxCapacity > 0 && <>Tối đa {room.maxCapacity} khách</>}
                         </span>
                       </div>
                     </td>
 
                     {/* Room Type */}
                     <td style={{ padding: '14px 20px', fontSize: '14px', color: '#482e24', fontWeight: 500 }}>
-                      {roomTypeLabel}
+                      {roomTypeLabel(room.type)}
                     </td>
 
                     {/* Price */}
                     <td style={{ padding: '14px 20px', fontSize: '14px', color: '#362118', fontWeight: 600 }}>
-                      {room.pricePerNight.toLocaleString('vi-VN')}
+                      {room.pricePerNight > 0 ? room.pricePerNight.toLocaleString('vi-VN') : '—'}
                     </td>
 
                     {/* Status */}
@@ -506,9 +511,9 @@ export const RoomCatalogPage: React.FC = () => {
 
                     {/* Actions */}
                     <td style={{ padding: '14px 24px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
+                      {canManageRooms && <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
                         {/* Edit Button */}
-                        <button
+                        {useMockApi && <button
                           onClick={() => handleOpenEditModal(room)}
                           title="Chỉnh sửa thông tin phòng"
                           style={{
@@ -529,10 +534,10 @@ export const RoomCatalogPage: React.FC = () => {
                             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                           </svg>
-                        </button>
+                        </button>}
 
                         {/* More Options Button */}
-                        <button
+                        {(room.status === 'AVAILABLE' || room.status === 'CLEANING' || room.status === 'OUT_OF_SERVICE') && <button
                           onClick={(e) => {
                             if (activeMenuRoomId === room.id) {
                               setActiveMenuRoomId(null);
@@ -568,7 +573,7 @@ export const RoomCatalogPage: React.FC = () => {
                             <circle cx="12" cy="12" r="1.5"></circle>
                             <circle cx="12" cy="19" r="1.5"></circle>
                           </svg>
-                        </button>
+                        </button>}
 
                         {/* Portal Dropdown Menu (never clipped or overlapped by rows) */}
                         {activeMenuRoomId === room.id &&
@@ -636,7 +641,7 @@ export const RoomCatalogPage: React.FC = () => {
                                 </button>
                               )}
 
-                              {room.status !== 'CLEANING' && room.status !== 'OCCUPIED' && (
+                              {room.status === 'AVAILABLE' && (
                                 <button
                                   onClick={() => handleSetCleaning(room)}
                                   style={{
@@ -659,7 +664,7 @@ export const RoomCatalogPage: React.FC = () => {
                             </div>,
                             document.body
                           )}
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 );

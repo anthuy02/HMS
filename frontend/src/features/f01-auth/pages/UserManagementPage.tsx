@@ -10,7 +10,6 @@ import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { SearchInput, Pagination } from '../../../components/common/FormControls';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 
-// Fallback seed accounts matching Figma node 25-2 if empty
 export const UserManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user: currentLoggedUser } = useAuth();
@@ -251,7 +250,7 @@ export const UserManagementPage: React.FC = () => {
             ) : pagedUsers.length === 0 ? (
               <tr>
                 <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
-                  Không tìm thấy nhân viên phù hợp với từ khóa.
+                  {allUsers.length ? 'Không tìm thấy nhân viên phù hợp với từ khóa.' : 'Chưa có nhân viên.'}
                 </td>
               </tr>
             ) : (

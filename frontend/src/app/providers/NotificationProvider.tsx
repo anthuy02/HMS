@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 export type NotificationType = 'success' | 'error' | 'warning' | 'info';
 
@@ -63,6 +64,21 @@ const NotificationContext = createContext<NotificationContextValue | null>(null)
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [toastHost, setToastHost] = useState<HTMLElement>(document.body);
+  const hasToasts = toasts.length > 0;
+
+  useLayoutEffect(() => {
+    if (!hasToasts) return;
+    // A modal can open or close while an existing toast is still visible.
+    const syncHost = () => {
+      const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog.hms-modal-backdrop[open]');
+      setToastHost(dialogs[dialogs.length - 1] ?? document.body);
+    };
+    syncHost();
+    const observer = new MutationObserver(syncHost);
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
+  }, [hasToasts]);
   const [notifications, setNotifications] = useState<SystemNotification[]>(INITIAL_NOTIFICATIONS);
 
   const dismissToast = useCallback((id: string) => {
@@ -146,6 +162,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       {children}
 
       {/* Floating Royal Luxury Toast Stack */}
+      {hasToasts && createPortal(
       <div
         className="no-print"
         aria-live="polite"
@@ -246,7 +263,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
             </div>
           );
         })}
-      </div>
+      </div>, toastHost)}
     </NotificationContext.Provider>
   );
 };

@@ -18,6 +18,15 @@ export const MainLayout: React.FC = () => {
     mobileMenu.current?.close();
   }, [location.key]);
 
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 767px)');
+    const closeOnDesktop = () => {
+      if (!mobile.matches) mobileMenu.current?.close();
+    };
+    mobile.addEventListener('change', closeOnDesktop);
+    return () => mobile.removeEventListener('change', closeOnDesktop);
+  }, []);
+
   return (
     <div
       style={{

@@ -65,9 +65,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       queryClient.clear();
     };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage || !token) return;
+      if (event.key === 'token' || event.key === 'currentUser' || event.key === null) {
+        if (localStorage.getItem('token') !== token || !localStorage.getItem('currentUser')) {
+          expireSession();
+        }
+      }
+    };
     window.addEventListener(SESSION_EXPIRED_EVENT, expireSession);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expireSession);
-  }, [queryClient]);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, expireSession);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [queryClient, token]);
 
   const login = async (credentials: LoginCredentials) => {
     const res = await authService.login(credentials);

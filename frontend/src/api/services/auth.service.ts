@@ -29,7 +29,8 @@ export const authService = {
 
   createUser: async (userData: Omit<User, 'id' | 'createdAt'> & { password?: string }): Promise<User> => {
     if (isMock) return mockHandlers.createUser(userData);
-    const res = await axiosClient.post<ApiUser>('/auth/users', userData);
+    const { username, role, password } = userData;
+    const res = await axiosClient.post<ApiUser>('/auth/users', { username, role, password });
     return toUser(res.data);
   },
 
@@ -47,7 +48,7 @@ export const authService = {
       Object.assign(user, updateData);
       return user;
     }
-    const res = await axiosClient.put<ApiUser>(`/auth/users/${userId}`, updateData);
+    const res = await axiosClient.put<ApiUser>(`/auth/users/${userId}`, { role: updateData.role });
     return toUser(res.data);
   },
 };

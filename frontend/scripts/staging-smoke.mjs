@@ -50,7 +50,24 @@ try {
   const rooms = await page.request.get('/api/rooms', { headers });
   assert.equal(rooms.status(), 200, 'Rooms must be available through the proxy');
   assert.ok((await rooms.json()).some((room) => room.roomNumber === '101'), 'Seeded room 101 must come from the API');
-  console.log('PASS: Chromium login, HTTP 400/405, session and seeded rooms verified through Nginx.');
+
+  // Admin can enter the page, but the API restricts reservations to front desk and management.
+  await page.goto('/reservations');
+  await expect(page.getByRole('alert')).toContainText('Bạn không có quyền');
+  await expect(page).toHaveURL(/\/reservations$/);
+  assert.equal(await page.evaluate(() => localStorage.getItem('token')), token);
+
+  // Simulate expiry without revoking the seed session inspected by staging CI.
+  await page.route('**/api/rooms', async (route) => {
+    await page.evaluate(() => localStorage.removeItem('token'));
+    await route.fulfill({ status: 401, json: {} });
+  });
+  await page.goto('/rooms');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('status')).toContainText('Phiên đăng nhập đã hết hạn');
+  assert.equal(await page.evaluate(() => localStorage.getItem('token')), null);
+  assert.equal(await page.evaluate(() => localStorage.getItem('currentUser')), null);
+  console.log('PASS: Login, HTTP 400/405, rooms, permission denial and simulated session expiry.');
 } finally {
   await browser.close();
 }

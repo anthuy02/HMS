@@ -5,12 +5,12 @@ import { LuxuryInput, LuxurySelect, QuantityStepper } from '../../../components/
 import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
 import { reservationService } from '../../../api/services/reservation.service';
-import { roomService } from '../../../api/services/room.service';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { BookingType, Reservation } from '../../../types/reservation.types';
 import { Room, RoomType } from '../../../types/room.types';
 
 export interface BookingFormProps {
+  rooms: Room[];
   isOpen?: boolean;
   initialReservation?: Reservation | null;
   onClose: () => void;
@@ -31,6 +31,7 @@ function addDaysISO(baseDate: string, days: number): string {
 }
 
 export const BookingForm: React.FC<BookingFormProps> = ({
+  rooms,
   isOpen = true,
   initialReservation = null,
   onClose,
@@ -127,34 +128,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   }, [initialReservation, today, twoDaysLater]);
 
   // Rooms inventory for availability hint & rate
-  const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    roomService
-      .getRooms()
-      .then(setRooms)
-      .catch(() => {
-        // Fallback rates still work seamlessly
-      });
-  }, []);
-
-  const roomStats = useMemo(() => {
-    const map: Record<RoomType, { count: number; rate: number }> = {
-      STANDARD: { count: 0, rate: DEFAULT_RATES.STANDARD },
-      DELUXE: { count: 0, rate: DEFAULT_RATES.DELUXE },
-      SUITE: { count: 0, rate: DEFAULT_RATES.SUITE },
-    };
-    rooms.forEach((r) => {
-      if (r.status === 'AVAILABLE' || r.status === 'RESERVED') {
-        map[r.type].count += 1;
-      }
-      if (r.pricePerNight > 0) {
-        map[r.type].rate = r.pricePerNight;
-      }
+  const roomRates = useMemo(() => {
+    const rates = new Map(Object.entries(DEFAULT_RATES));
+    rooms.forEach((room) => {
+      if (room.pricePerNight > 0) rates.set(room.type, room.pricePerNight);
     });
-    return map;
+    return rates;
   }, [rooms]);
 
   const nights = useMemo(() => {
@@ -166,7 +148,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   }, [bookingType, checkInDate, checkOutDate]);
 
   const pricing = useMemo(() => {
-    const unitRate = roomStats[roomType].rate;
+    const unitRate = roomRates.get(roomType) ?? 0;
     let singleRoomBase = 0;
     if (bookingType === 'NIGHTLY') {
       singleRoomBase = unitRate * nights;
@@ -199,7 +181,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       totalDiscount,
       depositRequired,
     };
-  }, [roomStats, roomType, bookingType, nights, hourlyDurationHours, roomQuantity, vipGuest, appliedVoucher]);
+  }, [roomRates, roomType, bookingType, nights, hourlyDurationHours, roomQuantity, vipGuest, appliedVoucher]);
 
   const handleApplyVoucher = () => {
     const code = voucherInput.trim().toUpperCase();
@@ -510,20 +492,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             requiredMark
             value={roomType}
             onChange={(e) => setRoomType(e.target.value as RoomType)}
-            options={[
-              {
-                value: 'STANDARD',
-                label: `Standard - ${roomStats.STANDARD.rate.toLocaleString('vi-VN')}đ/đêm`,
-              },
-              {
-                value: 'DELUXE',
-                label: `Deluxe - ${roomStats.DELUXE.rate.toLocaleString('vi-VN')}đ/đêm`,
-              },
-              {
-                value: 'SUITE',
-                label: `Suite - ${roomStats.SUITE.rate.toLocaleString('vi-VN')}đ/đêm`,
-              },
-            ]}
+            options={Array.from(roomRates, ([value, rate]) => ({
+              value,
+              label: value.charAt(0) + value.slice(1).toLowerCase() + ' - ' + rate.toLocaleString('vi-VN') + 'đ/đêm',
+            }))}
           />
 
           <LuxurySelect

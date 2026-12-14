@@ -22,13 +22,16 @@ axiosClient.interceptors.response.use(
     if (axios.isAxiosError<{ message?: unknown }>(error)) {
       const token = localStorage.getItem('token');
       const sentAuthorization = error.config?.headers.get('Authorization');
-      if (error.response?.status === 401 && token && sentAuthorization === `Bearer ${token}`) {
+      if (error.response?.status === 401 && error.config?.url !== '/auth/login' &&
+          (!token || sentAuthorization === `Bearer ${token}`)) {
         clearStoredSession();
         window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
       }
       const message = error.response?.data?.message;
       if (typeof message === 'string' && message.trim()) {
         error.message = message;
+      } else if (error.response?.status === 403) {
+        error.message = 'Bạn không có quyền thực hiện thao tác này.';
       } else if (!error.response && !axios.isCancel(error)) {
         error.message = 'Không kết nối được máy chủ. Vui lòng thử lại.';
       }

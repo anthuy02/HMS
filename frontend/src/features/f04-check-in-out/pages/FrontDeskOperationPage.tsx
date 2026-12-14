@@ -1,5 +1,7 @@
+import { useMockApi } from '../../../api/config';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { renderQueryState } from '../../../components/common/queryState';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Coffee, AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
@@ -72,16 +74,18 @@ export const FrontDeskOperationPage: React.FC = () => {
   const [serviceSubmitting, setServiceSubmitting] = useState(false);
 
   // TanStack Queries
-  const { data: reservations = [] } = useQuery({
+  const reservationsQuery = useQuery({
     queryKey: ['reservations'],
     queryFn: reservationService.getReservations,
   });
+  const { data: reservations = [] } = reservationsQuery;
 
-  const { data: catalogItems = [] } = useQuery({
+  const catalogItemsQuery = useQuery({
     queryKey: serviceCatalogQueryKey,
     queryFn: serviceHkService.getCatalogItems,
     select: (items) => items.filter((item) => item.active),
   });
+  const { data: catalogItems = [] } = catalogItemsQuery;
 
   useEffect(() => {
     setCheckInPage(1);
@@ -231,9 +235,9 @@ export const FrontDeskOperationPage: React.FC = () => {
   // Filtered check-in items
   const filteredCheckInRows = useMemo(() => {
     let baseRows: CheckInRow[] = defaultCheckInRows;
-    if (selectedDate && selectedDate !== '2026-10-28') {
+    if (!useMockApi || (selectedDate && selectedDate !== '2026-10-28')) {
       baseRows = reservations
-        .filter((r) => r.checkInDate === selectedDate && r.status !== 'CANCELLED')
+        .filter((r) => (!selectedDate || r.checkInDate === selectedDate) && r.status !== 'CANCELLED')
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
@@ -256,9 +260,9 @@ export const FrontDeskOperationPage: React.FC = () => {
   // Filtered check-out items
   const filteredCheckOutRows = useMemo(() => {
     let baseRows: CheckOutRow[] = defaultCheckOutRows;
-    if (selectedDate && selectedDate !== '2026-10-28') {
+    if (!useMockApi || (selectedDate && selectedDate !== '2026-10-28')) {
       baseRows = reservations
-        .filter((r) => r.checkOutDate === selectedDate && r.status !== 'CANCELLED')
+        .filter((r) => (!selectedDate || r.checkOutDate === selectedDate) && r.status !== 'CANCELLED')
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
@@ -280,6 +284,9 @@ export const FrontDeskOperationPage: React.FC = () => {
         r.roomNumber.includes(q)
     );
   }, [searchQuery, selectedDate, reservations]);
+
+  const queryState = renderQueryState(reservationsQuery, catalogItemsQuery);
+  if (queryState) return queryState;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -460,6 +467,11 @@ export const FrontDeskOperationPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
+                {filteredCheckInRows.length === 0 && (
+                  <tr><td colSpan={5} style={{ textAlign: 'center', padding: '24px' }}>
+                    {searchQuery.trim() ? 'Không tìm thấy kết quả phù hợp.' : 'Chưa có lượt nhận phòng trong ngày.'}
+                  </td></tr>
+                )}
                 {filteredCheckInRows
                   .slice((checkInPage - 1) * PAGE_SIZE, checkInPage * PAGE_SIZE)
                   .map((r, rowIdx) => (
@@ -575,6 +587,11 @@ export const FrontDeskOperationPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
+                {filteredCheckOutRows.length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', padding: '24px' }}>
+                    {searchQuery.trim() ? 'Không tìm thấy kết quả phù hợp.' : 'Chưa có lượt trả phòng trong ngày.'}
+                  </td></tr>
+                )}
                 {filteredCheckOutRows.map((r) => (
                   <tr
                     key={r.id}

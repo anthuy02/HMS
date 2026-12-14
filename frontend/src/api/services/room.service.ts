@@ -1,7 +1,8 @@
+import type { QueryFunctionContext } from '@tanstack/react-query';
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
-import { Room, RoomType } from '../../types/room.types';
+import { Room } from '../../types/room.types';
 import { Role } from '../../types/rbac.types';
 
 type RoomResponse = Pick<Room, 'id' | 'roomNumber' | 'floor' | 'status' | 'maintenanceReason'> & {
@@ -15,44 +16,59 @@ interface RoomTypeResponse {
   baseNightlyRate: number;
 }
 
-const roomTypes: readonly RoomType[] = ['STANDARD', 'DELUXE', 'SUITE'];
+export const roomTypesQuery = {
+  queryKey: ['room-types'],
+  queryFn: async (): Promise<RoomTypeResponse[]> => {
+    const { data } = await axiosClient.get<RoomTypeResponse[]>('/room-types');
+    return data;
+  },
+};
 
 export const roomService = {
-  getRooms: async (): Promise<Room[]> => {
+  getRooms: async (context?: QueryFunctionContext): Promise<Room[]> => {
     if (isMock) return mockHandlers.getRooms();
     const { data: rooms } = await axiosClient.get<RoomResponse[]>('/rooms');
     if (rooms.length === 0) return [];
-    const { data: types } = await axiosClient.get<RoomTypeResponse[]>('/room-types');
+    const types = context
+      ? await context.client.fetchQuery(roomTypesQuery)
+      : await roomTypesQuery.queryFn();
     const byId = new Map(types.map((type) => [type.id, type]));
     return rooms.map(({ roomTypeId, ...room }) => {
       const details = byId.get(roomTypeId);
-      const type = roomTypes.find((name) => name === details?.name.trim().toUpperCase());
-      if (!details || !type) throw new Error(`Không nhận diện được loại phòng ${room.roomNumber}.`);
-      return { ...room, type, pricePerNight: details.baseNightlyRate, maxCapacity: details.maxCapacity };
+      return {
+        ...room,
+        type: details?.name.trim() || 'Chưa xác định',
+        pricePerNight: details?.baseNightlyRate ?? 0,
+        maxCapacity: details?.maxCapacity ?? 0,
+      };
     });
   },
 
-  createRoom: async (roomData: Omit<Room, 'id'>, userRole: Role): Promise<Room> => {
+  createRoom: async (roomData: Omit<Room, 'id'>, userRole: Role, roomTypeId?: string): Promise<Room> => {
     if (isMock) return mockHandlers.createRoom(roomData, userRole);
-    const res = await axiosClient.post<Room>('/rooms', roomData);
-    return res.data;
+    if (!roomTypeId) throw new Error('Vui lòng chọn hạng phòng.');
+    const { data } = await axiosClient.post<RoomResponse>('/rooms', {
+      roomNumber: roomData.roomNumber,
+      roomTypeId,
+    });
+    return { ...roomData, ...data };
   },
 
-  updateRoom: async (id: string, updateData: Partial<Room>, userRole: Role): Promise<Room> => {
+  updateRoom: async (id: string, updateData: Partial<Room>, userRole: Role) => {
     if (isMock) return mockHandlers.updateRoom(id, updateData, userRole);
-    const res = await axiosClient.put<Room>(`/rooms/${id}`, updateData);
+    const { status, maintenanceReason } = updateData;
+    if (!status) throw new Error('Vui lòng chọn trạng thái phòng.');
+    const res = await axiosClient.put<RoomResponse>(`/rooms/${id}`, { status, maintenanceReason });
     return res.data;
   },
 
-  setOutOfService: async (id: string, reason: string, userRole: Role): Promise<Room> => {
+  setOutOfService: async (id: string, reason: string, userRole: Role) => {
     if (isMock) return mockHandlers.setOutOfService(id, reason, userRole);
-    const res = await axiosClient.post<Room>(`/rooms/${id}/out-of-service`, { reason });
-    return res.data;
+    return roomService.updateRoom(id, { status: 'OUT_OF_SERVICE', maintenanceReason: reason.trim() }, userRole);
   },
 
-  returnToService: async (id: string, userRole: Role): Promise<Room> => {
+  returnToService: async (id: string, userRole: Role) => {
     if (isMock) return mockHandlers.returnToService(id, userRole);
-    const res = await axiosClient.post<Room>(`/rooms/${id}/return-to-service`);
-    return res.data;
+    return roomService.updateRoom(id, { status: 'AVAILABLE' }, userRole);
   },
 };
