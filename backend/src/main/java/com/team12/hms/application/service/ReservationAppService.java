@@ -1,5 +1,6 @@
 package com.team12.hms.application.service;
 
+import com.hms.domain.model.GuestInfo;
 import com.team12.hms.application.port.in.ReservationUseCase;
 import com.team12.hms.application.port.out.ReservationPort;
 import com.team12.hms.application.port.out.RoomPort;
@@ -80,6 +81,10 @@ public class ReservationAppService implements ReservationUseCase {
     @Override
     @Transactional
     public Reservation createReservation(Map<String, Object> data) {
+        GuestInfo guest = new GuestInfo(
+                (String) data.get("guestName"),
+                (String) data.get("guestPhone"),
+                (String) data.get("guestEmail"));
         UUID typeId = UUID.fromString((String) data.get("roomTypeId"));
         RoomType roomType = roomPort.findRoomTypeById(typeId)
                 .orElseThrow(() -> new IllegalArgumentException("Loại phòng không tồn tại."));
@@ -95,9 +100,9 @@ public class ReservationAppService implements ReservationUseCase {
         Reservation res = new Reservation();
         res.setReservationCode("DP" + (10000 + new Random().nextInt(90000)));
         res.setBookingType(bookingType);
-        res.setGuestName((String) data.get("guestName"));
-        res.setGuestPhone((String) data.get("guestPhone"));
-        res.setGuestEmail((String) data.get("guestEmail"));
+        res.setGuestName(guest.guestName());
+        res.setGuestPhone(guest.guestPhone());
+        res.setGuestEmail(guest.guestEmail());
         res.setRoomTypeId(roomType.getId());
         res.setRoomTypeName(roomType.getName());
         res.setCheckInDate(checkIn);

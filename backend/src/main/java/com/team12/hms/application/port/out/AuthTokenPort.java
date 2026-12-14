@@ -10,4 +10,5 @@ public interface AuthTokenPort {
     void saveToken(AuthToken token);
     Optional<AuthToken> findValidToken(UUID token, Instant now);
     void deleteToken(UUID token);
+    void revokeUserTokens(UUID userId);
 }
