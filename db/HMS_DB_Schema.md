@@ -5,6 +5,7 @@ Lược đồ CSDL của Hệ thống Quản lý Khách sạn (SUT đồ án SE1
 File đi kèm:
 - `db/migration/V1__init_schema.sql`: tạo lược đồ (Flyway).
 - `db/migration/V2__seed_data.sql`: dữ liệu mẫu theo Phụ lục BR v1.2.
+- `db/migration/V3__user_profile.sql` bổ sung ba cột tùy chọn cho `users` gồm `full_name` (100 ký tự), `email` (254 ký tự) và `phone` (30 ký tự). Tài khoản cũ vẫn đăng nhập bằng username.
 - `db/test/test_constraints.sql`: bộ kiểm thử ràng buộc. Mỗi case bị chặn phải bị chặn **đúng ràng buộc mong đợi**.
 - Bản v1 (16 bảng, PK BIGINT) lưu nguyên trạng ở `db/original_v1/`.
 
@@ -52,6 +53,9 @@ erDiagram
     users {
         uuid user_id PK
         varchar username UK
+        varchar full_name
+        varchar email
+        varchar phone
         varchar password_hash
         varchar role
         boolean active

@@ -36,6 +36,40 @@ components:
         trả 422 (BR-90, BR-91).
 
   schemas:
+    UserProfile:
+      type: object
+      description: Các trường hồ sơ tùy chọn. Giá trị chỉ chứa khoảng trắng được xem như bỏ trống.
+      properties:
+        fullName: { type: string, maxLength: 100, nullable: true }
+        email: { type: string, format: email, maxLength: 254, nullable: true }
+        phone: { type: string, maxLength: 30, nullable: true }
+
+    UserRole:
+      type: string
+      enum: [ADMIN, MANAGER, RECEPTIONIST, HOUSEKEEPER]
+
+    CreateUserRequest:
+      allOf:
+        - $ref: '#/components/schemas/UserProfile'
+        - type: object
+          required: [username, password, role]
+          properties:
+            username: { type: string, pattern: '^[A-Za-z0-9._]{4,30}$' }
+            password: { type: string, format: password, writeOnly: true, minLength: 8, maxLength: 64 }
+            role: { $ref: '#/components/schemas/UserRole' }
+
+    UserDto:
+      description: Khi chưa có họ tên, fullName trả về tên đăng nhập.
+      allOf:
+        - $ref: '#/components/schemas/UserProfile'
+        - type: object
+          required: [id, username, fullName, role, active]
+          properties:
+            id: { type: string, format: uuid }
+            username: { type: string }
+            role: { $ref: '#/components/schemas/UserRole' }
+            active: { type: boolean }
+
     RoomStatusEnum:
       type: string
       enum: [AVAILABLE, RESERVED, OCCUPIED, CLEANING, OUT_OF_SERVICE]
@@ -98,6 +132,14 @@ paths:
       responses:
         '200':
           description: Đăng nhập thành công, trả về opaque token và thông tin người dùng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties:
+                  token: { type: string }
+                  user: { $ref: '#/components/schemas/UserDto' }
         '401':
           description: Sai thông tin đăng nhập, tài khoản bị khóa 15 phút hoặc bị vô hiệu hóa
 
@@ -116,6 +158,9 @@ paths:
       responses:
         '200':
           description: Thông tin user hiện hành
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '401':
           description: Token thiếu, hết hạn hoặc đã bị thu hồi
 
@@ -125,19 +170,32 @@ paths:
       responses:
         '200':
           description: Danh sách users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/UserDto' }
         '403':
           description: Chỉ ADMIN được xem danh sách người dùng
     post:
       summary: Tạo mới tài khoản người dùng [F01 - BR-93, BR-94]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
       responses:
         '201':
           description: Tạo tài khoản thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '400':
           description: Nội dung JSON hoặc tham số sai định dạng
         '403':
           description: Chỉ ADMIN được tạo tài khoản
         '422':
-          description: Lỗi dữ liệu đầu vào (tên trùng, mật khẩu yếu)
+          description: Tên đăng nhập trùng, mật khẩu, vai trò hoặc hồ sơ không hợp lệ
 
   /auth/users/{id}:
     put:
@@ -155,12 +213,13 @@ paths:
               type: object
               required: [role]
               properties:
-                role:
-                  type: string
-                  enum: [ADMIN, MANAGER, RECEPTIONIST, HOUSEKEEPER]
+                role: { $ref: '#/components/schemas/UserRole' }
       responses:
         '200':
           description: Cập nhật thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '400':
           description: ID hoặc nội dung JSON sai định dạng
         '404':
@@ -214,6 +273,9 @@ paths:
       responses:
         '200':
           description: Cập nhật trạng thái active thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '400':
           description: ID sai định dạng UUID
         '409':
