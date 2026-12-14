@@ -131,6 +131,36 @@ class IdempotencyPayloadCodecTest {
     }
 
     @Test
+    @DisplayName("Giải mã được JSON đã bị PostgreSQL JSONB chuẩn hóa khoảng trắng")
+    void decodesJsonWhitespaceNormalizedByJsonb() {
+        UUID id = UUID.fromString("55555555-5555-5555-5555-555555555555");
+        PricingSnapshot snap = new PricingSnapshot(
+            BigDecimal.valueOf(800_000), Set.of(MonthDay.of(1, 1)),
+            null, null, null, null, null, null, null,
+            BigDecimal.valueOf(30), BigDecimal.valueOf(5), BigDecimal.valueOf(10));
+        Reservation original = Reservation.reconstitute(
+            id, BookingType.HOURLY, UUID.randomUUID(), null, UUID.randomUUID(),
+            ReservationStatus.CONFIRMED, new GuestInfo("Trần Thị Bích", "0909876543", null), false, 2, 0, 0,
+            LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 10), LocalTime.of(10, 0), 3,
+            BigDecimal.valueOf(72_000), BigDecimal.valueOf(72_000), false,
+            snap, Instant.parse("2026-04-10T01:00:00Z"), null, null, null, null, 1L);
+
+        String compact = IdempotencyPayloadCodec.encodeReservation(original);
+        // JSONB trả về {"k": "v", "k2": null}: có khoảng trắng sau dấu hai chấm và dấu phẩy
+        String jsonb = compact.replace("\":", "\": ").replace(",\"", ", \"").replace("{", "{ ").replace("}", " }");
+
+        Reservation decoded = IdempotencyPayloadCodec.decodeReservation(jsonb);
+
+        assertEquals(original.getId(), decoded.getId());
+        assertEquals(original.getGuest(), decoded.getGuest());
+        assertNull(decoded.getGuest().guestEmail());
+        assertEquals(original.getSnapshot(), decoded.getSnapshot());
+        assertEquals(original.getDepositPaid(), decoded.getDepositPaid());
+        assertNull(decoded.getCancelledAt());
+        assertEquals(1L, decoded.getVersion());
+    }
+
+    @Test
     @DisplayName("Round-trip CreateStep2Data, CancelStep2Data, RescheduleStep2Data và InvoiceDraft so từng trường")
     void roundTripStep2PayloadsAndInvoiceDraft() {
         PricingSnapshot snap = new PricingSnapshot(
