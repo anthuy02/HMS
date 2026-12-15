@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { useMockApi } from '../../../api/config';
 
 export const LoginPage: React.FC = () => {
-  const [username, setUsername] = useState(useMockApi ? 'admin01' : '');
-  const [password, setPassword] = useState(useMockApi ? 'Hotel@2026' : '');
+  const [username, setUsername] = useState('admin01');
+  const [password, setPassword] = useState('Hotel@2026');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const state = location.state as { from?: { pathname: string; search: string; hash: string }; sessionExpired?: boolean } | null;
-  const from = state?.from ?? '/overview';
+  const from = (location.state as any)?.from?.pathname || '/overview';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,14 +41,12 @@ export const LoginPage: React.FC = () => {
         justifyContent: 'center',
         backgroundColor: '#f8f5ec',
         padding: '24px',
-        boxSizing: 'border-box',
         fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <div
         style={{
           width: '100%',
-          boxSizing: 'border-box',
           maxWidth: '460px',
           backgroundColor: '#ffffff',
           borderRadius: '16px',
@@ -120,7 +116,6 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        {state?.sessionExpired && <p role="status">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</p>}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
@@ -194,7 +189,7 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        {useMockApi && <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid #ebd9c8' }}>
+        <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid #ebd9c8' }}>
           <p style={{ fontSize: '12px', fontWeight: 600, color: '#95785c', marginBottom: '10px', textAlign: 'center' }}>
             Tài khoản mẫu đăng nhập nhanh:
           </p>
@@ -227,7 +222,7 @@ export const LoginPage: React.FC = () => {
               </button>
             ))}
           </div>
-        </div>}
+        </div>
       </div>
     </div>
   );

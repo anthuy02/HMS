@@ -1,9 +1,7 @@
-import { useMockApi } from '../../../api/config';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { renderQueryState } from '../../../components/common/queryState';
 import { billingService } from '../../../api/services/billing.service';
 import { Invoice } from '../../../types/billing.types';
 import { InvoicePrintView } from '../components/InvoicePrintView';
@@ -260,15 +258,13 @@ export const BillingLedgerPage: React.FC = () => {
     };
   }, [activeMenuId]);
 
-  const invoicesQuery = useQuery({
+  const { data: dbInvoices = [] } = useQuery({
     queryKey: ['invoices'],
     queryFn: billingService.getInvoices,
   });
-  const { data: dbInvoices = [] } = invoicesQuery;
 
   // Merge DB and Figma default invoices
   const allInvoices = useMemo<LedgerInvoice[]>(() => {
-    if (!useMockApi) return dbInvoices;
     if (dbInvoices.length > 0) {
       const merged: LedgerInvoice[] = [...dbInvoices];
       // ensure we have standard figma invoices if not in DB
@@ -573,9 +569,6 @@ export const BillingLedgerPage: React.FC = () => {
     },
   ];
 
-  const queryState = renderQueryState(invoicesQuery);
-  if (queryState) return queryState;
-
   if (printingInvoice) {
     return (
       <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
@@ -676,7 +669,7 @@ export const BillingLedgerPage: React.FC = () => {
         currentPage={currentPage}
         onPageChange={setCurrentPage}
         itemLabel="hóa đơn"
-        emptyMessage={allInvoices.length ? "Không tìm thấy hóa đơn phù hợp." : "Chưa có hóa đơn."}
+        emptyMessage="Không tìm thấy hóa đơn phù hợp."
       />
 
       {/* Edit Invoice Modal (Chỉnh sửa chiết khấu) */}

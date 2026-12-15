@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { renderQueryState } from '../../../components/common/queryState';
 import { useNavigate } from 'react-router-dom';
 import { CreditCard, DoorOpen, XCircle } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
@@ -39,17 +38,15 @@ export const ReservationListPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
 
   // Queries
-  const reservationsQuery = useQuery({
+  const { data: reservations = [] } = useQuery({
     queryKey: ['reservations'],
     queryFn: reservationService.getReservations,
   });
-  const { data: reservations = [] } = reservationsQuery;
 
-  const roomsQuery = useQuery({
+  const { data: rooms = [] } = useQuery({
     queryKey: ['rooms'],
     queryFn: roomService.getRooms,
   });
-  const { data: rooms = [] } = roomsQuery;
 
   // Action Handlers
   const handleCancel = async () => {
@@ -287,9 +284,6 @@ export const ReservationListPage: React.FC = () => {
     if (!amount) return '0';
     return amount.toLocaleString('vi-VN');
   };
-
-  const queryState = renderQueryState(reservationsQuery, roomsQuery);
-  if (queryState) return queryState;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -590,7 +584,9 @@ export const ReservationListPage: React.FC = () => {
           onChange={(e) => setRoomTypeFilter(e.target.value)}
           options={[
             { value: 'ALL', label: 'Tất cả loại phòng' },
-            ...Array.from(new Set(rooms.map((room) => room.type)), (type) => ({ value: type, label: type })),
+            { value: 'STANDARD', label: 'STANDARD' },
+            { value: 'DELUXE', label: 'DELUXE' },
+            { value: 'SUITE', label: 'SUITE' },
           ]}
         />
 
@@ -680,7 +676,7 @@ export const ReservationListPage: React.FC = () => {
               {paginatedReservations.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#8c7a6b', fontSize: '13px' }}>
-                    {reservations.length ? 'Không tìm thấy đơn đặt phòng nào phù hợp với bộ lọc.' : 'Chưa có đơn đặt phòng.'}
+                    Không tìm thấy đơn đặt phòng nào phù hợp với bộ lọc.
                   </td>
                 </tr>
               ) : (
@@ -729,7 +725,7 @@ export const ReservationListPage: React.FC = () => {
 
                       {/* 6. Tổng tiền */}
                       <td style={{ padding: '14px 16px', fontWeight: 700, color: '#482e24', fontSize: '13.5px' }}>
-                        {formatPrice(r.totalPrice ?? (r.snapNightlyRate * 2))}
+                        {formatPrice(r.totalPrice || (r.snapNightlyRate * 2))}
                       </td>
 
                       {/* 7. Trạng thái */}
@@ -870,7 +866,6 @@ export const ReservationListPage: React.FC = () => {
       {/* Modal 1: Tạo / Chỉnh sửa đặt phòng (Figma SCR-RES-02) */}
       {(isBookingModalOpen || editingReservation) && (
         <BookingForm
-          rooms={rooms}
           isOpen={Boolean(isBookingModalOpen || editingReservation)}
           initialReservation={editingReservation}
           onClose={() => {

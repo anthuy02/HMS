@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { renderQueryState } from '../../../components/common/queryState';
 import { Save, KeyRound, ShieldCheck, RotateCcw, CheckCircle2, XCircle } from 'lucide-react';
 import { systemConfigService } from '../../../api/services/systemConfig.service';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -90,11 +89,10 @@ export const SystemSettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const configQuery = useQuery({
+  const { data: config } = useQuery({
     queryKey: ['system-config'],
     queryFn: systemConfigService.getConfig,
   });
-  const { data: config } = configQuery;
 
   useEffect(() => {
     if (config) {
@@ -153,9 +151,6 @@ export const SystemSettingsPage: React.FC = () => {
   const handleLogoChange = () => {
     alert('Vui lòng chọn file hình ảnh logo khách sạn mới (.png, .svg, .jpg, max 2MB)');
   };
-
-  const queryState = renderQueryState(configQuery);
-  if (queryState) return queryState;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>

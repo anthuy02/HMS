@@ -1,25 +1,15 @@
-import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Reservation, AvailabilityQuery } from '../../types/reservation.types';
 import { Room } from '../../types/room.types';
 
-type ReservationResponse = Omit<Reservation, 'guestInfo' | 'roomType'> & {
-  guestName: string;
-  guestPhone: string;
-  guestEmail?: string;
-  roomTypeName: string;
-};
+const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export const reservationService = {
   getReservations: async (): Promise<Reservation[]> => {
     if (isMock) return mockHandlers.getReservations();
-    const { data } = await axiosClient.get<ReservationResponse[]>('/reservations');
-    return data.map(({ guestName, guestPhone, guestEmail, roomTypeName, ...reservation }) => ({
-      ...reservation,
-      guestInfo: { fullName: guestName, phone: guestPhone, email: guestEmail },
-      roomType: roomTypeName,
-    }));
+    const res = await axiosClient.get<Reservation[]>('/reservations');
+    return res.data;
   },
 
   checkAvailability: async (query: AvailabilityQuery): Promise<Room[]> => {

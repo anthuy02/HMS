@@ -1,5 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect } from 'react';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -27,62 +26,29 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   closeOnBackdrop = true,
 }) => {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const subtitleId = useId();
-
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isOpen || !dialog) return;
-    const opener = document.activeElement;
-    dialog.showModal();
-    return () => {
-      if (dialog.open) dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
     };
-  }, [isOpen]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return createPortal(
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={titleId}
-      aria-describedby={subtitle ? subtitleId : undefined}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+  return (
+    <div
       className="hms-modal-backdrop"
-      onKeyDown={(event) => {
-        if (event.key !== 'Tab' || event.defaultPrevented) return;
-        const elements = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-          'button, a[href], input, select, textarea, [tabindex]',
-        )).filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length > 0);
-        const first = elements[0];
-        const last = elements[elements.length - 1];
-        if (event.shiftKey && document.activeElement === first && last) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last && first) {
-          event.preventDefault();
-          first.focus();
-        }
-      }}
       onClick={() => {
         if (closeOnBackdrop) onClose();
       }}
       style={{
         position: 'fixed',
         inset: 0,
-        margin: 0,
-        border: 0,
-        width: '100%',
-        height: '100%',
-        maxWidth: 'none',
-        maxHeight: 'none',
         backgroundColor: 'rgba(48, 25, 16, 0.48)',
         backdropFilter: 'blur(3px)',
+        display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 1000,
@@ -92,6 +58,8 @@ export const Modal: React.FC<ModalProps> = ({
       <div
         className="hms-modal-panel"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
         style={{
           backgroundColor: '#fdfbf7',
           borderRadius: '16px',
@@ -120,7 +88,6 @@ export const Modal: React.FC<ModalProps> = ({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h3
-                id={titleId}
                 style={{
                   fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
                   fontSize: '21px',
@@ -152,7 +119,6 @@ export const Modal: React.FC<ModalProps> = ({
             </div>
             {subtitle && (
               <p
-                id={subtitleId}
                 style={{
                   fontSize: '12.5px',
                   color: '#786c65',
@@ -222,7 +188,6 @@ export const Modal: React.FC<ModalProps> = ({
               backgroundColor: '#faf6ef',
               display: 'flex',
               justifyContent: 'flex-end',
-              flexWrap: 'wrap',
               alignItems: 'center',
               gap: '10px',
             }}
@@ -231,8 +196,7 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
         )}
       </div>
-    </dialog>,
-    document.body
+    </div>
   );
 };
 

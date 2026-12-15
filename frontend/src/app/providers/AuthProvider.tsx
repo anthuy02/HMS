@@ -1,16 +1,12 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, Role, LoginCredentials } from '../../types/rbac.types';
 import { authService } from '../../api/services/auth.service';
-import { useMockApi } from '../../api/config';
-import { clearStoredSession, SESSION_EXPIRED_EVENT } from '../../api/session';
-import { useQueryClient } from '@tanstack/react-query';
 
 interface AuthContextType {
   user: User | null;
   role: Role | null;
   token: string | null;
   isAuthenticated: boolean;
-  sessionExpired: boolean;
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => void;
   hasRole: (allowedRoles: Role[]) => boolean;
@@ -32,8 +28,6 @@ const DEFAULT_MOCK_USER: User = {
 const DEFAULT_MOCK_TOKEN = 'mock-token-admin01';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const queryClient = useQueryClient();
-  const [sessionExpired, setSessionExpired] = useState(false);
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('currentUser');
     if (saved) {
@@ -44,7 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     // Auto-login default admin in mock mode
-    if (useMockApi) {
+    if (import.meta.env.VITE_USE_MOCK !== 'false') {
       localStorage.setItem('currentUser', JSON.stringify(DEFAULT_MOCK_USER));
       localStorage.setItem('token', DEFAULT_MOCK_TOKEN);
       return DEFAULT_MOCK_USER;
@@ -54,37 +48,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(() => {
     const saved = localStorage.getItem('token');
     if (saved) return saved;
-    if (useMockApi) return DEFAULT_MOCK_TOKEN;
+    if (import.meta.env.VITE_USE_MOCK !== 'false') return DEFAULT_MOCK_TOKEN;
     return null;
   });
 
-  useEffect(() => {
-    const expireSession = () => {
-      setSessionExpired(true);
-      setUser(null);
-      setToken(null);
-      queryClient.clear();
-    };
-    const handleStorage = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage || !token) return;
-      if (event.key === 'token' || event.key === 'currentUser' || event.key === null) {
-        if (localStorage.getItem('token') !== token || !localStorage.getItem('currentUser')) {
-          expireSession();
-        }
-      }
-    };
-    window.addEventListener(SESSION_EXPIRED_EVENT, expireSession);
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener(SESSION_EXPIRED_EVENT, expireSession);
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, [queryClient, token]);
-
   const login = async (credentials: LoginCredentials) => {
     const res = await authService.login(credentials);
-    setSessionExpired(false);
-    queryClient.clear();
     localStorage.setItem('currentUser', JSON.stringify(res.user));
     localStorage.setItem('token', res.token);
     setUser(res.user);
@@ -92,8 +61,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    clearStoredSession();
-    queryClient.clear();
+    localStorage.removeItem('token');
+    localStorage.removeItem('currentUser');
     setUser(null);
     setToken(null);
   };
@@ -104,7 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchRole = (newRole: Role) => {
-    if (!user || user.role === 'HOUSEKEEPER' || !useMockApi) return;
+    if (!user || user.role === 'HOUSEKEEPER' || import.meta.env.VITE_USE_MOCK === 'false') return;
     const updated = { ...user, role: newRole };
     setUser(updated);
     localStorage.setItem('currentUser', JSON.stringify(updated));
@@ -117,7 +86,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: user ? user.role : null,
         token,
         isAuthenticated: !!token && !!user,
-        sessionExpired,
         login,
         logout,
         hasRole,

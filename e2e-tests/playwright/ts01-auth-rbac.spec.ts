@@ -5,43 +5,6 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
     await page.goto('/login');
   });
 
-  test('Chọn vai trò trong hộp thoại thêm nhân viên', async ({ page }) => {
-    await page.goto('/users');
-    await page.getByRole('button', { name: 'Thêm nhân viên' }).click();
-    const modal = page.getByRole('dialog', { name: 'Thêm nhân viên mới' });
-    const role = modal.getByRole('button', { name: 'Lễ tân' });
-    await role.click();
-    await page.keyboard.press('Escape');
-    await expect(modal).toBeVisible();
-    await expect(modal.getByRole('listbox')).toBeHidden();
-    await role.click();
-    await modal.getByRole('option', { name: 'Quản lý' }).click();
-    await expect(modal.getByRole('button', { name: 'Quản lý' })).toBeVisible();
-  });
-
-  test('Menu tự đóng khi chuyển qua chiều rộng desktop', async ({ page }) => {
-    await page.setViewportSize({ width: 767, height: 800 });
-    await page.goto('/rooms');
-    await page.getByRole('button', { name: 'Mở menu điều hướng' }).click();
-    const menu = page.getByRole('dialog', { name: 'Menu điều hướng' });
-    await expect(menu).toBeVisible();
-    await page.setViewportSize({ width: 768, height: 800 });
-    await expect(menu).toBeHidden();
-    await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    await expect(page.getByRole('dialog', { name: 'Thêm phòng mới' })).toBeVisible();
-  });
-
-  test('Đăng xuất ở tab khác kết thúc phiên đang mở', async ({ page, context }) => {
-    await page.goto('/users');
-    const otherTab = await context.newPage();
-    await otherTab.goto('/users');
-    await expect(otherTab.getByRole('heading', { name: 'Quản lý nhân viên' })).toBeVisible();
-    await page.locator('.hms-navbar').getByRole('button', { name: /Quản trị viên/ }).click();
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(otherTab).toHaveURL(/\/login$/);
-    await expect(otherTab.getByRole('status')).toContainText('Phiên đăng nhập đã hết hạn');
-  });
-
   test('TC_AUTH_01: ADMIN (admin01) đăng nhập thành công và truy cập được Quản trị hệ thống & Người dùng (/users, /system-settings)', async ({ page }) => {
     await page.fill('input[name="username"]', 'admin01');
     await page.fill('input[type="password"]', 'Hotel@2026');

@@ -1,21 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { BedDouble } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import { useMockApi } from '../../../api/config';
-import { renderQueryState } from '../../../components/common/queryState';
-import { Room } from '../../../types/room.types';
-import { roomService, roomTypesQuery } from '../../../api/services/room.service';
+import { Room, RoomType } from '../../../types/room.types';
+import { roomService } from '../../../api/services/room.service';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
-
-const mockRoomTypes = [
-  { id: 'STANDARD', name: 'Standard - Tiêu chuẩn', baseNightlyRate: 1000000, maxCapacity: 2 },
-  { id: 'DELUXE', name: 'Deluxe - Cao cấp', baseNightlyRate: 1500000, maxCapacity: 3 },
-  { id: 'SUITE', name: 'Suite - Hoàng gia', baseNightlyRate: 2500000, maxCapacity: 4 },
-];
 
 interface RoomFormModalProps {
   isOpen: boolean;
@@ -27,17 +18,13 @@ interface RoomFormModalProps {
 export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onClose, onSuccess }) => {
   const { user } = useAuth();
   const { notify } = useNotification();
-  const currentRole = user?.role ?? 'RECEPTIONIST';
+  const currentRole = user?.role || 'ADMIN';
   const canEditRoom = currentRole === 'MANAGER' || currentRole === 'ADMIN';
   const isCreate = !room;
-  const typesQuery = useQuery({
-    ...roomTypesQuery,
-    enabled: isOpen && isCreate && !useMockApi,
-  });
 
   const [roomNumber, setRoomNumber] = useState('');
   const [floor, setFloor] = useState(1);
-  const [typeId, setTypeId] = useState('');
+  const [type, setType] = useState<RoomType>('STANDARD');
   const [pricePerNight, setPricePerNight] = useState(1000000);
   const [maxCapacity, setMaxCapacity] = useState(2);
   const [description, setDescription] = useState('');
@@ -45,29 +32,24 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setError('');
     if (room) {
       setRoomNumber(room.roomNumber);
       setFloor(room.floor);
+      setType(room.type);
       setPricePerNight(room.pricePerNight);
       setMaxCapacity(room.maxCapacity);
       setDescription(room.description || '');
     } else {
       setRoomNumber('');
       setFloor(1);
-      setTypeId('');
+      setType('STANDARD');
       setPricePerNight(1000000);
       setMaxCapacity(2);
       setDescription('');
     }
   }, [room, isOpen]);
 
-  if (!isOpen || (!useMockApi && room)) return null;
-
-  const roomTypes = useMockApi ? mockRoomTypes : typesQuery.data ?? [];
-  const selectedType = roomTypes.find((item) => item.id === typeId) ?? roomTypes[0];
-  const typeState = !useMockApi && renderQueryState(typesQuery);
-  const canSubmit = useMockApi || Boolean(selectedType && !typeState);
+  if (!isOpen) return null;
 
   const hasChanges =
     isCreate ||
@@ -82,8 +64,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
     e.preventDefault();
     setError('');
 
-    if (!canSubmit) return;
-    if (!canEditRoom) {
+    if (!isCreate && !canEditRoom) {
       setError('Chỉ có ADMIN hoặc MANAGER mới được quyền chỉnh sửa thông tin phòng.');
       return;
     }
@@ -91,22 +72,19 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
     setLoading(true);
     try {
       if (isCreate) {
-        if (!selectedType) return;
-        const typeName = useMockApi ? selectedType.id : selectedType.name;
         await roomService.createRoom(
           {
             roomNumber: roomNumber.trim(),
             floor: Number(floor),
-            type: typeName,
-            pricePerNight: useMockApi ? pricePerNight : selectedType.baseNightlyRate,
-            maxCapacity: useMockApi ? maxCapacity : selectedType.maxCapacity,
+            type,
+            pricePerNight: Number(pricePerNight),
+            maxCapacity: Number(maxCapacity),
             status: 'AVAILABLE',
             description: description.trim(),
           },
-          currentRole,
-          selectedType.id
+          currentRole
         );
-        notify({ title: 'Thêm phòng thành công', message: `Đã tạo Phòng ${roomNumber.trim()} - ${typeName}.`, type: 'success', addToCenter: true });
+        notify({ title: 'Thêm phòng thành công', message: `Đã tạo Phòng ${roomNumber.trim()} - ${type}.`, type: 'success', addToCenter: true });
       } else if (room) {
         await roomService.updateRoom(
           room.id,
@@ -133,7 +111,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
       onClose={onClose}
       title={isCreate ? 'Thêm phòng mới' : `Chỉnh sửa phòng ${room?.roomNumber}`}
       badge={isCreate ? 'CREATE ROOM' : 'EDIT ROOM'}
-      subtitle={isCreate ? 'Nhập số phòng và chọn hạng phòng' : `Loại phòng hiện tại: ${room?.type}`}
+      subtitle={isCreate ? 'Nhập thông tin cơ sở buồng phòng và bảng giá' : `Loại phòng hiện tại: ${room?.type}`}
       maxWidth="500px"
       footer={
         <>
@@ -141,7 +119,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
             Hủy
           </Button>
           {(isCreate || canEditRoom) && (
-            <Button type="submit" form="room-form-modal" variant="primary" isLoading={loading} disabled={loading || !canSubmit || !hasChanges}>
+            <Button type="submit" form="room-form-modal" variant="primary" isLoading={loading} disabled={loading || (!isCreate && !hasChanges)}>
               {isCreate ? 'Tạo phòng mới' : 'Lưu thay đổi'}
             </Button>
           )}
@@ -184,41 +162,48 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
       <form id="room-form-modal" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         {isCreate && (
           <ModalSection title="Thông tin phòng mới" icon={<BedDouble size={14} color="#5c4638" />}>
-            <div style={{ display: 'grid', gridTemplateColumns: useMockApi ? '1fr 1fr' : '1fr', gap: '12px', marginBottom: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
               <LuxuryInput
                 label="Số phòng"
                 requiredMark
                 required
                 placeholder="Ví dụ: 104, 203..."
-                maxLength={10}
-                pattern="[A-Za-z0-9]+"
                 value={roomNumber}
                 onChange={(e) => setRoomNumber(e.target.value)}
               />
-              {useMockApi && <LuxuryInput
+              <LuxuryInput
                 label="Tầng"
                 type="number"
                 min={1}
                 max={20}
                 value={floor}
                 onChange={(e) => setFloor(Number(e.target.value))}
-              />}
+              />
             </div>
 
-            {typeState || (roomTypes.length ? (
-              <LuxurySelect
-                label="Hạng phòng"
-                value={selectedType?.id ?? ''}
-                onChange={(e) => {
-                  const next = roomTypes.find((item) => item.id === e.target.value);
-                  if (!next) return;
-                  setTypeId(next.id);
-                  setPricePerNight(next.baseNightlyRate);
-                  setMaxCapacity(next.maxCapacity);
-                }}
-                options={roomTypes.map((item) => ({ value: item.id, label: item.name }))}
-              />
-            ) : <p role="status">Chưa có hạng phòng để tạo phòng.</p>)}
+            <LuxurySelect
+              label="Hạng phòng"
+              value={type}
+              onChange={(e) => {
+                const t = e.target.value as RoomType;
+                setType(t);
+                if (t === 'STANDARD') {
+                  setPricePerNight(1000000);
+                  setMaxCapacity(2);
+                } else if (t === 'DELUXE') {
+                  setPricePerNight(1500000);
+                  setMaxCapacity(3);
+                } else if (t === 'SUITE') {
+                  setPricePerNight(2500000);
+                  setMaxCapacity(4);
+                }
+              }}
+              options={[
+                { value: 'STANDARD', label: 'Standard - Tiêu chuẩn' },
+                { value: 'DELUXE', label: 'Deluxe - Cao cấp' },
+                { value: 'SUITE', label: 'Suite - Hoàng gia' },
+              ]}
+            />
           </ModalSection>
         )}
 
@@ -230,8 +215,8 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
               step={50000}
               min={100000}
               required
-              disabled={!useMockApi || !canEditRoom}
-              value={useMockApi ? pricePerNight : selectedType?.baseNightlyRate ?? ''}
+              disabled={!isCreate && !canEditRoom}
+              value={pricePerNight}
               onChange={(e) => setPricePerNight(Number(e.target.value))}
             />
             <LuxuryInput
@@ -240,14 +225,14 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
               min={1}
               max={6}
               required
-              disabled={!useMockApi || !canEditRoom}
-              value={useMockApi ? maxCapacity : selectedType?.maxCapacity ?? ''}
+              disabled={!isCreate && !canEditRoom}
+              value={maxCapacity}
               onChange={(e) => setMaxCapacity(Number(e.target.value))}
             />
           </div>
         </ModalSection>
 
-        {useMockApi && <div>
+        <div>
           <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
             Mô tả &amp; Tiện nghi phòng
           </label>
@@ -270,7 +255,7 @@ export const RoomFormModal: React.FC<RoomFormModalProps> = ({ isOpen, room, onCl
               resize: 'none',
             }}
           />
-        </div>}
+        </div>
       </form>
     </Modal>
   );

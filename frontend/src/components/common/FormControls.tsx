@@ -158,11 +158,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
+      if (e.key === 'Escape') setOpen(false);
     };
     const handleScrollOrResize = () => updateMenuPosition();
 
@@ -330,7 +326,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
               );
             })}
           </div>,
-          triggerRef.current?.closest('dialog[open]') ?? document.body
+          document.body
         )}
     </div>
   );

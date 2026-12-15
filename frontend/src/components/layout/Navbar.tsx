@@ -5,7 +5,6 @@ import { useAuth } from '../../app/providers/AuthProvider';
 import { useNotification, NotificationType } from '../../app/providers/NotificationProvider';
 import { Role } from '../../types/rbac.types';
 import { LuxurySelect } from '../common/FormControls';
-import { useMockApi } from '../../api/config';
 
 const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'Quản trị viên',
@@ -36,7 +35,7 @@ function getNotifAccent(type: NotificationType): { border: string; badgeBg: stri
   }
 }
 
-export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton }) => {
+export const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const { user, role, logout, switchRole } = useAuth();
   const { notifications, unreadCount, markAsRead, markAllAsRead, clearRead, notify } = useNotification();
@@ -65,7 +64,7 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
 
   return (
     <header
-      className="no-print hms-navbar"
+      className="no-print"
       style={{
         height: '64px',
         backgroundColor: '#f8f5ec',
@@ -80,7 +79,6 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
         zIndex: 50,
       }}
     >
-      {menuButton}
       {isHousekeeper && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <div style={{
@@ -166,7 +164,7 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
                 position: 'absolute',
                 right: 0,
                 top: '48px',
-                width: 'min(360px, calc(100vw - 32px))',
+                width: '360px',
                 backgroundColor: '#fdfbf7',
                 border: '1px solid #e5ded3',
                 borderRadius: '14px',
@@ -487,7 +485,7 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
               </div>
 
               {/* Quick Role Switcher */}
-              {!isHousekeeper && useMockApi && <div style={{ marginBottom: '12px' }}>
+              {!isHousekeeper && import.meta.env.VITE_USE_MOCK !== 'false' && <div style={{ marginBottom: '12px' }}>
                 <LuxurySelect
                   label="Đổi vai trò thử nghiệm"
                   value={currentRole}

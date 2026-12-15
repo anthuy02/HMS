@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { renderQueryState } from '../../../components/common/queryState';
 import { FileSpreadsheet } from 'lucide-react';
 import { reportService } from '../../../api/services/report.service';
 import { SearchInput } from '../../../components/common/FormControls';
@@ -99,11 +98,10 @@ export const ExecutiveDashboardPage: React.FC = () => {
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('WEEK');
   const [customRange, setCustomRange] = useState<{ startDate: string; endDate: string } | null>(null);
 
-  const reportDataQuery = useQuery({
+  const { data: reportData } = useQuery({
     queryKey: ['executive-report'],
     queryFn: reportService.getRevenueReport,
   });
-  const { data: reportData } = reportDataQuery;
 
   const activeDataset = PERIOD_DATA[periodPreset];
   const activeRange = customRange || PRESET_RANGES[periodPreset];
@@ -130,9 +128,6 @@ export const ExecutiveDashboardPage: React.FC = () => {
       type: 'success',
     });
   };
-
-  const queryState = renderQueryState(reportDataQuery);
-  if (queryState) return queryState;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>

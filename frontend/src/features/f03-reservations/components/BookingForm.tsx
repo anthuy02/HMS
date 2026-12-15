@@ -1,17 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useMockApi } from '../../../api/config';
 import { User, Tag, Receipt, PlusCircle, CheckCircle2, Save } from 'lucide-react';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect, QuantityStepper } from '../../../components/common/FormControls';
 import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
 import { reservationService } from '../../../api/services/reservation.service';
+import { roomService } from '../../../api/services/room.service';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { BookingType, Reservation } from '../../../types/reservation.types';
 import { Room, RoomType } from '../../../types/room.types';
 
 export interface BookingFormProps {
-  rooms: Room[];
   isOpen?: boolean;
   initialReservation?: Reservation | null;
   onClose: () => void;
@@ -32,7 +31,6 @@ function addDaysISO(baseDate: string, days: number): string {
 }
 
 export const BookingForm: React.FC<BookingFormProps> = ({
-  rooms,
   isOpen = true,
   initialReservation = null,
   onClose,
@@ -51,7 +49,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
 
   // Booking config
   const [bookingType, setBookingType] = useState<BookingType>(initialReservation?.bookingType || 'NIGHTLY');
-  const [roomType, setRoomType] = useState<RoomType>(initialReservation?.roomType || (useMockApi ? 'DELUXE' : rooms[0]?.type || ''));
+  const [roomType, setRoomType] = useState<RoomType>(initialReservation?.roomType || 'DELUXE');
   const [roomQuantity, setRoomQuantity] = useState<number>(1);
   const [checkInDate, setCheckInDate] = useState(initialReservation?.checkInDate || today);
   const [checkOutDate, setCheckOutDate] = useState(
@@ -129,15 +127,34 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   }, [initialReservation, today, twoDaysLater]);
 
   // Rooms inventory for availability hint & rate
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const roomRates = useMemo(() => {
-    const rates = new Map(useMockApi ? Object.entries(DEFAULT_RATES) : []);
-    rooms.forEach((room) => {
-      if (room.pricePerNight > 0) rates.set(room.type, room.pricePerNight);
+  useEffect(() => {
+    roomService
+      .getRooms()
+      .then(setRooms)
+      .catch(() => {
+        // Fallback rates still work seamlessly
+      });
+  }, []);
+
+  const roomStats = useMemo(() => {
+    const map: Record<RoomType, { count: number; rate: number }> = {
+      STANDARD: { count: 0, rate: DEFAULT_RATES.STANDARD },
+      DELUXE: { count: 0, rate: DEFAULT_RATES.DELUXE },
+      SUITE: { count: 0, rate: DEFAULT_RATES.SUITE },
+    };
+    rooms.forEach((r) => {
+      if (r.status === 'AVAILABLE' || r.status === 'RESERVED') {
+        map[r.type].count += 1;
+      }
+      if (r.pricePerNight > 0) {
+        map[r.type].rate = r.pricePerNight;
+      }
     });
-    return rates;
+    return map;
   }, [rooms]);
 
   const nights = useMemo(() => {
@@ -149,7 +166,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   }, [bookingType, checkInDate, checkOutDate]);
 
   const pricing = useMemo(() => {
-    const unitRate = roomRates.get(roomType) ?? 0;
+    const unitRate = roomStats[roomType].rate;
     let singleRoomBase = 0;
     if (bookingType === 'NIGHTLY') {
       singleRoomBase = unitRate * nights;
@@ -182,7 +199,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       totalDiscount,
       depositRequired,
     };
-  }, [roomRates, roomType, bookingType, nights, hourlyDurationHours, roomQuantity, vipGuest, appliedVoucher]);
+  }, [roomStats, roomType, bookingType, nights, hourlyDurationHours, roomQuantity, vipGuest, appliedVoucher]);
 
   const handleApplyVoucher = () => {
     const code = voucherInput.trim().toUpperCase();
@@ -493,10 +510,20 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             requiredMark
             value={roomType}
             onChange={(e) => setRoomType(e.target.value as RoomType)}
-            options={Array.from(roomRates, ([value, rate]) => ({
-              value,
-              label: value + ' - ' + rate.toLocaleString('vi-VN') + 'đ/đêm',
-            }))}
+            options={[
+              {
+                value: 'STANDARD',
+                label: `Standard - ${roomStats.STANDARD.rate.toLocaleString('vi-VN')}đ/đêm`,
+              },
+              {
+                value: 'DELUXE',
+                label: `Deluxe - ${roomStats.DELUXE.rate.toLocaleString('vi-VN')}đ/đêm`,
+              },
+              {
+                value: 'SUITE',
+                label: `Suite - ${roomStats.SUITE.rate.toLocaleString('vi-VN')}đ/đêm`,
+              },
+            ]}
           />
 
           <LuxurySelect

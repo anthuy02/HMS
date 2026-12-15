@@ -1,43 +1,32 @@
-import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { LoginCredentials, AuthResponse, User } from '../../types/rbac.types';
 
-type ApiUser = Pick<User, 'id' | 'username' | 'fullName' | 'role'> &
-  Partial<Pick<User, 'email' | 'phone' | 'createdAt'>> & { active: boolean };
-
-const toUser = ({ active, email, phone, createdAt, ...user }: ApiUser): User => ({
-  ...user,
-  isActive: active,
-  email: email ?? '',
-  phone: phone ?? '',
-  createdAt: createdAt ?? '',
-});
+const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export const authService = {
   login: async (credentials: LoginCredentials): Promise<AuthResponse> => {
     if (isMock) return mockHandlers.login(credentials);
-    const { data } = await axiosClient.post<{ token: string; user: ApiUser }>('/auth/login', credentials);
-    return { token: data.token, user: toUser(data.user) };
+    const res = await axiosClient.post<AuthResponse>('/auth/login', credentials);
+    return res.data;
   },
 
   getUsers: async (): Promise<User[]> => {
     if (isMock) return mockHandlers.getUsers();
-    const res = await axiosClient.get<ApiUser[]>('/auth/users');
-    return res.data.map(toUser);
+    const res = await axiosClient.get<User[]>('/auth/users');
+    return res.data;
   },
 
   createUser: async (userData: Omit<User, 'id' | 'createdAt'> & { password?: string }): Promise<User> => {
     if (isMock) return mockHandlers.createUser(userData);
-    const { username, role, password } = userData;
-    const res = await axiosClient.post<ApiUser>('/auth/users', { username, role, password });
-    return toUser(res.data);
+    const res = await axiosClient.post<User>('/auth/users', userData);
+    return res.data;
   },
 
   toggleUserActive: async (userId: string, currentAdminId: string): Promise<User> => {
     if (isMock) return mockHandlers.toggleUserActive(userId, currentAdminId);
-    const res = await axiosClient.patch<ApiUser>(`/auth/users/${userId}/toggle-active`);
-    return toUser(res.data);
+    const res = await axiosClient.patch<User>(`/auth/users/${userId}/toggle-active`);
+    return res.data;
   },
 
   updateUser: async (userId: string, updateData: Partial<User>): Promise<User> => {
@@ -48,7 +37,7 @@ export const authService = {
       Object.assign(user, updateData);
       return user;
     }
-    const res = await axiosClient.put<ApiUser>(`/auth/users/${userId}`, { role: updateData.role });
-    return toUser(res.data);
+    const res = await axiosClient.put<User>(`/auth/users/${userId}`, updateData);
+    return res.data;
   },
 };

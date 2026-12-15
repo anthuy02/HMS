@@ -18,13 +18,6 @@ test.describe('TS02: Vòng đời Khách & Trạng thái Phòng (BR01 -> BR08, B
     await expect(page.getByText('Theo đêm', { exact: true })).toBeVisible();
     await expect(page.getByText('Theo giờ', { exact: true })).toBeVisible();
 
-    const booking = page.locator('dialog[open]');
-    await booking.locator('button[aria-haspopup="dialog"]').first().click();
-    const calendar = booking.getByRole('dialog', { name: 'Chọn ngày' });
-    await calendar.getByRole('button', { name: 'Hôm nay' }).click();
-    await expect(calendar).toBeHidden();
-    await expect(booking).toBeVisible();
-
     // 3. Đến Bàn lễ tân [F04] thực hiện nhận phòng / tra cứu số dư tạm tính
     await page.goto('/front-desk');
     await expect(page.locator('h1')).toContainText('Check-in / Check-out');
