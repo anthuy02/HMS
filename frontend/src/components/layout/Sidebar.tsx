@@ -1,32 +1,14 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { ConciergeBell } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
-
-interface SidebarMenuItem {
-  to: string;
-  label: string;
-  iconType: 'dashboard' | 'calendar' | 'door' | 'bed' | 'service' | 'users' | 'receipt' | 'chart' | 'settings' | 'broom';
-  roles: string[];
-}
+import { NAV_ITEMS } from '../../utils/rbac';
 
 export const Sidebar: React.FC<{ onNavigate?: () => void }> = ({ onNavigate }) => {
   const { user } = useAuth();
-  const currentRole = user?.role || 'ADMIN';
-  const isHousekeeper = currentRole === 'HOUSEKEEPER';
-  const location = useLocation();
-
-  const menuItems: SidebarMenuItem[] = [
-    { to: '/', label: 'Tổng quan', iconType: 'dashboard', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER'] },
-    { to: '/reservations', label: 'Đặt phòng', iconType: 'calendar', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
-    { to: '/front-desk', label: 'Check-in & Check-out', iconType: 'door', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
-    { to: '/rooms', label: 'Phòng', iconType: 'bed', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER'] },
-    { to: '/services', label: 'Dịch vụ', iconType: 'service', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
-    { to: '/users', label: 'Nhân viên', iconType: 'users', roles: ['ADMIN'] },
-    { to: '/billing', label: 'Hóa đơn / Quyết toán', iconType: 'receipt', roles: ['ADMIN', 'MANAGER', 'RECEPTIONIST'] },
-    { to: '/reports', label: 'Báo cáo', iconType: 'chart', roles: ['ADMIN', 'MANAGER'] },
-    { to: '/system-settings', label: 'Cài đặt', iconType: 'settings', roles: ['ADMIN'] },
-  ];
+  // G04/BR-79: chỉ hiển thị mục điều hướng mà vai trò hiện tại được phép truy cập.
+  const currentRole = user?.role;
+  const menuItems = NAV_ITEMS.filter((item) => currentRole && item.roles.includes(currentRole));
 
   const renderIcon = (type: string, isActive: boolean) => {
     const strokeColor = isActive ? '#ffffff' : '#ac9d8f';
@@ -235,54 +217,36 @@ export const Sidebar: React.FC<{ onNavigate?: () => void }> = ({ onNavigate }) =
           msOverflowStyle: 'none',
         }}
       >
-        {menuItems.map((item) => {
-          const isAllowed = item.roles.includes(currentRole);
-          const to = isHousekeeper && item.to === '/rooms' ? '/housekeeping' : item.to;
-          const isOverviewActive = item.to === '/' && (location.pathname === '/' || location.pathname === '/overview');
-          const content = (active: boolean) => (
-            <>
-              <span style={{ display: 'inline-flex', alignItems: 'center', width: '20px', justifyContent: 'center' }}>
-                {renderIcon(item.iconType, active)}
-              </span>
-              <span style={{ flex: 1 }}>{item.label}</span>
-            </>
-          );
-          const itemStyle = (active: boolean, allowed: boolean): React.CSSProperties => ({
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            padding: '10px 14px',
-            borderRadius: '10px',
-            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-            fontSize: '13.5px',
-            fontWeight: active ? 600 : 500,
-            textDecoration: 'none',
-            color: active ? '#ffffff' : allowed || isHousekeeper ? '#ac9d8f' : '#644d42',
-            backgroundColor: active ? '#5d3d32' : 'transparent',
-            transition: 'all 0.15s ease-in-out',
-            opacity: allowed ? 1 : isHousekeeper ? 0.8 : 0.4,
-            cursor: allowed ? 'pointer' : 'not-allowed',
-          });
-
-          if (isHousekeeper && to !== '/housekeeping') {
-            return (
-              <span key={item.to} role="link" aria-disabled="true" style={itemStyle(false, false)}>
-                {content(false)}
-              </span>
-            );
-          }
-
-          return (
-            <NavLink
-              onClick={onNavigate}
-              key={item.to}
-              to={to}
-              style={({ isActive }) => itemStyle(isActive || isOverviewActive, isAllowed)}
-            >
-              {({ isActive }) => content(isActive || isOverviewActive)}
-            </NavLink>
-          );
-        })}
+        {menuItems.map((item) => (
+          <NavLink
+            onClick={onNavigate}
+            key={item.to}
+            to={item.to}
+            style={({ isActive }) => ({
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+              fontSize: '13.5px',
+              fontWeight: isActive ? 600 : 500,
+              textDecoration: 'none',
+              color: isActive ? '#ffffff' : '#ac9d8f',
+              backgroundColor: isActive ? '#5d3d32' : 'transparent',
+              transition: 'all 0.15s ease-in-out',
+            })}
+          >
+            {({ isActive }) => (
+              <>
+                <span style={{ display: 'inline-flex', alignItems: 'center', width: '20px', justifyContent: 'center' }}>
+                  {renderIcon(item.iconType, isActive)}
+                </span>
+                <span style={{ flex: 1 }}>{item.label}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
       </nav>
 
       {/* 4. BOTTOM FOOTER */}

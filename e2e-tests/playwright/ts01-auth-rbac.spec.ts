@@ -79,9 +79,11 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
     await page.waitForURL((url) => !url.pathname.includes('/login'));
 
     await page.goto('/reports');
-    await expect(page).toHaveURL(/\/housekeeping$/);
-    await expect(page.getByRole('heading', { name: 'Công việc dọn phòng' })).toBeVisible();
-    await expect(page.locator('aside')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /Báo cáo/i })).toHaveCount(0);
+    // BR-77: đã đăng nhập nhưng thiếu quyền -> khối 403 tại URL cũ, không đá về /login
+    await expect(page).toHaveURL(/\/reports$/);
+    await expect(page.locator('h2')).toContainText('Truy cập Bị từ chối');
+    await expect(page.getByRole('button', { name: 'Về trang làm việc chính' })).toBeVisible();
+    // Menu chỉ còn mục được phép (Phòng, Nhiệm vụ dọn phòng)
+    await expect(page.locator('aside').first().getByRole('link')).toHaveCount(2);
   });
 });

@@ -2,9 +2,8 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, Role, LoginCredentials } from '../../types/rbac.types';
 import { authService } from '../../api/services/auth.service';
 import { useMockApi } from '../../api/config';
-import { clearStoredSession, SESSION_EXPIRED_EVENT } from '../../api/session';
+import { clearStoredSession, MOCK_LOGGED_OUT_KEY, SESSION_EXPIRED_EVENT } from '../../api/session';
 import { useQueryClient } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
 import { useNotification } from './NotificationProvider';
 
 interface AuthContextType {
@@ -13,8 +12,8 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   sessionExpired: boolean;
-  login: (credentials: LoginCredentials) => Promise<void>;
-  logout: () => void;
+  login: (credentials: LoginCredentials) => Promise<User>;
+  logout: () => Promise<void>;
   hasRole: (allowedRoles: Role[]) => boolean;
   switchRole: (newRole: Role) => void;
 }
@@ -46,8 +45,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // ignore
       }
     }
-    // Auto-login default admin in mock mode
-    if (useMockApi) {
+    // Auto-login default admin in mock mode (trừ khi đã đăng xuất/hết phiên chủ động)
+    if (useMockApi && !localStorage.getItem(MOCK_LOGGED_OUT_KEY)) {
       localStorage.setItem('currentUser', JSON.stringify(DEFAULT_MOCK_USER));
       localStorage.setItem('token', DEFAULT_MOCK_TOKEN);
       return DEFAULT_MOCK_USER;
@@ -57,7 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(() => {
     const saved = localStorage.getItem('token');
     if (saved) return saved;
-    if (useMockApi) return DEFAULT_MOCK_TOKEN;
+    if (useMockApi && !localStorage.getItem(MOCK_LOGGED_OUT_KEY)) return DEFAULT_MOCK_TOKEN;
     return null;
   });
 
@@ -88,22 +87,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await authService.login(credentials);
     setSessionExpired(false);
     queryClient.clear();
+    localStorage.removeItem(MOCK_LOGGED_OUT_KEY);
     localStorage.setItem('currentUser', JSON.stringify(res.user));
     localStorage.setItem('token', res.token);
     setUser(res.user);
     setToken(res.token);
+    return res.user;
   };
 
-  const logout = () => {
+  const logout = async () => {
     if (token) {
-      void authService.logout(token).catch((error) => {
-        if (isAxiosError(error) && error.response?.status === 401) return;
+      try {
+        // BR-73: thu hồi token trước khi xóa phiên ở client.
+        await authService.logout(token);
+      } catch {
         notify({
           title: 'Đã đăng xuất trên thiết bị này',
           message: 'Chưa xác nhận được việc thu hồi phiên trên máy chủ.',
           type: 'warning',
         });
-      });
+      }
     }
     if (localStorage.getItem('token') === token) clearStoredSession();
     queryClient.clear();
