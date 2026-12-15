@@ -1,11 +1,10 @@
+import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Room, CleaningTask } from '../../types/room.types';
 import { Invoice } from '../../types/billing.types';
 import { ServiceCatalogItem } from '../../types/systemConfig.types';
 import { Role } from '../../types/rbac.types';
-
-const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 type CatalogResponseItem = Omit<ServiceCatalogItem, 'category' | 'active'> & {
   category?: ServiceCatalogItem['category'];
