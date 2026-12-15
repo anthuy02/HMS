@@ -519,7 +519,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             onChange={(e) => setRoomType(e.target.value as RoomType)}
             options={Array.from(roomRates, ([value, rate]) => ({
               value,
-              label: value.charAt(0) + value.slice(1).toLowerCase() + ' - ' + rate.toLocaleString('vi-VN') + 'đ/đêm',
+              label: value + ' - ' + rate.toLocaleString('vi-VN') + 'đ/đêm',
             }))}
           />
 

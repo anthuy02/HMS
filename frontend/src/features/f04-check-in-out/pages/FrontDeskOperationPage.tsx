@@ -51,7 +51,9 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Search, Filter & Pagination state
   const searchQuery = searchParams.get('q') ?? '';
-  const selectedDate = searchParams.get('date') ?? '2026-10-28';
+  const selectedDate = searchParams.get('date') ?? (useMockApi
+    ? '2026-10-28'
+    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()));
   const updateFilter = (key: 'q' | 'date', value: string) => {
     const params = new URLSearchParams(searchParams);
     if (key === 'date' || value) params.set(key, value);
