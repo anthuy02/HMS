@@ -10,12 +10,12 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-  const { isAuthenticated, hasRole, sessionExpired } = useAuth();
+  const { isAuthenticated, hasRole, sessionExpired, manualLogout } = useAuth();
   const location = useLocation();
 
   // BR-77: kiểm tra đăng nhập (401 -> /login) trước, vai trò (403) sau.
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location, sessionExpired }} replace />;
+    return <Navigate to="/login" state={{ from: manualLogout ? undefined : location, sessionExpired }} replace />;
   }
 
   if (allowedRoles && !hasRole(allowedRoles)) {

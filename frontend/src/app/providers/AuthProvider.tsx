@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, Role, LoginCredentials } from '../../types/rbac.types';
 import { authService } from '../../api/services/auth.service';
 import { useMockApi } from '../../api/config';
-import { clearStoredSession, MOCK_LOGGED_OUT_KEY, SESSION_EXPIRED_EVENT } from '../../api/session';
+import { clearReturnTo, clearStoredSession, MOCK_LOGGED_OUT_KEY, SESSION_EXPIRED_EVENT } from '../../api/session';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNotification } from './NotificationProvider';
 
@@ -12,6 +12,8 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   sessionExpired: boolean;
+  /** true sau khi người dùng chủ động đăng xuất: không nhớ trang cũ cho lần đăng nhập sau. */
+  manualLogout: boolean;
   login: (credentials: LoginCredentials) => Promise<User>;
   logout: () => Promise<void>;
   hasRole: (allowedRoles: Role[]) => boolean;
@@ -36,6 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const queryClient = useQueryClient();
   const { notify } = useNotification();
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [manualLogout, setManualLogout] = useState(false);
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('currentUser');
     if (saved) {
@@ -86,6 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (credentials: LoginCredentials) => {
     const res = await authService.login(credentials);
     setSessionExpired(false);
+    setManualLogout(false);
     queryClient.clear();
     localStorage.removeItem(MOCK_LOGGED_OUT_KEY);
     localStorage.setItem('currentUser', JSON.stringify(res.user));
@@ -109,6 +113,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     if (localStorage.getItem('token') === token) clearStoredSession();
+    clearReturnTo();
+    setManualLogout(true);
     queryClient.clear();
     setUser(null);
     setToken(null);
@@ -134,6 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isAuthenticated: !!token && !!user,
         sessionExpired,
+        manualLogout,
         login,
         logout,
         hasRole,
