@@ -53,6 +53,10 @@ try {
   assert.equal(rooms.status(), 200, 'Rooms must be available through the proxy');
   const seededRoom = (await rooms.json()).find((room) => room.roomNumber === '101');
   assert.ok(seededRoom, 'Seeded room 101 must come from the API');
+  const directCleaning = await page.request.put(`/api/rooms/${seededRoom.id}`, {
+    headers, data: { status: 'CLEANING' },
+  });
+  assert.equal(directCleaning.status(), 409, 'A room cannot be moved to cleaning directly');
 
   // Exercise room creation and maintenance through the UI and the real API.
   await page.goto('/rooms');

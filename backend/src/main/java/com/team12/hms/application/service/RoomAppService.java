@@ -64,7 +64,7 @@ public class RoomAppService implements RoomUseCase {
         } else if ("AVAILABLE".equalsIgnoreCase(newStatus)) {
             room.returnToAvailable();
         } else if ("CLEANING".equalsIgnoreCase(newStatus)) {
-            room.setStatus(RoomStatus.CLEANING);
+            throw new IllegalStateTransitionException("[BR-65, BR-83] Phòng chỉ chuyển sang CLEANING khi check-out thành công.");
         } else if ("OCCUPIED".equalsIgnoreCase(newStatus)) {
             room.setStatus(RoomStatus.OCCUPIED);
         } else {

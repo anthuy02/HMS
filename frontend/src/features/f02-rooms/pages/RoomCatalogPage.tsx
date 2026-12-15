@@ -41,7 +41,6 @@ export const RoomCatalogPage: React.FC = () => {
   const [maintenanceRoom, setMaintenanceRoom] = useState<Room | null>(null);
   const [maintenanceReason, setMaintenanceReason] = useState('');
   const [returnTargetRoom, setReturnTargetRoom] = useState<Room | null>(null);
-  const [cleaningTargetRoom, setCleaningTargetRoom] = useState<Room | null>(null);
 
   useEffect(() => {
     if (!activeMenuRoomId) return;
@@ -148,24 +147,6 @@ export const RoomCatalogPage: React.FC = () => {
       notify({ title: 'Đã mở lại phòng', message: `Phòng ${rn} đã sẵn sàng đón khách.`, type: 'success' });
     } catch (err: any) {
       notify({ title: 'Lỗi khi mở lại phòng', message: err.message || 'Không thể mở lại phòng.', type: 'error' });
-    }
-  };
-
-  const handleSetCleaning = (room: Room) => {
-    setActiveMenuRoomId(null);
-    setCleaningTargetRoom(room);
-  };
-
-  const handleConfirmSetCleaning = async () => {
-    if (!cleaningTargetRoom) return;
-    try {
-      const rn = cleaningTargetRoom.roomNumber;
-      await roomService.updateRoom(cleaningTargetRoom.id, { status: 'CLEANING' }, currentRole);
-      setCleaningTargetRoom(null);
-      queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      notify({ title: 'Đã cập nhật trạng thái', message: `Phòng ${rn} đã chuyển sang trạng thái dọn dẹp.`, type: 'info' });
-    } catch (err: any) {
-      notify({ title: 'Lỗi chuyển trạng thái', message: err.message || 'Không thể đổi trạng thái dọn dẹp.', type: 'error' });
     }
   };
 
@@ -641,26 +622,6 @@ export const RoomCatalogPage: React.FC = () => {
                                 </button>
                               )}
 
-                              {room.status === 'AVAILABLE' && (
-                                <button
-                                  onClick={() => handleSetCleaning(room)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 12px',
-                                    background: 'none',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    fontSize: '13px',
-                                    color: '#b45309',
-                                    textAlign: 'left',
-                                    cursor: 'pointer',
-                                  }}
-                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fffbeb')}
-                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                                >
-                                  Đổi sang dọn dẹp
-                                </button>
-                              )}
                             </div>,
                             document.body
                           )}
@@ -766,15 +727,6 @@ export const RoomCatalogPage: React.FC = () => {
         onCancel={() => setReturnTargetRoom(null)}
       />
 
-      {/* Confirm Set Cleaning Modal */}
-      <ConfirmModal
-        isOpen={Boolean(cleaningTargetRoom)}
-        title={`Chuyển Phòng ${cleaningTargetRoom?.roomNumber || ''} sang dọn dẹp`}
-        message={`Bạn có chắc chắn muốn chuyển Phòng ${cleaningTargetRoom?.roomNumber || ''} sang trạng thái Đang dọn?`}
-        confirmText="Xác nhận chuyển"
-        onConfirm={handleConfirmSetCleaning}
-        onCancel={() => setCleaningTargetRoom(null)}
-      />
     </div>
   );
 };

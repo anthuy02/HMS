@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Reservation } from '../../../types/reservation.types';
 import { stayService } from '../../../api/services/stay.service';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
@@ -15,7 +15,7 @@ interface CheckInModalProps {
 
 export const CheckInModal: React.FC<CheckInModalProps> = ({ isOpen, reservation, onClose, onSuccess }) => {
   const [loading, setLoading] = useState(false);
-  const [idempotencyKey] = useState(generateIdempotencyKey);
+  const idempotencyKey = useMemo(() => generateIdempotencyKey(), [reservation.id]);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;

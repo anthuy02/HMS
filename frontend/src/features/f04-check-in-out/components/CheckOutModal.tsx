@@ -27,7 +27,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
     const date = new Date();
     date.setHours(hours, minutes, 0, 0);
     return { date, key: generateIdempotencyKey() };
-  }, [actualTime]);
+  }, [actualTime, reservation.id]);
 
   if (!isOpen) return null;
 
