@@ -327,6 +327,64 @@ class ReservationCreateApiIntegrationTest {
         assertThat(gateway.charges.get()).isEqualTo(1);
     }
 
+
+    // ------------------------------------------------------------------ Idempotency an toàn đa instance (review PR #19)
+
+    private static final String H1 = "a".repeat(64);
+    private static final String H2 = "b".repeat(64);
+
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
+
+    @Test
+    void inFlightKeyOfOneInstanceIsSeenByAnotherInstanceThroughTheDatabase() {
+        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
+        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
+        String key = "multi-" + UUID.randomUUID();
+        java.time.Instant now = java.time.Instant.now();
+
+        assertThat(instanceA.checkAndLock(key, H1, now, now).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.NEW_REQUEST);
+        // Instance B không chia sẻ bộ nhớ với A nhưng vẫn phải thấy lease còn hạn: không được thu cọc lần hai.
+        assertThat(instanceB.checkAndLock(key, H1, now, now).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.IN_PROGRESS_409);
+        assertThat(instanceB.checkAndLock(key, H2, now, now).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.PAYLOAD_CONFLICT_422);
+
+        // A nhả lease (lỗi giữa chừng): B được tiếp tục.
+        instanceA.markIncomplete(key);
+        assertThat(instanceB.checkAndLock(key, H1, now, now).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
+    }
+
+    @Test
+    void expiredLeaseOfACrashedInstanceLetsAnotherInstanceResume() {
+        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
+        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
+        String key = "crash-" + UUID.randomUUID();
+        java.time.Instant now = java.time.Instant.now();
+
+        instanceA.checkAndLock(key, H1, now, now);                    // A chết, không bao giờ nhả lease
+        java.time.Instant later = now.plus(java.time.Duration.ofMinutes(3));
+        assertThat(instanceB.checkAndLock(key, H1, now, later).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
+    }
+
+    // ------------------------------------------------------------------ CORS (review PR #19)
+
+    @Test
+    void corsAllowsConfiguredFrontendOriginAndRejectsOthers() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/reservations")
+                        .header("Origin", "http://localhost:5173")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "Idempotency-Key,Authorization"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/reservations")
+                        .header("Origin", "https://evil.example")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isForbidden());
+    }
     @FunctionalInterface
     private interface RequestFactory {
         MockHttpServletRequestBuilder build(int index) throws Exception;

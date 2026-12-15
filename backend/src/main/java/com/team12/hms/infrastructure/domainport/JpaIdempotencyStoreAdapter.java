@@ -14,27 +14,32 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Kho Idempotency-Key trên bảng {@code idempotency_records} (BR-90, BR-91, OPEN-30).
  *
- * <p>CSDL v2 chỉ có {@code response_status IS NULL} cho cả IN_PROGRESS lẫn INCOMPLETE. Adapter phân biệt hai
- * trạng thái bằng tập key đang được xử lý trong tiến trình hiện tại: bản ghi NULL mà key không còn "đang chạy"
- * được coi là INCOMPLETE (cho phép {@code RESUME_INCOMPLETE}); bản ghi mồ côi sau khi tiến trình chết cũng được
- * retry theo cách này.
+ * <p>Toàn bộ trạng thái nằm trong CSDL nên đúng khi chạy nhiều instance backend. Trạng thái suy ra từ
+ * {@code response_status} và {@code lease_expires_at} (migration V3), luôn đọc dưới khóa dòng
+ * {@code SELECT ... FOR UPDATE}:
+ * <ul>
+ *   <li>{@code response_status} khác NULL: COMPLETED, request cùng nội dung được trả lại phản hồi cũ.</li>
+ *   <li>NULL và {@code lease_expires_at > now}: IN_PROGRESS trên một instance nào đó, trả 409.</li>
+ *   <li>NULL và lease rỗng hoặc đã quá hạn: INCOMPLETE, được tiếp tục (RESUME_INCOMPLETE). Lease quá hạn bao
+ *       quát cả trường hợp instance đang xử lý bị chết giữa chừng.</li>
+ * </ul>
  */
 @Component
 public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
+    /** Thời gian tối đa một lần xử lý được coi là còn sống; sau đó instance khác được phép tiếp tục. */
+    static final Duration LEASE = Duration.ofMinutes(2);
     private static final int MAX_LOCK_ATTEMPTS = 3;
 
     private final IdempotencyRecordRepository jpa;
     private final TransactionTemplate requiresNew;
     private final TransactionTemplate required;
-    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
 
     public JpaIdempotencyStoreAdapter(IdempotencyRecordRepository jpa, PlatformTransactionManager tm) {
         this.jpa = jpa;
@@ -50,7 +55,7 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
             try {
                 return requiresNew.execute(status -> doCheckAndLock(key, requestHash, lockedTimestamp, now));
             } catch (DataIntegrityViolationException raceOnInsert) {
-                // Hai request cùng key chèn đồng thời: request thua đọc lại dòng của request thắng.
+                // Hai request cùng key chèn đồng thời (có thể ở hai instance): request thua đọc lại dòng của request thắng.
             }
         }
         throw new ConflictException(ErrorCode.CONCURRENT_CONFLICT, "Yêu cầu cùng Idempotency-Key đang được xử lý");
@@ -68,8 +73,8 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
             fresh.setRequestHash(requestHash);
             fresh.setLockedTimestamp(locked);
             fresh.setCreatedAt(now);
+            fresh.setLeaseExpiresAt(now.plus(LEASE));
             jpa.saveAndFlush(fresh);
-            inFlight.add(key);
             return new IdempotencyCheckResult(IdempotencyOutcome.NEW_REQUEST, toDomain(fresh));
         }
         IdempotencyRecordEntity e = found.get();
@@ -80,9 +85,11 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
         if (e.getResponseStatus() != null) {
             return new IdempotencyCheckResult(IdempotencyOutcome.DUPLICATE_REPLAY, record);
         }
-        if (!inFlight.add(key)) {
+        if (e.getLeaseExpiresAt() != null && e.getLeaseExpiresAt().isAfter(now)) {
             return new IdempotencyCheckResult(IdempotencyOutcome.IN_PROGRESS_409, record);
         }
+        e.setLeaseExpiresAt(now.plus(LEASE));
+        jpa.saveAndFlush(e);
         return new IdempotencyCheckResult(IdempotencyOutcome.RESUME_INCOMPLETE, record);
     }
 
@@ -102,16 +109,20 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
             IdempotencyRecordEntity e = requireInProgress(key, "saveCompletedResponse");
             e.setResponseStatus((short) httpStatus);
             e.setResponseBodyJson(responseJson);
+            e.setLeaseExpiresAt(null);
             jpa.saveAndFlush(e);
         });
-        // Chỉ bỏ cờ "đang chạy" khi giao dịch ngoài đã commit xong nhờ synchronization bên dưới.
-        releaseAfterCompletion(key);
     }
 
+    /** Nhả lease để retry cùng key được tiếp tục ngay, không phải chờ lease hết hạn. */
     @Override
     public void markIncomplete(String key) {
-        // Khoan dung: giao dịch ngoài rollback sau saveCompletedResponse đã nhả cờ qua afterCompletion.
-        inFlight.remove(key);
+        requiresNew.executeWithoutResult(status -> jpa.findByKeyForUpdate(key)
+                .filter(e -> e.getResponseStatus() == null)
+                .ifPresent(e -> {
+                    e.setLeaseExpiresAt(null);
+                    jpa.saveAndFlush(e);
+                }));
     }
 
     @Override
@@ -127,24 +138,10 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
     private IdempotencyRecordEntity requireInProgress(String key, String operation) {
         IdempotencyRecordEntity e = jpa.findById(key).orElseThrow(() ->
                 new IllegalStateException(operation + " chỉ hợp lệ khi bản ghi tồn tại: " + key));
-        if (e.getResponseStatus() != null || !inFlight.contains(key)) {
+        if (e.getResponseStatus() != null || e.getLeaseExpiresAt() == null) {
             throw new IllegalStateException(operation + " chỉ hợp lệ khi bản ghi đang IN_PROGRESS: " + key);
         }
         return e;
-    }
-
-    private void releaseAfterCompletion(String key) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCompletion(int status) {
-                            inFlight.remove(key);
-                        }
-                    });
-        } else {
-            inFlight.remove(key);
-        }
     }
 
     private static IdempotencyRecord toDomain(IdempotencyRecordEntity e) {

@@ -96,17 +96,23 @@ public class ReservationController {
         return ResponseEntity.ok(resp);
     }
 
+    /**
+     * Hợp đồng OpenAPI: roomTypeId, checkIn, checkOut (bắt buộc). Vẫn nhận checkInDate/checkOutDate như bí danh cũ.
+     */
     @GetMapping("/check-availability")
     public ResponseEntity<ReservationDtos.AvailabilityResponse> checkAvailability(
             @RequestParam(required = false) UUID roomTypeId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkInDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOutDate) {
 
-        Map<String, Object> result = reservationUseCase.checkAvailability(roomTypeId, checkInDate, checkOutDate);
+        Map<String, Object> result = reservationUseCase.checkAvailability(roomTypeId,
+                checkIn != null ? checkIn : checkInDate, checkOut != null ? checkOut : checkOutDate);
         ReservationDtos.AvailabilityResponse resp = new ReservationDtos.AvailabilityResponse(
                 (String) result.get("roomTypeId"),
-                (String) result.get("checkInDate"),
-                (String) result.get("checkOutDate"),
+                (String) result.get("checkIn"),
+                (String) result.get("checkOut"),
                 ((Number) result.get("totalRooms")).longValue(),
                 ((Number) result.get("bookedRooms")).longValue(),
                 ((Number) result.get("availableCount")).longValue(),

@@ -62,8 +62,8 @@ public class ReservationDtos {
 
     public record AvailabilityResponse(
             String roomTypeId,
-            String checkInDate,
-            String checkOutDate,
+            String checkIn,
+            String checkOut,
             long totalRooms,
             long bookedRooms,
             long availableCount,

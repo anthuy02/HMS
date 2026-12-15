@@ -482,6 +482,36 @@ class ReservationAppServiceTest {
     @Nested
     class Inventory {
         final LocalDate d20 = LocalDate.of(2026, 12, 20);
+        // --- Tính tồn theo đỉnh đồng thời, không cộng số đơn giao nhau (review PR #19) ---
+
+        private long available(UUID type, LocalDate in, LocalDate out) {
+            return ((Number) f.app.checkAvailability(type, in, out).get("availableCount")).longValue();
+        }
+
+        @Test
+        void checkAvailabilityCountsPeakConcurrencyNotNumberOfOverlappingOrders() {
+            // STANDARD có 3 phòng; hai đơn nối tiếp 20->21 và 21->22 không bao giờ chiếm quá 1 phòng cùng lúc.
+            book(nightly(f.standardId, d20, d20.plusDays(1)));
+            book(nightly(f.standardId, d20.plusDays(1), d20.plusDays(2)));
+            assertThat(available(f.standardId, d20, d20.plusDays(2))).isEqualTo(2);
+        }
+
+        @Test
+        void checkAvailabilityCountsSimultaneousOrdersAtThePeak() {
+            book(nightly(f.standardId, d20, d20.plusDays(2)));
+            book(nightly(f.standardId, d20.plusDays(1), d20.plusDays(3)));
+            assertThat(available(f.standardId, d20, d20.plusDays(3))).isEqualTo(1);
+            book(nightly(f.standardId, d20.plusDays(1), d20.plusDays(2)));
+            assertThat(available(f.standardId, d20, d20.plusDays(3))).isZero();
+            assertThat(f.app.checkAvailability(f.standardId, d20, d20.plusDays(3)).get("status")).isEqualTo("FULL");
+        }
+
+        @Test
+        void checkAvailabilityOutsideBookedPeriodIsFullSupply() {
+            book(nightly(f.standardId, d20, d20.plusDays(1)));
+            assertThat(available(f.standardId, d20.plusDays(5), d20.plusDays(6))).isEqualTo(3);
+        }
+
 
         @Test
         void backToBackStaysShareTheSingleSuite() {

@@ -2,11 +2,15 @@ package com.team12.hms.application.service;
 
 import com.hms.application.CreateReservationCmd;
 import com.hms.application.ReservationService;
+import com.hms.domain.common.BusinessZone;
+import com.hms.domain.common.TimeInterval;
+import com.hms.domain.exception.EntityNotFoundException;
 import com.hms.domain.exception.ErrorCode;
 import com.hms.domain.exception.ValidationException;
 import com.hms.domain.model.BookingType;
 import com.hms.domain.model.GuestInfo;
 import com.hms.domain.service.BillingService;
+import com.hms.domain.service.RoomAvailabilityChecker;
 import com.team12.hms.application.port.in.CreateReservationCommand;
 import com.team12.hms.application.port.in.ReservationDetail;
 import com.team12.hms.application.port.in.ReservationUseCase;
@@ -22,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -33,12 +38,22 @@ public class ReservationAppService implements ReservationUseCase {
     private final RoomPort roomPort;
     private final ClockProvider clockProvider;
     private final ReservationService reservationService;
+    private final com.hms.domain.port.RoomTypeRepository domainRoomTypes;
+    private final com.hms.domain.port.RoomRepository domainRooms;
+    private final com.hms.domain.port.ReservationRepository domainReservations;
+    private final RoomAvailabilityChecker availabilityChecker = new RoomAvailabilityChecker();
     private final BillingService billingService = new BillingService();
 
     public ReservationAppService(ReservationPort reservationPort,
                                  RoomPort roomPort,
                                  ClockProvider clockProvider,
-                                 ReservationService reservationService) {
+                                 ReservationService reservationService,
+                                 com.hms.domain.port.RoomTypeRepository domainRoomTypes,
+                                 com.hms.domain.port.RoomRepository domainRooms,
+                                 com.hms.domain.port.ReservationRepository domainReservations) {
+        this.domainRoomTypes = domainRoomTypes;
+        this.domainRooms = domainRooms;
+        this.domainReservations = domainReservations;
         this.reservationPort = reservationPort;
         this.roomPort = roomPort;
         this.clockProvider = clockProvider;
@@ -55,38 +70,43 @@ public class ReservationAppService implements ReservationUseCase {
         return reservationPort.findById(id);
     }
 
+    /**
+     * BR-60, BR-61, BR-63: số suất còn lại của một loại phòng trên khoảng [checkIn 14:00, checkOut 12:00).
+     * Nhu cầu là số phòng bị chiếm đồng thời lớn nhất tại bất kỳ thời điểm nào trong khoảng, không phải tổng
+     * số đơn giao khoảng: hai đơn 10-11 và 12-13 nối tiếp nhau chỉ chiếm 1 phòng tại mọi thời điểm.
+     */
     @Override
     public Map<String, Object> checkAvailability(UUID roomTypeId, LocalDate checkIn, LocalDate checkOut) {
-        final LocalDate effCheckIn = checkIn != null ? checkIn : clockProvider.today();
-        final LocalDate effCheckOut = checkOut != null ? checkOut : effCheckIn.plusDays(1);
-
-        long totalEligibleRooms;
-        long bookedRooms;
-
-        if (roomTypeId != null) {
-            totalEligibleRooms = roomPort.countAvailableRoomsByTypeId(roomTypeId);
-            bookedRooms = reservationPort.countOverlappingReservations(roomTypeId, effCheckIn, effCheckOut);
-        } else {
-            totalEligibleRooms = roomPort.findAllRooms().stream()
-                    .filter(r -> !"OUT_OF_SERVICE".equalsIgnoreCase(r.getStatus().name()))
-                    .count();
-            bookedRooms = reservationPort.findAll().stream()
-                    .filter(r -> ("CONFIRMED".equals(r.getStatus()) || "CHECKED_IN".equals(r.getStatus()))
-                            && r.getCheckInDate().isBefore(effCheckOut)
-                            && r.getCheckOutDate().isAfter(effCheckIn))
-                    .count();
+        if (roomTypeId == null) {
+            throw new ValidationException(ErrorCode.INVALID_ROOM_TYPE_DATA, "Thiếu mã loại phòng");
         }
+        if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+            throw new ValidationException(ErrorCode.INVALID_STAY_DATES,
+                    "Cần ngày nhận phòng và ngày trả phòng sau ngày nhận phòng");
+        }
+        domainRoomTypes.findById(roomTypeId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy loại phòng"));
 
-        long availableCount = Math.max(0, totalEligibleRooms - bookedRooms);
-        return Map.of(
-            "roomTypeId", roomTypeId != null ? roomTypeId.toString() : "ALL",
-            "checkInDate", effCheckIn.toString(),
-            "checkOutDate", effCheckOut.toString(),
-            "totalRooms", totalEligibleRooms,
-            "bookedRooms", bookedRooms,
-            "availableCount", availableCount,
-            "status", availableCount > 0 ? "AVAILABLE" : "FULL"
-        );
+        ZoneId zone = BusinessZone.ZONE;
+        TimeInterval requested = com.hms.domain.model.Reservation.occupancyIntervalOf(
+                BookingType.NIGHTLY, checkIn, checkOut, null, null, zone);
+        int supply = domainRooms.countActiveSupplyByType(roomTypeId);
+        List<TimeInterval> occupied = new ArrayList<>();
+        for (com.hms.domain.model.Reservation r : domainReservations.findActiveByRoomTypeInPeriod(roomTypeId, requested)) {
+            occupied.add(r.getOccupancyInterval(zone));
+        }
+        int available = Math.max(0, availabilityChecker.countAvailable(supply, occupied, requested));
+        int peakOccupied = Math.min(supply, supply - available);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("roomTypeId", roomTypeId.toString());
+        result.put("checkIn", checkIn.toString());
+        result.put("checkOut", checkOut.toString());
+        result.put("totalRooms", (long) supply);
+        result.put("bookedRooms", (long) peakOccupied);
+        result.put("availableCount", (long) available);
+        result.put("status", available > 0 ? "AVAILABLE" : "FULL");
+        return result;
     }
 
     /**

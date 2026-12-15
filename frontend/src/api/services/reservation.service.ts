@@ -12,6 +12,19 @@ type ReservationResponse = Omit<Reservation, 'guestInfo' | 'roomType'> & {
   roomTypeName: string;
 };
 
+// Hợp đồng backend (docs/api-contract/openapi.yaml)
+interface AvailabilityResponse {
+  roomTypeId: string;
+  checkIn: string;
+  checkOut: string;
+  totalRooms: number;
+  bookedRooms: number;
+  availableCount: number;
+  status: 'AVAILABLE' | 'FULL';
+}
+interface BackendRoomType { id: string; name: string; maxCapacity: number; baseNightlyRate: number }
+interface BackendRoom { id: string; roomNumber: string; floor: number; roomTypeId: string; status: string }
+
 export const reservationService = {
   getReservations: async (): Promise<Reservation[]> => {
     if (isMock) return mockHandlers.getReservations();
@@ -24,10 +37,45 @@ export const reservationService = {
     }));
   },
 
+  /**
+   * Backend trả tồn phòng theo LOẠI phòng (AvailabilityResponse), không trả danh sách phòng. Ở chế độ API thật,
+   * ghép: /room-types (sức chứa, giá) + /rooms (phòng cụ thể) + /reservations/check-availability cho từng loại,
+   * rồi chỉ giữ các phòng thuộc loại còn chỗ, đủ sức chứa. Giữ nguyên chữ ký Promise<Room[]> cho component.
+   */
   checkAvailability: async (query: AvailabilityQuery): Promise<Room[]> => {
     if (isMock) return mockHandlers.checkAvailability(query);
-    const res = await axiosClient.get<Room[]>('/reservations/check-availability', { params: query });
-    return res.data;
+    const guestCount = query.guestCount ?? 1;
+    const [typesRes, roomsRes] = await Promise.all([
+      axiosClient.get<BackendRoomType[]>('/room-types'),
+      axiosClient.get<BackendRoom[]>('/rooms'),
+    ]);
+    const types = typesRes.data.filter((t) => t.maxCapacity >= guestCount && (!query.roomType || t.name === query.roomType));
+    const availability = await Promise.all(
+      types.map((t) =>
+        axiosClient
+          .get<AvailabilityResponse>('/reservations/check-availability', {
+            params: { roomTypeId: t.id, checkIn: query.checkInDate, checkOut: query.checkOutDate },
+          })
+          .then((r) => r.data),
+      ),
+    );
+    const openTypes = new Map(
+      types.filter((_, i) => availability[i].availableCount > 0).map((t) => [t.id, t] as const),
+    );
+    return roomsRes.data
+      .filter((r) => openTypes.has(r.roomTypeId) && r.status !== 'OUT_OF_SERVICE')
+      .map((r) => {
+        const t = openTypes.get(r.roomTypeId)!;
+        return {
+          id: r.id,
+          roomNumber: r.roomNumber,
+          floor: r.floor,
+          type: t.name as Room['type'],
+          pricePerNight: t.baseNightlyRate,
+          maxCapacity: t.maxCapacity,
+          status: r.status as Room['status'],
+        };
+      });
   },
 
   createReservation: async (
