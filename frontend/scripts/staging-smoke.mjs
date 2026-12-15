@@ -145,9 +145,10 @@ try {
   await expect(standardOptions).toHaveCount(1);
   await receptionistContext.close();
 
-  // Admin can enter the page, but the API restricts reservations to front desk and management.
+  // BR-77: Admin is signed in but not allowed on reservations (front desk and management only),
+  // so the client shows the inline 403 view at the same URL instead of redirecting to /login.
   await page.goto('/reservations');
-  await expect(page.getByRole('alert')).toContainText('Bạn không có quyền');
+  await expect(page.getByRole('alert')).toContainText('Truy cập Bị từ chối');
   await expect(page).toHaveURL(/\/reservations$/);
   assert.equal(await page.evaluate(() => localStorage.getItem('token')), token);
 
