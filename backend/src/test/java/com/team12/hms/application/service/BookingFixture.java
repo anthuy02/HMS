@@ -110,7 +110,8 @@ final class BookingFixture {
                 new com.team12.hms.domain.room.RoomType(suiteId, "SUITE", 4, new BigDecimal("1800000"))));
         when(roomPort.findRoomTypeById(oddRateId)).thenReturn(Optional.of(
                 new com.team12.hms.domain.room.RoomType(oddRateId, "ODD", 2, new BigDecimal("333335"))));
-        app = new ReservationAppService(mock(ReservationPort.class), roomPort, legacyClock, domain, roomTypes, rooms, reservations);
+        app = new ReservationAppService(mock(ReservationPort.class), roomPort, legacyClock, domain, roomTypes, rooms, reservations,
+                k -> Optional.empty());
     }
 
     void setNow(String isoInstant) {

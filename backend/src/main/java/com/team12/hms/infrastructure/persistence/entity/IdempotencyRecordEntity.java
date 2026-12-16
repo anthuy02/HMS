@@ -45,6 +45,10 @@ public class IdempotencyRecordEntity {
     @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
 
+    /** V3: token chủ sở hữu lease; tiến trình cũ mất lease không còn ghi được (fencing). */
+    @Column(name = "lease_token")
+    private java.util.UUID leaseToken;
+
     @PrePersist
     void prePersist() {
         if (createdAt == null) createdAt = Instant.now();
@@ -65,5 +69,7 @@ public class IdempotencyRecordEntity {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getLeaseExpiresAt() { return leaseExpiresAt; }
     public void setLeaseExpiresAt(Instant leaseExpiresAt) { this.leaseExpiresAt = leaseExpiresAt; }
+    public java.util.UUID getLeaseToken() { return leaseToken; }
+    public void setLeaseToken(java.util.UUID leaseToken) { this.leaseToken = leaseToken; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

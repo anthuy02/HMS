@@ -59,6 +59,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, TokenAuthFilter.class, GlobalExceptionHandler.class})
 class ReservationControllerWebTest {
     private static final UUID ROOM_TYPE = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final String K1 = "0b0e3b1a-5b5e-4f0e-9a0e-1c2d3e4f5a6b";
+    private static final String K2 = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
     private static final String BODY = """
             {"roomTypeId":"11111111-1111-1111-1111-111111111111","bookingType":"NIGHTLY",
              "guestName":"Nguyen Van A","guestPhone":"0901234567","guestEmail":"a@example.com",
@@ -117,9 +119,9 @@ class ReservationControllerWebTest {
     void unknownExpiredOrRevokedTokenIs401() throws Exception {
         // findActiveByToken chỉ trả token còn hạn 30 phút và chưa thu hồi; mọi trường hợp khác là Optional.empty()
         when(userPort.findActiveByToken(any(UUID.class), any(Instant.class))).thenReturn(Optional.empty());
-        mvc.perform(create(BODY).header("Authorization", "Bearer " + token).header("Idempotency-Key", "k1"))
+        mvc.perform(create(BODY).header("Authorization", "Bearer " + token).header("Idempotency-Key", K1))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(create(BODY).header("Authorization", "Bearer garbage").header("Idempotency-Key", "k1"))
+        mvc.perform(create(BODY).header("Authorization", "Bearer garbage").header("Idempotency-Key", K1))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(useCase);
     }
@@ -131,7 +133,7 @@ class ReservationControllerWebTest {
         mvc.perform(asUser(create("not json"))) // thiếu key và body sai, vẫn phải là 403
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN_ACTION"));
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "k1")).andExpect(status().isForbidden());
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1)).andExpect(status().isForbidden());
         verifyNoInteractions(useCase);
     }
 
@@ -150,10 +152,21 @@ class ReservationControllerWebTest {
     }
 
     @Test
-    void keyLongerThanTransactionIdColumnAllowsIs400() throws Exception {
+    void keyThatIsNotAUuidIs400() throws Exception {
         login(Role.RECEPTIONIST);
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "k".repeat(62))).andExpect(status().isBadRequest());
+        for (String bad : new String[] {"key-123", "k1", "same", "k".repeat(62), "0b0e3b1a5b5e4f0e9a0e1c2d3e4f5a6b",
+                "0b0e3b1a-5b5e-4f0e-9a0e-1c2d3e4f5a6z", "0b0e3b1a-5b5e-4f0e-9a0e-1c2d3e4f5a6b-extra"}) {
+            mvc.perform(asUser(create(BODY)).header("Idempotency-Key", bad)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("MISSING_IDEMPOTENCY_KEY"));
+        }
         verifyNoInteractions(useCase);
+    }
+
+    @Test
+    void uppercaseUuidKeyIsAccepted() throws Exception {
+        login(Role.RECEPTIONIST);
+        when(useCase.createReservation(any(), any(), anyString())).thenReturn(createdDetail());
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1.toUpperCase())).andExpect(status().isCreated());
     }
 
     // ------------------------------------------------------------------ 400 / 422 nội dung
@@ -161,7 +174,7 @@ class ReservationControllerWebTest {
     @Test
     void malformedJsonIs400() throws Exception {
         login(Role.RECEPTIONIST);
-        mvc.perform(asUser(create("{oops")).header("Idempotency-Key", "k1")).andExpect(status().isBadRequest())
+        mvc.perform(asUser(create("{oops")).header("Idempotency-Key", K1)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
         verifyNoInteractions(useCase);
     }
@@ -179,7 +192,7 @@ class ReservationControllerWebTest {
                 "{\"childBirthDates\":\"2020-01-01\"}",
                 "{\"vipGuest\":\"yes\"}",
                 "[]"}) {
-            mvc.perform(asUser(create(bad)).header("Idempotency-Key", "k1"))
+            mvc.perform(asUser(create(bad)).header("Idempotency-Key", K1))
                     .andExpect(status().isUnprocessableEntity());
         }
         verifyNoInteractions(useCase);
@@ -190,7 +203,7 @@ class ReservationControllerWebTest {
         login(Role.RECEPTIONIST);
         when(useCase.createReservation(any(), any(), anyString()))
                 .thenThrow(new ValidationException(ErrorCode.INVALID_GUEST_INFO, "Số điện thoại khách không hợp lệ"));
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "k1"))
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INVALID_GUEST_INFO"));
     }
@@ -201,7 +214,7 @@ class ReservationControllerWebTest {
     void soldOutIs409() throws Exception {
         login(Role.RECEPTIONIST);
         when(useCase.createReservation(any(), any(), anyString())).thenThrow(new RoomNotAvailableException("Hết phòng"));
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "k1"))
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"));
     }
@@ -210,7 +223,7 @@ class ReservationControllerWebTest {
     void gatewayFailureIs502() throws Exception {
         login(Role.MANAGER);
         when(useCase.createReservation(any(), any(), anyString())).thenThrow(new PaymentGatewayException("Gateway lỗi"));
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "k1"))
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("PAYMENT_GATEWAY_FAILED"));
     }
@@ -224,7 +237,7 @@ class ReservationControllerWebTest {
         ReservationDetail detail = createdDetail();
         when(useCase.createReservation(any(), any(), anyString())).thenReturn(detail);
 
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "key-123"))
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(detail.reservation().getId().toString()))
                 .andExpect(jsonPath("$.status").value("CONFIRMED"))
@@ -239,7 +252,7 @@ class ReservationControllerWebTest {
                         .substring(0, 8).toUpperCase()));
 
         ArgumentCaptor<CreateReservationCommand> cmd = ArgumentCaptor.forClass(CreateReservationCommand.class);
-        verify(useCase).createReservation(cmd.capture(), eq(actor.getId()), eq("key-123"));
+        verify(useCase).createReservation(cmd.capture(), eq(actor.getId()), eq(K1));
         CreateReservationCommand c = cmd.getValue();
         assertThat(c.roomTypeId()).isEqualTo(ROOM_TYPE);
         assertThat(c.bookingType()).isEqualTo(BookingType.NIGHTLY);
@@ -263,9 +276,9 @@ class ReservationControllerWebTest {
                 {"roomTypeId":"11111111-1111-1111-1111-111111111111","bookingType":"HOURLY",
                  "guestName":"A","guestPhone":"0901234567","checkInDate":"2026-12-20",
                  "hourlyStartTime":"08:30","hourlyDurationHours":3}""";
-        mvc.perform(asUser(create(hourly)).header("Idempotency-Key", "k2")).andExpect(status().isCreated());
+        mvc.perform(asUser(create(hourly)).header("Idempotency-Key", K2)).andExpect(status().isCreated());
         ArgumentCaptor<CreateReservationCommand> cmd = ArgumentCaptor.forClass(CreateReservationCommand.class);
-        verify(useCase).createReservation(cmd.capture(), eq(actor.getId()), eq("k2"));
+        verify(useCase).createReservation(cmd.capture(), eq(actor.getId()), eq(K2));
         assertThat(cmd.getValue().bookingType()).isEqualTo(BookingType.HOURLY);
         assertThat(cmd.getValue().hourlyStartTime()).isEqualTo(LocalTime.of(8, 30));
         assertThat(cmd.getValue().hourlyDurationHours()).isEqualTo(3);
@@ -276,9 +289,9 @@ class ReservationControllerWebTest {
     void identicalRequestWithTheSameKeyIsDelegatedAgainSoTheUseCaseCanReplay() throws Exception {
         login(Role.RECEPTIONIST);
         when(useCase.createReservation(any(), any(), anyString())).thenReturn(createdDetail());
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "same")).andExpect(status().isCreated());
-        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", "same")).andExpect(status().isCreated());
-        verify(useCase, org.mockito.Mockito.times(2)).createReservation(any(), any(), eq("same"));
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1)).andExpect(status().isCreated());
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1)).andExpect(status().isCreated());
+        verify(useCase, org.mockito.Mockito.times(2)).createReservation(any(), any(), eq(K1));
         verify(useCase, never()).cancelReservation(any());
     }
 }

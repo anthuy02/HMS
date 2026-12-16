@@ -14,6 +14,7 @@ import com.hms.domain.service.RoomAvailabilityChecker;
 import com.team12.hms.application.port.in.CreateReservationCommand;
 import com.team12.hms.application.port.in.ReservationDetail;
 import com.team12.hms.application.port.in.ReservationUseCase;
+import com.team12.hms.application.port.out.IdempotentResponseMetaPort;
 import com.team12.hms.application.port.out.ReservationPort;
 import com.team12.hms.application.port.out.RoomPort;
 import com.team12.hms.domain.common.ClockProvider;
@@ -41,6 +42,7 @@ public class ReservationAppService implements ReservationUseCase {
     private final com.hms.domain.port.RoomTypeRepository domainRoomTypes;
     private final com.hms.domain.port.RoomRepository domainRooms;
     private final com.hms.domain.port.ReservationRepository domainReservations;
+    private final IdempotentResponseMetaPort responseMeta;
     private final RoomAvailabilityChecker availabilityChecker = new RoomAvailabilityChecker();
     private final BillingService billingService = new BillingService();
 
@@ -50,7 +52,9 @@ public class ReservationAppService implements ReservationUseCase {
                                  ReservationService reservationService,
                                  com.hms.domain.port.RoomTypeRepository domainRoomTypes,
                                  com.hms.domain.port.RoomRepository domainRooms,
-                                 com.hms.domain.port.ReservationRepository domainReservations) {
+                                 com.hms.domain.port.ReservationRepository domainReservations,
+                                 IdempotentResponseMetaPort responseMeta) {
+        this.responseMeta = responseMeta;
         this.domainRoomTypes = domainRoomTypes;
         this.domainRooms = domainRooms;
         this.domainReservations = domainReservations;
@@ -164,8 +168,11 @@ public class ReservationAppService implements ReservationUseCase {
 
         com.hms.domain.model.Reservation created = reservationService.create(cmd, actorId, idempotencyKey);
 
-        String roomTypeName = roomPort.findRoomTypeById(created.getRoomTypeId())
-                .map(com.team12.hms.domain.room.RoomType::getName).orElse(null);
+        // BR-90: replay phải trả đúng nội dung lần đầu, nên ưu tiên tên hạng phòng đã chốt cùng khóa idempotency.
+        String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)
+                .or(() -> roomPort.findRoomTypeById(created.getRoomTypeId())
+                        .map(com.team12.hms.domain.room.RoomType::getName))
+                .orElse(null);
         int nights = created.getBookingType() == BookingType.NIGHTLY
                 ? (int) ChronoUnit.DAYS.between(created.getCheckInDate(), created.getCheckOutDate()) : 0;
         int hours = created.getHourlyDurationHours() == null ? 0 : created.getHourlyDurationHours();

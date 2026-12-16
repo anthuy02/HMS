@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
  *
  * <p>Khác biệt đã biết, chờ BE-01 chuyển sang hms-domain:
  * <ul>
- *   <li>v2 không có reservation_code, total_price, giá theo giờ: domain nhận null / 0.</li>
+ *   <li>v2 không có reservation_code: mã được suy ra từ id bằng {@code ReservationCodes}; total_price, giá theo giờ: domain nhận null / 0.</li>
  *   <li>Domain cũ thiếu created_by_user_id, số trẻ em, VIP, snapshot tỷ lệ và voucher:
  *       các cột này giữ nguyên giá trị trong CSDL, đơn mới sẽ bị CSDL từ chối (NOT NULL).</li>
  *   <li>HOURLY: checkInTime ↔ hourly_start_time, checkOutTime ↔ start + hourly_duration_hours.</li>
@@ -92,6 +92,7 @@ public class ReservationPersistenceAdapter implements ReservationPort {
         if (e == null) return null;
         Reservation d = new Reservation();
         d.setId(e.getReservationId());
+        d.setReservationCode(com.team12.hms.application.service.ReservationCodes.of(e.getReservationId()));
         d.setBookingType(e.getBookingType());
         d.setGuestName(e.getGuestName());
         d.setGuestPhone(e.getGuestPhone());

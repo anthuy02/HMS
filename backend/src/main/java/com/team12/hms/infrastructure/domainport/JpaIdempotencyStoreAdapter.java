@@ -7,16 +7,25 @@ import com.hms.domain.port.IdempotencyCheckResult;
 import com.hms.domain.port.IdempotencyOutcome;
 import com.hms.domain.port.IdempotencyStore;
 import com.team12.hms.infrastructure.persistence.entity.IdempotencyRecordEntity;
+import com.team12.hms.application.port.out.IdempotentResponseMetaPort;
 import com.team12.hms.infrastructure.persistence.repository.IdempotencyRecordRepository;
+import com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Kho Idempotency-Key trên bảng {@code idempotency_records} (BR-90, BR-91, OPEN-30).
@@ -32,17 +41,24 @@ import java.util.Optional;
  * </ul>
  */
 @Component
-public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
+public class JpaIdempotencyStoreAdapter implements IdempotencyStore, IdempotentResponseMetaPort {
     /** Thời gian tối đa một lần xử lý được coi là còn sống; sau đó instance khác được phép tiếp tục. */
     static final Duration LEASE = Duration.ofMinutes(2);
     private static final int MAX_LOCK_ATTEMPTS = 3;
 
     private final IdempotencyRecordRepository jpa;
+    private final RoomTypeRepository roomTypes;
+    /** Token lease mà tiến trình hiện tại (theo thread) đang giữ cho từng key; chỉ chủ lease mới được ghi (fencing). */
+    private final ThreadLocal<Map<String, UUID>> ownedLeases = ThreadLocal.withInitial(HashMap::new);
+    private static final Pattern ROOM_TYPE_ID = Pattern.compile("\"roomTypeId\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern FROZEN_NAME = Pattern.compile("\"roomTypeNameB64\"\\s*:\\s*\"([^\"]*)\"");
     private final TransactionTemplate requiresNew;
     private final TransactionTemplate required;
 
-    public JpaIdempotencyStoreAdapter(IdempotencyRecordRepository jpa, PlatformTransactionManager tm) {
+    public JpaIdempotencyStoreAdapter(IdempotencyRecordRepository jpa, RoomTypeRepository roomTypes,
+                                     PlatformTransactionManager tm) {
         this.jpa = jpa;
+        this.roomTypes = roomTypes;
         this.requiresNew = new TransactionTemplate(tm);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.required = new TransactionTemplate(tm);
@@ -74,6 +90,7 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
             fresh.setLockedTimestamp(locked);
             fresh.setCreatedAt(now);
             fresh.setLeaseExpiresAt(now.plus(LEASE));
+            fresh.setLeaseToken(acquire(key));
             jpa.saveAndFlush(fresh);
             return new IdempotencyCheckResult(IdempotencyOutcome.NEW_REQUEST, toDomain(fresh));
         }
@@ -89,6 +106,7 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
             return new IdempotencyCheckResult(IdempotencyOutcome.IN_PROGRESS_409, record);
         }
         e.setLeaseExpiresAt(now.plus(LEASE));
+        e.setLeaseToken(acquire(key));
         jpa.saveAndFlush(e);
         return new IdempotencyCheckResult(IdempotencyOutcome.RESUME_INCOMPLETE, record);
     }
@@ -96,31 +114,39 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
     @Override
     public void saveInProgressData(String key, String dataJson) {
         requiresNew.executeWithoutResult(status -> {
-            IdempotencyRecordEntity e = requireInProgress(key, "saveInProgressData");
+            IdempotencyRecordEntity e = requireOwnedLease(key, "saveInProgressData");
             e.setResponseBodyJson(dataJson);
             jpa.saveAndFlush(e);
         });
     }
 
-    /** Chạy trong giao dịch ngoài của {@code create} để kết quả hoàn tất commit cùng với đơn (BR-91). */
+    /**
+     * Chạy trong giao dịch ngoài của {@code create} để kết quả hoàn tất commit cùng với đơn (BR-91).
+     * Chỉ chủ lease mới hoàn tất được: tiến trình cũ đã mất lease nhận 409 và giao dịch ngoài bị rollback.
+     * Cùng lúc chốt tên hạng phòng vào phản hồi để replay không phụ thuộc dữ liệu tham chiếu hiện tại (BR-90).
+     */
     @Override
     public void saveCompletedResponse(String key, int httpStatus, String responseJson) {
         required.executeWithoutResult(status -> {
-            IdempotencyRecordEntity e = requireInProgress(key, "saveCompletedResponse");
+            IdempotencyRecordEntity e = requireOwnedLease(key, "saveCompletedResponse");
             e.setResponseStatus((short) httpStatus);
-            e.setResponseBodyJson(responseJson);
+            e.setResponseBodyJson(withFrozenRoomTypeName(responseJson));
             e.setLeaseExpiresAt(null);
+            e.setLeaseToken(null);
             jpa.saveAndFlush(e);
         });
+        ownedLeases.get().remove(key);
     }
 
-    /** Nhả lease để retry cùng key được tiếp tục ngay, không phải chờ lease hết hạn. */
+    /** Nhả lease để retry cùng key được tiếp tục ngay. Tiến trình không còn là chủ lease thì không làm gì cả. */
     @Override
     public void markIncomplete(String key) {
+        UUID token = ownedLeases.get().remove(key);
         requiresNew.executeWithoutResult(status -> jpa.findByKeyForUpdate(key)
-                .filter(e -> e.getResponseStatus() == null)
+                .filter(e -> e.getResponseStatus() == null && token != null && token.equals(e.getLeaseToken()))
                 .ifPresent(e -> {
                     e.setLeaseExpiresAt(null);
+                    e.setLeaseToken(null);
                     jpa.saveAndFlush(e);
                 }));
     }
@@ -135,13 +161,52 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore {
         return jpa.findById(key).map(e -> !toDomain(e).isExpired(now)).orElse(false);
     }
 
-    private IdempotencyRecordEntity requireInProgress(String key, String operation) {
-        IdempotencyRecordEntity e = jpa.findById(key).orElseThrow(() ->
+    @Override
+    public Optional<String> frozenRoomTypeName(String key) {
+        return jpa.findById(key).map(IdempotencyRecordEntity::getResponseBodyJson).flatMap(json -> {
+            Matcher m = FROZEN_NAME.matcher(json == null ? "" : json);
+            return m.find()
+                    ? Optional.of(new String(Base64.getDecoder().decode(m.group(1)), StandardCharsets.UTF_8))
+                    : Optional.empty();
+        });
+    }
+
+    private UUID acquire(String key) {
+        UUID token = UUID.randomUUID();
+        ownedLeases.get().put(key, token);
+        return token;
+    }
+
+    private IdempotencyRecordEntity requireOwnedLease(String key, String operation) {
+        IdempotencyRecordEntity e = jpa.findByKeyForUpdate(key).orElseThrow(() ->
                 new IllegalStateException(operation + " chỉ hợp lệ khi bản ghi tồn tại: " + key));
-        if (e.getResponseStatus() != null || e.getLeaseExpiresAt() == null) {
+        if (e.getResponseStatus() != null) {
             throw new IllegalStateException(operation + " chỉ hợp lệ khi bản ghi đang IN_PROGRESS: " + key);
         }
+        UUID mine = ownedLeases.get().get(key);
+        if (mine == null || !mine.equals(e.getLeaseToken())) {
+            // Lease đã hết hạn và được cấp cho tiến trình khác: tiến trình cũ phải dừng, không ghi đè.
+            throw new ConflictException(ErrorCode.CONCURRENT_CONFLICT,
+                    "Lease của Idempotency-Key đã được cấp cho tiến trình khác");
+        }
         return e;
+    }
+
+    /** Thêm {@code roomTypeNameB64} vào JSON phản hồi nếu tìm được loại phòng; ngược lại giữ nguyên. */
+    private String withFrozenRoomTypeName(String json) {
+        if (json == null) return null;
+        Matcher m = ROOM_TYPE_ID.matcher(json);
+        if (!m.find()) return json;
+        try {
+            Optional<String> name = roomTypes.findById(UUID.fromString(m.group(1)))
+                    .map(t -> t.getRoomTypeName());
+            int close = json.lastIndexOf('}');
+            if (name.isEmpty() || close < 0) return json;
+            String b64 = Base64.getEncoder().encodeToString(name.get().getBytes(StandardCharsets.UTF_8));
+            return json.substring(0, close) + ",\"roomTypeNameB64\":\"" + b64 + "\"}";
+        } catch (IllegalArgumentException notAUuid) {
+            return json;
+        }
     }
 
     private static IdempotencyRecord toDomain(IdempotencyRecordEntity e) {

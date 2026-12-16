@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -337,8 +338,8 @@ class ReservationCreateApiIntegrationTest {
 
     @Test
     void inFlightKeyOfOneInstanceIsSeenByAnotherInstanceThroughTheDatabase() {
-        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
-        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
+        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
         String key = "multi-" + UUID.randomUUID();
         java.time.Instant now = java.time.Instant.now();
 
@@ -358,8 +359,8 @@ class ReservationCreateApiIntegrationTest {
 
     @Test
     void expiredLeaseOfACrashedInstanceLetsAnotherInstanceResume() {
-        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
-        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, txManager);
+        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
         String key = "crash-" + UUID.randomUUID();
         java.time.Instant now = java.time.Instant.now();
 
@@ -384,6 +385,95 @@ class ReservationCreateApiIntegrationTest {
                         .header("Origin", "https://evil.example")
                         .header("Access-Control-Request-Method", "POST"))
                 .andExpect(status().isForbidden());
+    }
+
+    // ------------------------------------------------------------------ review lần 2
+
+    @Test
+    void leaseOfAnOldProcessCannotReleaseOrCompleteTheLeaseOfANewerOne() {
+        var a = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        var b = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        var c = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        String key = "abc-" + UUID.randomUUID();
+        java.time.Instant t0 = java.time.Instant.now();
+        java.time.Instant t3 = t0.plus(java.time.Duration.ofMinutes(3));
+
+        // A nhận key rồi xử lý quá 2 phút; B nhận lại sau khi lease của A hết hạn.
+        assertThat(a.checkAndLock(key, H1, t0, t0).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.NEW_REQUEST);
+        assertThat(b.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
+
+        // A lỗi và nhả lease: không được ảnh hưởng lease của B.
+        a.markIncomplete(key);
+        assertThat(c.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.IN_PROGRESS_409);
+
+        // A không được ghi dữ liệu hay hoàn tất khi đã mất lease.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> a.saveInProgressData(key, "{}"))
+                .isInstanceOf(com.hms.domain.exception.ConflictException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> a.saveCompletedResponse(key, 201, "{}"))
+                .isInstanceOf(com.hms.domain.exception.ConflictException.class);
+        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isNull();
+        assertThat(c.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.IN_PROGRESS_409);
+
+        // B vẫn là chủ lease: nhả được, rồi retry mới tiếp tục được.
+        b.markIncomplete(key);
+        assertThat(c.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
+    }
+
+    @Test
+    void replayReturnsTheWholeFirstResponseEvenIfTheRoomTypeWasRenamedMeanwhile() throws Exception {
+        LocalDate in = nextSlot();
+        String key = key();
+        Map<String, Object> body = nightly(typeId("DELUXE"), in, 1);
+        MvcResult first = mvc.perform(create(receptionist, key, body)).andExpect(status().isCreated()).andReturn();
+
+        RoomTypeEntity deluxe = roomTypes.findById(typeId("DELUXE")).orElseThrow();
+        String original = deluxe.getRoomTypeName();
+        try {
+            deluxe.setRoomTypeName("DELUXE-RENAMED");
+            roomTypes.saveAndFlush(deluxe);
+            MvcResult replay = mvc.perform(create(receptionist, key, body)).andExpect(status().isCreated()).andReturn();
+            assertThat(json.readTree(replay.getResponse().getContentAsByteArray()))
+                    .isEqualTo(json.readTree(first.getResponse().getContentAsByteArray()));
+            assertThat(json.readTree(replay.getResponse().getContentAsByteArray()).get("roomTypeName").asText())
+                    .isEqualTo("DELUXE");
+            assertThat(gateway.charges.get()).isEqualTo(1);
+        } finally {
+            deluxe.setRoomTypeName(original);
+            roomTypes.saveAndFlush(deluxe);
+        }
+    }
+
+    @Test
+    void reservationCodeIsTheSameInPostGetByIdAndList() throws Exception {
+        MvcResult res = mvc.perform(create(receptionist, key(), nightly(standard, nextSlot(), 1)))
+                .andExpect(status().isCreated()).andReturn();
+        var created = json.readTree(res.getResponse().getContentAsByteArray());
+        String code = created.get("reservationCode").asText();
+        String id = created.get("id").asText();
+        assertThat(code).startsWith("RES-");
+
+        var detail = json.readTree(mvc.perform(get("/reservations/" + id).header("Authorization", receptionist))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(detail.get("reservationCode").asText()).isEqualTo(code);
+
+        var list = json.readTree(mvc.perform(get("/reservations").header("Authorization", receptionist))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        boolean found = false;
+        for (var item : list) {
+            assertThat(item.get("reservationCode").isNull()).isFalse();
+            if (id.equals(item.get("id").asText())) {
+                assertThat(item.get("reservationCode").asText()).isEqualTo(code);
+                found = true;
+            }
+        }
+        assertThat(found).isTrue();
+    }
+
+    @Test
+    void keyThatIsNotAUuidIsRejectedWith400() throws Exception {
+        mvc.perform(create(receptionist, "key-123", nightly(standard, nextSlot(), 1)))
+                .andExpect(status().isBadRequest());
+        assertThat(idempotency.findById("key-123")).isEmpty();
     }
     @FunctionalInterface
     private interface RequestFactory {

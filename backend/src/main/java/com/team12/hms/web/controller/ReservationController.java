@@ -35,8 +35,9 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/reservations")
 public class ReservationController {
-    /** transaction_id = "TX-" + key và cột VARCHAR(64) (BR-90) nên key tối đa 61 ký tự. */
-    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 61;
+    /** OpenAPI khai báo Idempotency-Key format uuid (36 ký tự, nằm trong giới hạn 61 của transaction_id "TX-"+key). */
+    private static final java.util.regex.Pattern UUID_KEY =
+            java.util.regex.Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
     private final ReservationUseCase reservationUseCase;
     private final ObjectMapper objectMapper;
@@ -73,9 +74,9 @@ public class ReservationController {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new InvalidConfigException(ErrorCode.MISSING_IDEMPOTENCY_KEY, "Thiếu Idempotency-Key bắt buộc");
         }
-        if (idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+        if (!UUID_KEY.matcher(idempotencyKey).matches()) {
             throw new InvalidConfigException(ErrorCode.MISSING_IDEMPOTENCY_KEY,
-                    "Idempotency-Key tối đa " + MAX_IDEMPOTENCY_KEY_LENGTH + " ký tự");
+                    "Idempotency-Key phải là UUID (OpenAPI: format uuid)");
         }
         CreateReservationCommand command = parseCreateRequest(body);
         ReservationDetail created = reservationUseCase.createReservation(command, currentActorId(), idempotencyKey);
@@ -256,7 +257,7 @@ public class ReservationController {
                 .sorted().toList();
         return new ReservationDtos.CreatedReservationDto(
                 r.getId(),
-                "RES-" + r.getId().toString().substring(0, 8).toUpperCase(),
+                com.team12.hms.application.service.ReservationCodes.of(r.getId()),
                 r.getBookingType().name(),
                 r.getStatus().name(),
                 r.getRoomTypeId(),
