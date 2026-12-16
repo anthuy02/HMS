@@ -41,11 +41,11 @@ public class IdempotencyRecordEntity {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
-    /** V3: hạn lease của lần xử lý hiện tại; NULL = không có lần xử lý nào đang chạy. */
+    /** V4: hạn lease của lần xử lý hiện tại; NULL = không có lần xử lý nào đang chạy. */
     @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
 
-    /** V3: token chủ sở hữu lease; tiến trình cũ mất lease không còn ghi được (fencing). */
+    /** V4: token chủ sở hữu lease; tiến trình cũ mất lease không còn ghi được (fencing). */
     @Column(name = "lease_token")
     private java.util.UUID leaseToken;
 

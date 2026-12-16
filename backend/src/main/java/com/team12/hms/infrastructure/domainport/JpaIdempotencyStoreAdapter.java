@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * Kho Idempotency-Key trên bảng {@code idempotency_records} (BR-90, BR-91, OPEN-30).
  *
  * <p>Toàn bộ trạng thái nằm trong CSDL nên đúng khi chạy nhiều instance backend. Trạng thái suy ra từ
- * {@code response_status} và {@code lease_expires_at} (migration V3), luôn đọc dưới khóa dòng
+ * {@code response_status} và {@code lease_expires_at} (migration V4), luôn đọc dưới khóa dòng
  * {@code SELECT ... FOR UPDATE}:
  * <ul>
  *   <li>{@code response_status} khác NULL: COMPLETED, request cùng nội dung được trả lại phản hồi cũ.</li>
