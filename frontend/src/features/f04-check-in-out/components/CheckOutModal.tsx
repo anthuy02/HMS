@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { Reservation } from '../../../types/reservation.types';
 import { stayService, type CheckOutResult } from '../../../api/services/stay.service';
@@ -22,12 +22,15 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const checkout = useMemo(() => {
+  const checkoutRef = useRef<{ signature: string; date: Date; key: string } | null>(null);
+  const signature = JSON.stringify([reservation.id, actualTime]);
+  if (checkoutRef.current?.signature !== signature) {
     const [hours, minutes] = (actualTime || '12:00').split(':').map(Number);
     const date = new Date();
     date.setHours(hours, minutes, 0, 0);
-    return { date, key: generateIdempotencyKey() };
-  }, [actualTime, reservation.id]);
+    checkoutRef.current = { signature, date, key: generateIdempotencyKey() };
+  }
+  const checkout = checkoutRef.current;
 
   if (!isOpen) return null;
 

@@ -53,14 +53,12 @@ export const serviceHkService = {
 
   orderService: async (target: ServiceTarget, itemCode: string, quantity: number) => {
     if (isMock) return mockHandlers.orderService(target.roomNumber ?? '', itemCode, quantity);
-    const res = await axiosClient.post<{ message: string }>(`/reservations/${target.id}/services`, { itemCode, quantity });
-    return res.data;
+    throw new Error('Chức năng ghi dịch vụ chưa được hỗ trợ trên hệ thống.');
   },
 
   recordDamage: async (target: ServiceTarget, amount: number, note: string) => {
     if (isMock) return mockHandlers.recordDamage(target.roomNumber ?? '', amount, note);
-    const res = await axiosClient.post<{ message: string }>(`/reservations/${target.id}/services`, { amount, note, type: 'DAMAGE' });
-    return res.data;
+    throw new Error('Chức năng ghi bồi thường chưa được hỗ trợ trên hệ thống.');
   },
 
   getCleaningTasks: async (): Promise<CleaningTask[]> => {

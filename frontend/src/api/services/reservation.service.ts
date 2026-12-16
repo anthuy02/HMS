@@ -35,6 +35,10 @@ export const reservationService = {
     idempotencyKey?: string,
   ) => {
     if (isMock) return mockHandlers.createReservation(data);
+    if (data.bookingType === 'HOURLY' || data.vipGuest || data.snapVoucherCode ||
+        (data.adultCount ?? 1) !== 1 || (data.child6to11Count ?? 0) > 0 || (data.childUnder6Count ?? 0) > 0) {
+      throw new Error('Hệ thống chưa hỗ trợ lưu đầy đủ thông tin thuê giờ, VIP, voucher hoặc số khách.');
+    }
     const { roomTypeId, guestInfo, bookingType, checkInDate, checkOutDate } = data;
     if (!roomTypeId) throw new Error('Vui lòng chọn hạng phòng có trong danh mục.');
     const res = await axiosClient.post<ReservationResponse>('/reservations', {
@@ -48,10 +52,7 @@ export const reservationService = {
 
   rescheduleReservation: async (id: string, newCheckIn: string, newCheckOut: string, idempotencyKey?: string) => {
     if (isMock) return mockHandlers.rescheduleReservation(id, newCheckIn, newCheckOut);
-    const res = await axiosClient.put<Reservation>(`/reservations/${id}/reschedule`,
-      { newCheckIn, newCheckOut },
-      { headers: getIdempotencyHeaders(idempotencyKey) });
-    return res.data;
+    throw new Error('Chức năng đổi lịch chưa được hỗ trợ trên hệ thống.');
   },
 
   cancelReservation: async (id: string, idempotencyKey?: string) => {

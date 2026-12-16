@@ -8,6 +8,7 @@ import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/
 import { Button } from '../../../components/common/Button';
 import { ModalSection } from '../../../components/common/Modal';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import { useMockApi } from '../../../api/config';
 
 export const RoomServiceOrderPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -155,6 +156,7 @@ export const RoomServiceOrderPage: React.FC = () => {
       </div>
 
       {!stays.length && <p role="status">Chưa có phòng đang lưu trú.</p>}
+      {!useMockApi && <p role="status">Chức năng ghi dịch vụ và bồi thường chưa được hỗ trợ trên hệ thống.</p>}
       {activeTab === 'CATALOG' ? (
         <form
           onSubmit={handleOrderCatalog}
@@ -199,7 +201,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
-          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={!selectedStay || !selectedItem}>
+          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={!useMockApi || !selectedStay || !selectedItem}>
             {loading ? 'Đang gửi...' : 'Thêm vào Hóa đơn Phòng'}
           </Button>
         </form>
@@ -268,7 +270,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
-          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={!selectedStay}>
+          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={!useMockApi || !selectedStay}>
             {loading ? 'Đang ghi nhận...' : 'Ghi nhận Khoản bồi thường vào Hóa đơn'}
           </Button>
         </form>

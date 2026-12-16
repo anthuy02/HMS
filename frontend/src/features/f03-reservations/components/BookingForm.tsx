@@ -213,8 +213,13 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   };
 
   const pendingCreate = useRef<{ payload: string; key: string } | null>(null);
+  const completedPayload = useRef<string | null>(null);
   const [createdCount, setCreatedCount] = useState(0);
-  const scheduleKey = useMemo(() => generateIdempotencyKey(), [checkInDate, checkOutDate]);
+  const scheduleKeyRef = useRef<{ signature: string; key: string } | null>(null);
+  const scheduleSignature = JSON.stringify([initialReservation?.id, checkInDate, checkOutDate]);
+  if (scheduleKeyRef.current?.signature !== scheduleSignature) {
+    scheduleKeyRef.current = { signature: scheduleSignature, key: generateIdempotencyKey() };
+  }
   const changedDates = initialReservation && (
     checkInDate !== initialReservation.checkInDate ||
     (bookingType === 'NIGHTLY' && checkOutDate !== initialReservation.checkOutDate)
@@ -294,7 +299,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             throw new Error('Chỉ có thể đổi lịch đơn theo đêm đã xác nhận.');
           }
           if (hasOtherChanges) throw new Error('Vui lòng lưu thay đổi ngày riêng với các thông tin khác.');
-          await reservationService.rescheduleReservation(initialReservation.id, checkInDate, checkOutDate, scheduleKey);
+          await reservationService.rescheduleReservation(initialReservation.id, checkInDate, checkOutDate, scheduleKeyRef.current!.key);
         } else {
           await reservationService.updateReservation(initialReservation.id, payload);
         }
@@ -309,12 +314,16 @@ export const BookingForm: React.FC<BookingFormProps> = ({
         const roomTypeId = rooms.find((room) => room.type === roomType)?.roomTypeId;
         const request = { ...payload, roomTypeId };
         const signature = JSON.stringify(request);
+        if (completedPayload.current && completedPayload.current !== signature) {
+          throw new Error('Không thể thay đổi thông tin khi đang tiếp tục đặt nhiều phòng.');
+        }
         // Each room is a separate booking. Resume at the first unconfirmed request.
         while (completed < roomQuantity) {
           if (pendingCreate.current?.payload !== signature) {
             pendingCreate.current = { payload: signature, key: generateIdempotencyKey() };
           }
           await reservationService.createReservation(request, pendingCreate.current.key);
+          completedPayload.current = signature;
           pendingCreate.current = null;
           completed++;
           setCreatedCount(completed);
@@ -391,6 +400,8 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             {errorMsg}
           </div>
         )}
+
+        <fieldset disabled={createdCount > 0 || loading} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
         {/* Section 1: THÔNG TIN KHÁCH HÀNG (matches Figma 9-314) */}
         <ModalSection title="Thông tin khách hàng" icon={<User size={14} color="#5c4638" />}>
@@ -675,6 +686,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             </div>
           </div>
         </ModalSection>
+        </fieldset>
       </form>
     </Modal>
   );

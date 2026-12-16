@@ -30,9 +30,9 @@ try {
       window.stayTestCalls.push({ id, time, key });
       throw new Error('Thử lại check-out');
     };
-    window.renderStayTest = (type, id) => {
+    window.renderStayTest = (type, id, roomId = 'room-' + id) => {
       const reservation = {
-        id, roomId: 'room-' + id, roomNumber: id,
+        id, roomId, roomNumber: id,
         guestInfo: { fullName: 'Khách thử nghiệm' },
         checkInDate: '2026-12-15', checkOutDate: '2026-12-16',
         totalPrice: 1200000, snapNightlyRate: 600000,
@@ -63,6 +63,14 @@ try {
     assert.equal(calls[0].key, calls[1].key, 'Retry of reservation A must reuse the key');
     assert.notEqual(calls[0].key, calls[2].key, 'A different reservation needs a different key');
     assert.equal(calls[2].key, calls[3].key, 'Retry of reservation B must reuse the key');
+    if (type === 'check-in') {
+      await page.evaluate(() => window.renderStayTest('check-in', 'B', 'other-room'));
+      await button.click();
+      await page.waitForFunction(() => window.stayTestCalls.length === 5);
+      const updatedCalls = await page.evaluate(() => window.stayTestCalls);
+      assert.equal(updatedCalls[4].roomId, 'other-room');
+      assert.notEqual(updatedCalls[3].key, updatedCalls[4].key, 'Changing the room needs a new key');
+    }
     if (type === 'check-out') {
       assert.equal(calls[0].time, calls[1].time);
       assert.equal(calls[2].time, calls[3].time);

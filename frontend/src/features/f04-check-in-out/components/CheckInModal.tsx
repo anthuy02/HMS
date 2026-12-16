@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Reservation } from '../../../types/reservation.types';
 import { stayService } from '../../../api/services/stay.service';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
@@ -15,7 +15,11 @@ interface CheckInModalProps {
 
 export const CheckInModal: React.FC<CheckInModalProps> = ({ isOpen, reservation, onClose, onSuccess }) => {
   const [loading, setLoading] = useState(false);
-  const idempotencyKey = useMemo(() => generateIdempotencyKey(), [reservation.id]);
+  const keyRef = useRef<{ signature: string; key: string } | null>(null);
+  const signature = JSON.stringify([reservation.id, reservation.roomId ?? null]);
+  if (keyRef.current?.signature !== signature) {
+    keyRef.current = { signature, key: generateIdempotencyKey() };
+  }
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
@@ -25,7 +29,7 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({ isOpen, reservation,
     setLoading(true);
     try {
       // Gọi service thực hiện BR03: Đổi phòng sang OCCUPIED, đơn sang CHECKED_IN
-      await stayService.checkIn(reservation.id, reservation.roomId ?? undefined, idempotencyKey);
+      await stayService.checkIn(reservation.id, reservation.roomId ?? undefined, keyRef.current!.key);
       onSuccess();
     } catch (err: any) {
       setError(err.message || 'Lỗi khi nhận phòng');
