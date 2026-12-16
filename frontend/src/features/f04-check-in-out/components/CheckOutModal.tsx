@@ -40,6 +40,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
   const lateInfo = calculateLateCheckOutFee(mockDailyRate, checkout.date);
 
   const handleConfirmCheckout = async () => {
+    if (!useMockApi || loading) return;
     setError('');
     setLoading(true);
     try {
@@ -59,7 +60,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
       onClose={onClose}
       title={`Trả Phòng ${reservation.roomNumber || ''} & Chuyển sang CLEANING`}
       badge="BR-04 • BR-65"
-      subtitle={useMockApi ? 'Giờ trả phòng tiêu chuẩn là 12:00 PM. Trả muộn tự động áp dụng phụ thu và kích hoạt nhiệm vụ dọn phòng.' : 'Chức năng trả phòng đang chờ hỗ trợ giờ trả phòng và quyết toán từ hệ thống.'}
+      subtitle={useMockApi ? 'Giờ trả phòng tiêu chuẩn là 12:00 PM. Trả muộn tự động áp dụng phụ thu và kích hoạt nhiệm vụ dọn phòng.' : 'Trả phòng đang chờ backend hỗ trợ giờ trả và quyết toán. Vui lòng liên hệ quản lý để xử lý trong thời gian chờ.'}
       maxWidth="500px"
       footer={
         <>

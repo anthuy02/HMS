@@ -10,6 +10,7 @@ import { reservationService } from '../../../api/services/reservation.service';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { BookingType, Reservation } from '../../../types/reservation.types';
 import { Room, RoomType } from '../../../types/room.types';
+import axios from 'axios';
 
 export interface BookingFormProps {
   rooms: Room[];
@@ -212,7 +213,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     setVoucherMessage({ text: `Mã "${code}" không hợp lệ hoặc đã hết hạn. Thử SALE10 hoặc OFF300K.`, ok: false });
   };
 
-  const pendingCreate = useRef<{ payload: string; key: string } | null>(null);
+  const pendingCreate = useRef<{ payload: string; key: string; uncertain: boolean } | null>(null);
   const completedPayload = useRef<string | null>(null);
   const [createdCount, setCreatedCount] = useState(0);
   const handleClose = () => {
@@ -222,11 +223,6 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     }
     onClose();
   };
-  const scheduleKeyRef = useRef<{ signature: string; key: string } | null>(null);
-  const scheduleSignature = JSON.stringify([initialReservation?.id, checkInDate, checkOutDate]);
-  if (scheduleKeyRef.current?.signature !== scheduleSignature) {
-    scheduleKeyRef.current = { signature: scheduleSignature, key: generateIdempotencyKey() };
-  }
   const changedDates = initialReservation && (
     checkInDate !== initialReservation.checkInDate ||
     (bookingType === 'NIGHTLY' && checkOutDate !== initialReservation.checkOutDate)
@@ -305,15 +301,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       };
 
       if (isEditMode && initialReservation) {
-        if (!useMockApi && changedDates) {
-          if (initialReservation.bookingType !== 'NIGHTLY' || initialReservation.status !== 'CONFIRMED') {
-            throw new Error('Chỉ có thể đổi lịch đơn theo đêm đã xác nhận.');
-          }
-          if (hasOtherChanges) throw new Error('Vui lòng lưu thay đổi ngày riêng với các thông tin khác.');
-          await reservationService.rescheduleReservation(initialReservation.id, checkInDate, checkOutDate, scheduleKeyRef.current!.key);
-        } else {
-          await reservationService.updateReservation(initialReservation.id, payload);
-        }
+        await reservationService.updateReservation(initialReservation.id, payload);
         notify({
           title: 'Cập nhật đặt phòng thành công',
           message: `Đã lưu toàn bộ thông tin mới cho đơn ${initialReservation.reservationCode}.`,
@@ -322,11 +310,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           link: '/reservations',
         });
       } else {
-        if (!useMockApi && (bookingType === 'HOURLY' || vipGuest || appliedVoucher || adultCount !== 1 || child6to11Count > 0 || childUnder6Count > 0)) {
-          throw new Error('Hệ thống chưa hỗ trợ lưu đầy đủ thông tin thuê giờ, VIP, voucher hoặc số khách.');
-        }
         const roomTypeId = rooms.find((room) => room.type === roomType)?.roomTypeId;
-        if (!useMockApi && !roomTypeId) throw new Error('Vui lòng chọn hạng phòng có trong danh mục.');
         const request = { ...payload, roomTypeId };
         const signature = JSON.stringify(request);
         if (completedPayload.current && completedPayload.current !== signature) {
@@ -335,7 +319,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
         // Each room is a separate booking. Resume at the first unconfirmed request.
         while (completed < roomQuantity) {
           if (pendingCreate.current?.payload !== signature) {
-            pendingCreate.current = { payload: signature, key: generateIdempotencyKey() };
+            pendingCreate.current = { payload: signature, key: generateIdempotencyKey(), uncertain: false };
           }
           await reservationService.createReservation(request, pendingCreate.current.key);
           completedPayload.current = signature;
@@ -355,6 +339,19 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       onReservationsChanged();
       onClose();
     } catch (err: any) {
+      // Validation errors from the local mock or definite HTTP rejection did not create this request.
+      if (pendingCreate.current) {
+        const status = axios.isAxiosError<{ code?: string }>(err) ? err.response?.status : undefined;
+        const code = axios.isAxiosError<{ code?: string }>(err) ? err.response?.data?.code : undefined;
+        const rejectedMock = useMockApi && !axios.isAxiosError(err) && err instanceof Error && err.name === 'Error';
+        const rejectedHttp = status !== undefined && status >= 400 && status < 500 && status !== 408 &&
+          (status !== 409 || code === 'ROOM_NOT_AVAILABLE');
+        if (!pendingCreate.current.uncertain && (rejectedMock || rejectedHttp)) {
+          pendingCreate.current = null;
+        } else {
+          pendingCreate.current.uncertain = true;
+        }
+      }
       // Refresh the list even when only part of a multi-room booking succeeded.
       if (completed > createdCount) onReservationsChanged();
       setErrorMsg(
@@ -417,7 +414,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
         )}
         {!useMockApi && <p role="status">Tạo và sửa đơn tạm thời chưa khả dụng trên API thật trong khi hệ thống hoàn thiện lưu thông tin và chống tạo trùng.</p>}
 
-        <fieldset disabled={createdCount > 0 || Boolean(pendingCreate.current) || loading} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <fieldset disabled={(!useMockApi && isEditMode) || createdCount > 0 || Boolean(pendingCreate.current) || loading} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
         {/* Section 1: THÔNG TIN KHÁCH HÀNG (matches Figma 9-314) */}
         <ModalSection title="Thông tin khách hàng" icon={<User size={14} color="#5c4638" />}>

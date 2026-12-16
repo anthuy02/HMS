@@ -3,7 +3,8 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 
 // Test the mounted production modals while replacing only the API boundary.
-process.env.VITE_USE_MOCK = 'true';
+process.env.VITE_USE_MOCK ??= 'true';
+const useMock = process.env.VITE_USE_MOCK !== 'false';
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
 await server.listen();
 const address = server.httpServer.address();
@@ -18,6 +19,9 @@ try {
     const { CheckInModal } = await import('/src/features/f04-check-in-out/components/CheckInModal.tsx');
     const { CheckOutModal } = await import('/src/features/f04-check-in-out/components/CheckOutModal.tsx');
     const { stayService } = await import('/src/api/services/stay.service.ts');
+    const { BookingForm } = await import('/src/features/f03-reservations/components/BookingForm.tsx');
+    const { NotificationProvider } = await import('/src/app/providers/NotificationProvider.tsx');
+    const { reservationService } = await import('/src/api/services/reservation.service.ts');
     const host = document.createElement('div');
     document.body.replaceChildren(host);
     const root = createRoot(host);
@@ -41,9 +45,45 @@ try {
         isOpen: true, reservation, onClose: () => {}, onSuccess: () => {},
       }));
     };
+    window.bookingClosed = 0;
+    window.renderBookingTest = (editing = false, failure = 'mock') => {
+      reservationService.createReservation = async () => {
+        if (failure === 'mock') throw new Error('booking rejected');
+        const status = failure === 'bad-request' ? 400 : 409;
+        const code = failure === 'full' ? 'ROOM_NOT_AVAILABLE' : 'CONCURRENT_CONFLICT';
+        throw { isAxiosError: true, message: 'booking rejected', response: { status, data: { code } } };
+      };
+      const reservation = editing ? {
+        id: 'reservation-1', reservationCode: 'R1', status: 'CONFIRMED', bookingType: 'NIGHTLY',
+        roomType: 'DELUXE', guestInfo: { fullName: 'Guest', phone: '0901234567' },
+        checkInDate: '2026-12-20', checkOutDate: '2026-12-22',
+      } : null;
+      root.render((React.createElement ?? React.default.createElement)(NotificationProvider, null,
+        (React.createElement ?? React.default.createElement)(BookingForm, {
+          key: failure + String(editing), rooms: [], isOpen: true, initialReservation: reservation,
+          onClose: () => { window.bookingClosed++; }, onReservationsChanged: () => {},
+        })));
+    };
   });
 
-  for (const type of ['check-in', 'check-out']) {
+  if (!useMock) {
+    for (const type of ['check-in', 'check-out']) {
+      await page.evaluate((value) => { window.stayTestCalls = []; window.renderStayTest(value, 'A'); }, type);
+      const name = type === 'check-in' ? 'Xác nhận Check-in' : 'Xác nhận Check-out';
+      const button = page.getByRole('button', { name });
+      await button.waitFor();
+      assert.equal(await button.isDisabled(), true, `${type} must be disabled for the real API`);
+      assert.equal(await page.evaluate(() => window.stayTestCalls.length), 0);
+    }
+    await page.evaluate(() => window.renderBookingTest(true));
+    const bookingForm = page.locator('#create-reservation-form');
+    await bookingForm.waitFor();
+    assert.equal(await bookingForm.locator('fieldset').getAttribute('disabled'), '', 'Editing must be disabled for the real API');
+    assert.equal(await page.getByRole('button', { name: 'Lưu thay đổi' }).isDisabled(), true);
+    await page.evaluate(() => window.renderBookingTest(false));
+    assert.equal(await page.getByRole('button', { name: 'Tạo đặt phòng' }).isDisabled(), true, 'Creating must be disabled for the real API');
+    console.log('PASS: check-in and check-out are disabled for the real API.');
+  } else for (const type of ['check-in', 'check-out']) {
     const buttonName = type === 'check-in' ? 'Xác nhận Check-in' : 'Xác nhận Check-out';
     await page.evaluate((value) => { window.stayTestCalls = []; window.renderStayTest(value, 'A'); }, type);
     const button = page.getByRole('button', { name: buttonName });
@@ -84,7 +124,21 @@ try {
       assert.notEqual(updatedCalls[3].time, updatedCalls[4].time);
     }
   }
-  console.log('PASS: check-in and check-out preserve retry keys and use a new key for another reservation.');
+  if (useMock) {
+    for (const [index, failure] of ['mock', 'bad-request', 'full'].entries()) {
+      await page.evaluate((value) => window.renderBookingTest(false, value), failure);
+      await page.waitForFunction(() => document.querySelector('input[placeholder="Nguyễn Văn A"]')?.value === '');
+      await page.getByPlaceholder('Nguyễn Văn A').fill('Guest');
+      await page.getByPlaceholder('0901234567').fill('0901234567');
+      await page.getByRole('button', { name: 'Tạo đặt phòng' }).click();
+      await page.getByText('booking rejected').waitFor();
+      assert.equal(await page.getByPlaceholder('Nguyễn Văn A').isEnabled(), true, `${failure} must unlock the form`);
+      await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+      assert.equal(await page.evaluate(() => window.bookingClosed), index + 1, `${failure} must be closable`);
+    }
+    console.log('PASS: mock, HTTP 400 and room-unavailable 409 unlock the form.');
+  }
+  if (useMock) console.log('PASS: check-in and check-out preserve retry keys and use a new key for another reservation.');
 } finally {
   await browser.close();
   await server.close();
