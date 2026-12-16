@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { renderQueryState } from '../../../components/common/queryState';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { roomService } from '../../../api/services/room.service';
 import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/common/FormControls';
@@ -24,16 +25,18 @@ export const RoomServiceOrderPage: React.FC = () => {
 
   const [loading, setLoading] = useState(false);
 
-  const { data: catalog = [] } = useQuery({
+  const catalogQuery = useQuery({
     queryKey: serviceCatalogQueryKey,
     queryFn: serviceHkService.getCatalogItems,
     select: (items) => items.filter((item) => item.active),
   });
+  const { data: catalog = [] } = catalogQuery;
 
-  const { data: rooms = [] } = useQuery({
+  const roomsQuery = useQuery({
     queryKey: ['rooms'],
     queryFn: roomService.getRooms,
   });
+  const { data: rooms = [] } = roomsQuery;
 
   const occupiedRooms = rooms.filter((r) => r.status === 'OCCUPIED');
 
@@ -75,6 +78,9 @@ export const RoomServiceOrderPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  const queryState = renderQueryState(catalogQuery, roomsQuery);
+  if (queryState) return queryState;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>

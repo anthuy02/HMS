@@ -1,7 +1,6 @@
+import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
-
-const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export const reportService = {
   getRevenueReport: async () => {

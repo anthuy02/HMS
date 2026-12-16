@@ -6,6 +6,8 @@ Tài liệu này xác định ranh giới trách nhiệm, quy ước phân quy�
 
 ## 1. Bản Đồ Phân Quyền Thư Mục (Code Ownership)
 
+Trước mỗi task hoặc review, đọc code liên quan và các nơi đang sử dụng, đối chiếu hợp đồng hiện có và tái sử dụng component, API, helper của repo. Chỉ tạo mới khi chức năng hiện có chưa đáp ứng yêu cầu. Với nhận xét ngoài phạm vi, kiểm tra lịch sử Git, trình bày nguồn gốc và phương án cho chủ PR duyệt trước khi sửa.
+
 | Thư mục / Thành phần | Nhóm phụ trách chính | Quyền hạn & Ranh giới trách nhiệm |
 | :--- | :--- | :--- |
 | `docs/` | **Tech Lead / Architect** | Quản lý hợp đồng đặc tả SRS (`docs/TEAM12_SRS.docx`), BR v1.2 (`docs/BR_v1.2.md`), OpenAPI (`docs/api-contract/openapi.yaml`). Mọi sửa đổi phải được Lead phê duyệt qua PR. |

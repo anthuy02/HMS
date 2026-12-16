@@ -1,9 +1,8 @@
+import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Invoice, PaymentMethod } from '../../types/billing.types';
 import { getIdempotencyHeaders } from '../idempotencyHelper';
-
-const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export const billingService = {
   getInvoices: async (): Promise<Invoice[]> => {

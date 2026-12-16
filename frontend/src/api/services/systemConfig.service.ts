@@ -1,9 +1,8 @@
+import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { SystemConfig, Holiday, Voucher } from '../../types/systemConfig.types';
 import { Role } from '../../types/rbac.types';
-
-const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export const systemConfigService = {
   getConfig: async (): Promise<SystemConfig> => {

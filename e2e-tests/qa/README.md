@@ -1,0 +1,96 @@
+# QA-01 · RTM, chuẩn TS01–07 và oracle
+
+Phụ trách: Võ Đạt · Review: Văn Diễn · Căn cứ: SRS UC-01–13, BR v1.2, Test Plan, PL-01, sổ OPEN của `hms-domain`.
+
+| File | Nội dung |
+| --- | --- |
+| `RTM.csv` | 157 ca, phủ 86/86 BR và UC-01–13. Mỗi ca có tiền điều kiện, input, expected, loại test, trạng thái, defect và nhãn chờ xác nhận |
+| `oracles/money_oracles.json` | Ví dụ A–E đủ 15 khoản và 44 giá trị biên về tiền, làm tròn, tỷ lệ |
+| `oracles/rbac_matrix.csv` | 20 hành động × 4 vai trò |
+| `fixtures/money_reference_data.sql` | Loại phòng, phòng và voucher để chạy ví dụ B–E và biên ngày voucher |
+| `AUTOMATED_TESTS.csv` | Test tự động nhắc tới từng BR. File này do script sinh |
+| `qa01.py` | Bộ kiểm cho các file trên |
+
+```bash
+python e2e-tests/qa/qa01.py          # kiểm, mã thoát 1 nếu có lỗi
+python e2e-tests/qa/qa01.py --write  # kiểm rồi sinh lại AUTOMATED_TESTS.csv
+```
+
+Expected được suy từ câu chữ BR và các quyết định OPEN/PL-01 đã chốt, không lấy từ kết quả chạy code. Script tính lại tiền theo BR bằng `Decimal` để bắt lỗi nhập, không gọi backend.
+
+## Cách dùng RTM
+
+- `tc_id` có dạng `<suite>-<BR>-<số thứ tự>`. Ghi `tc_id` vào tên test hoặc `@DisplayName` để truy vết.
+- `tc_test_plan` nối sang mã ca trong Test Plan.
+- Sau khi chạy, đổi `trang_thai` thành `Đạt`, `Không đạt` hoặc `Bị chặn`. Ca không đạt ghi mã issue vào `defect`.
+- Ca có `cho_xac_nhan` chưa được khóa mã HTTP. Phần còn lại của expected vẫn dùng được.
+- `AUTOMATED_TESTS.csv` chỉ cho biết thân test có nhắc BR, không chứng minh test đó phủ đủ biên trong RTM.
+
+Khi mới lập, mọi ca ở trạng thái `Chưa chạy` vì RTM tính theo nghiệm thu trên API, DB và UI. Lớp thuần `hms-domain` đã có test riêng cho phần lớn BR.
+
+## Tài khoản seed cho 4 vai trò
+
+`db/migration/V2__seed_data.sql` đã có đủ tài khoản. Mật khẩu test ở Phụ lục BR.
+
+| Vai trò | Username | Dùng cho |
+| --- | --- | --- |
+| ADMIN | `admin01` | Tài khoản, cấu hình, danh mục |
+| MANAGER | `quanly01` | Giá, voucher, phòng, báo cáo |
+| RECEPTIONIST | `letan01` | Đặt phòng, check-in/out, dịch vụ, giao việc dọn |
+| HOUSEKEEPER | `donphong01`, `donphong02` | Dọn phòng, ca tranh chấp và sai chủ sở hữu |
+
+Test BR-94 với hai Admin phải tự tạo Admin thứ hai, vì seed chỉ có một.
+
+## Chuẩn suite TS01–07
+
+Tên suite theo Test Plan. Cột "Đang có" là test trên `main@7c84488`.
+
+| Suite | Ca Test Plan | Số ca RTM | Đang có | Còn thiếu ở E2E (QA-03) |
+| --- | --- | --- | --- | --- |
+| TS01 Xác thực, phân quyền | TC_AUTH_01–04 | 23 | `ts01-auth-rbac.spec.ts` (3 ca), `AuthApiIntegrationTest` | Đăng nhập Quản lý và kiểm màn mặc định của cả 4 vai trò, sai mật khẩu, hết phiên |
+| TS02 Đặt phòng | TC_RES_01–04 | 40 | `ts02-booking-flow.spec.ts` chỉ mở form | Toàn bộ 4 ca |
+| TS03 Check-in, check-out | TC_CIO_01–04 | 17 | `ts02-booking-flow.spec.ts` chỉ mở màn lễ tân | Toàn bộ 4 ca |
+| TS04 Hóa đơn, thanh toán | TC_BILL_01–04 | 35 | `ts04-billing-bva.spec.ts` (2 ca, xem L6) | Toàn bộ 4 ca theo oracle A–E |
+| TS05 Phòng, dọn phòng | TC_ROOM_01, TC_HK_01–03 | 24 | `ts02-booking-flow.spec.ts` có TC_HK_02, đọc kết quả từ `localStorage` của mock | TC_ROOM_01, TC_HK_01, TC_HK_03; chuyển TC_HK_02 sang API thật |
+| TS06 Dịch vụ | TC_SVC_01–02 | 9 | `ts02-booking-flow.spec.ts` chỉ mở màn dịch vụ | Toàn bộ 2 ca |
+| TS07 Báo cáo | TC_REP_01–02 | 9 | Chưa có | Toàn bộ 2 ca |
+
+Đề xuất cho G10: mỗi suite một file `tsNN-*.spec.ts`. Bản nghiệm thu chạy với `VITE_USE_MOCK=false` trên Compose, DB dựng lại từ đầu và bật trace.
+
+## Oracle hóa đơn A–E (G02)
+
+| Ví dụ | total | depositPaid | amountDue | Nhánh BR-84 |
+| --- | --- | --- | --- | --- |
+| A | 4.147.000 | 900.000 | 3.247.000 | Thu |
+| B | 231.000 | 231.000 | 0 | Không gọi gateway |
+| C | 0 | 300.000 | −300.000 | Hoàn |
+| D | 1.425.929 | 370.371 | 1.055.558 | Thu |
+| E | 462.000 | 120.000 | 342.000 | Thu |
+
+Ví dụ B, D, E dùng giá đêm không có trong seed V2, nên phải nạp `money_reference_data.sql`. Chỉ nạp vào DB test API. Giao diện ở nhánh FE-01 báo lỗi khi gặp loại phòng ngoài STANDARD, DELUXE, SUITE. E2E trên giao diện dùng ví dụ A.
+
+## Điểm lệch giữa tài liệu, test và BR
+
+RTM theo BR ở mọi điểm dưới đây.
+
+| Mã | Chỗ lệch | BR và cách xử lý |
+| --- | --- | --- |
+| L1 | Test Plan §6.2 ghi 11 phòng (101–104, 201–204, 301–303) | Phụ lục BR và seed V2 có 6 phòng: 101–103, 201–202, 301. Ca suất cuối cần SUITE chỉ có một phòng. Đề nghị Lead sửa Test Plan |
+| L2 | Test Plan §5, ROOM_01 cho Admin đổi giá | BR-101: Admin đổi giá nhận 403. Đề nghị Lead sửa Test Plan |
+| L3 | Test Plan TC_HK_03 ghi "cảnh báo/ngăn chặn" | BR-81: check-in vào phòng CLEANING bị từ chối. RTM dùng 409 |
+| L4 | Sơ đồ trạng thái trong Test Plan dùng `Dirty` và thiếu OUT_OF_SERVICE | Trạng thái chuẩn là 5 trạng thái của BR-65 |
+| L5 | Test Plan TC_AUTH_04 ghi `/api/admin/users` | OpenAPI dùng `/auth/users` |
+| L6 | `ts04-billing-bva.spec.ts` dẫn BR-47 đến BR-49, là các BR không tồn tại. Ca "BVA 1" ghi kiểm giá trị âm và trên 100% nhưng chỉ nhập 10. Ca "3 nhánh số dư" chỉ kiểm có dòng chữ `Idempotency-Key` | Viết lại ở QA-03. Ô nhập chiết khấu tay trên hóa đơn cũng không có căn cứ: BR-40 đến BR-42 chỉ cho voucher và VIP. Cần báo FE-07 |
+| L7 | Voucher seed không kiểm được biên `validFrom` và `validTo` như mong đợi: đêm 01/01 là đêm lễ nên bị BR-40 từ chối | Dùng voucher `QAWINDOW` trong fixture |
+| L8 | `AGENTS.md` ghi TS01 → TS05 | Test Plan có TS01–07 |
+
+## Chờ xác nhận
+
+| Câu hỏi | Ca bị ảnh hưởng | Đề xuất |
+| --- | --- | --- |
+| Gateway lỗi trả mã HTTP nào? | TS02-BR25-03, TS02-BR26-01, TS04-BR84-02 | 502, theo `ErrorCode.PAYMENT_GATEWAY_FAILED` của `hms-domain` |
+| Trùng username trả 409 hay 422? Code hiện trả 422 | TS01-BR93-02 | Chọn một mã thống nhất cho mọi lỗi trùng |
+| Trùng tên loại phòng | TS05-BR101-03 | 409, như trùng số phòng (TC_ROOM_01) và trùng ngày lễ (BR-89) |
+| Trùng mã dịch vụ | TS06-BR110-02 | 409 |
+| Đăng xuất lần hai với token đã thu hồi | TS01-BR73-01 | Chốt 200 hoặc 401 |
+| Tạo đơn gửi ngày sinh trẻ hay số trẻ theo nhóm tuổi (BR-31)? OpenAPI chưa ghi | TS04-BR31-01 | Gửi ngày sinh như `CreateReservationCmd` của `hms-domain`; CSDL lưu số trẻ theo nhóm |
