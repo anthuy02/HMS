@@ -1,10 +1,9 @@
+import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Reservation } from '../../types/reservation.types';
 import { Room } from '../../types/room.types';
 import { Invoice } from '../../types/billing.types';
-
-const isMock = import.meta.env.VITE_USE_MOCK !== 'false';
 
 export interface CheckOutResult {
   invoiceId?: string;

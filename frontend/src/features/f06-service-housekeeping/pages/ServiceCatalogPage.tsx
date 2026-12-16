@@ -129,7 +129,7 @@ export function ServiceCatalogPage() {
         <DataTable
           columns={columns} data={rows}
           currentPage={currentPage} onPageChange={setCurrentPage}
-          itemLabel="dịch vụ" emptyMessage="Không tìm thấy dịch vụ phù hợp."
+          itemLabel="dịch vụ" emptyMessage={items.length ? 'Không tìm thấy dịch vụ phù hợp.' : 'Chưa có dịch vụ.'}
         />
       )}
 

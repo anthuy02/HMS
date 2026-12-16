@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { UserCog } from 'lucide-react';
 import { authService } from '../../../api/services/auth.service';
+import { useMockApi } from '../../../api/config';
 import { User, Role } from '../../../types/rbac.types';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect } from '../../../components/common/FormControls';
@@ -23,15 +24,18 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
   const { notify } = useNotification();
   const isEdit = !!userToEdit;
 
+  const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>('RECEPTIONIST');
-  const [password, setPassword] = useState('Hotel@2026');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    setError('');
+    setUsername(userToEdit?.username ?? '');
     if (userToEdit) {
       setFullName(userToEdit.fullName);
       setEmail(userToEdit.email);
@@ -43,7 +47,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       setEmail('');
       setPhone('');
       setRole('RECEPTIONIST');
-      setPassword('Hotel@2026');
+      setPassword(useMockApi ? 'Hotel@2026' : '');
     }
   }, [userToEdit, isOpen]);
 
@@ -66,24 +70,24 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
 
     try {
       if (isEdit && userToEdit) {
-        await authService.updateUser(userToEdit.id, {
+        await authService.updateUser(userToEdit.id, useMockApi ? {
           fullName: fullName.trim(),
           email: email.trim(),
           phone: phone.trim(),
           role,
-        });
-        notify({ title: 'Đã cập nhật nhân viên', message: `Lưu thay đổi cho ${fullName.trim()} thành công.`, type: 'success' });
+        } : { role });
+        notify({ title: 'Đã cập nhật nhân viên', message: `Đã lưu thay đổi cho ${userToEdit.username}.`, type: 'success' });
       } else {
         await authService.createUser({
-          username: email ? email.split('@')[0] : `user_${Date.now()}`,
+          username: useMockApi ? email.split('@')[0] : username.trim(),
           fullName: fullName.trim(),
           email: email.trim(),
           phone: phone.trim(),
           role,
           isActive: true,
-          password: password || 'Hotel@2026',
+          password,
         });
-        notify({ title: 'Thêm nhân viên thành công', message: `Đã tạo tài khoản cho ${fullName.trim()} - ${role}.`, type: 'success', addToCenter: true });
+        notify({ title: 'Thêm nhân viên thành công', message: `Đã tạo tài khoản cho ${useMockApi ? fullName.trim() : username.trim()} - ${role}.`, type: 'success', addToCenter: true });
       }
       onSuccess();
     } catch (err: any) {
@@ -131,52 +135,66 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
       <form id="user-form-modal" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <ModalSection title="Thông tin nhân viên & Phân quyền" icon={<UserCog size={14} color="#5c4638" />}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <LuxuryInput
-              label="Họ và tên"
-              requiredMark
-              required
-              placeholder="Ví dụ: Nguyễn Hoàng, Trần Minh..."
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
+            {useMockApi ? (
+              <>
+                <LuxuryInput
+                  label="Họ và tên"
+                  requiredMark
+                  required
+                  placeholder="Ví dụ: Nguyễn Hoàng, Trần Minh..."
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
 
-            <LuxuryInput
-              label="Email công vụ"
-              requiredMark
-              type="email"
-              required
-              placeholder="Ví dụ: admin@hotel.vn, rec@hotel.vn..."
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+                <LuxuryInput
+                  label="Email công vụ"
+                  requiredMark
+                  type="email"
+                  required
+                  placeholder="Ví dụ: admin@hotel.vn, rec@hotel.vn..."
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <LuxuryInput
+                  label="Số điện thoại"
+                  requiredMark
+                  required
+                  placeholder="0901234567"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </>
+            ) : (
               <LuxuryInput
-                label="Số điện thoại"
-                requiredMark
+                label="Tên đăng nhập"
+                autoComplete="off"
                 required
-                placeholder="0901234567"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                disabled={isEdit}
+                minLength={4}
+                maxLength={30}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
               />
+            )}
 
-              <LuxurySelect
-                label="Vai trò"
-                value={role}
-                onChange={(e) => setRole(e.target.value as Role)}
-                options={[
-                  { value: 'ADMIN', label: 'Quản trị' },
-                  { value: 'MANAGER', label: 'Quản lý' },
-                  { value: 'RECEPTIONIST', label: 'Lễ tân' },
-                  { value: 'HOUSEKEEPER', label: 'Nhân viên buồng phòng' },
-                ]}
-              />
-            </div>
+            <LuxurySelect
+              label="Vai trò"
+              value={role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              options={[
+                { value: 'ADMIN', label: 'Quản trị' },
+                { value: 'MANAGER', label: 'Quản lý' },
+                { value: 'RECEPTIONIST', label: 'Lễ tân' },
+                { value: 'HOUSEKEEPER', label: 'Nhân viên buồng phòng' },
+              ]}
+            />
 
             {!isEdit && (
               <LuxuryInput
                 label="Mật khẩu khởi tạo"
                 type="password"
+                autoComplete="new-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

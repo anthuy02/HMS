@@ -4,7 +4,8 @@
  */
 export type RoomStatus = 'AVAILABLE' | 'RESERVED' | 'OCCUPIED' | 'CLEANING' | 'OUT_OF_SERVICE';
 
-export type RoomType = 'STANDARD' | 'DELUXE' | 'SUITE';
+// Tên hạng phòng do khách sạn cấu hình trong room_types.
+export type RoomType = string;
 
 export interface Room {
   id: string;

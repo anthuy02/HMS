@@ -649,7 +649,11 @@ function useCalendarPopover() {
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     const handleReposition = () => updatePosition();
 
@@ -797,7 +801,7 @@ export const LuxuryDatePicker: React.FC<LuxuryDatePickerProps> = ({
               onClose={() => setOpen(false)}
             />
           </div>,
-          document.body
+          triggerRef.current?.closest('dialog[open]') ?? document.body
         )}
     </div>
   );
@@ -944,7 +948,7 @@ export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
               onClose={() => setOpen(false)}
             />
           </div>,
-          document.body
+          triggerRef.current?.closest('dialog[open]') ?? document.body
         )}
     </div>
   );
