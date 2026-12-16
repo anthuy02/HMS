@@ -67,6 +67,7 @@ components:
           properties:
             id: { type: string, format: uuid }
             username: { type: string }
+            fullName: { type: string, maxLength: 100, nullable: false }
             role: { $ref: '#/components/schemas/UserRole' }
             active: { type: boolean }
 

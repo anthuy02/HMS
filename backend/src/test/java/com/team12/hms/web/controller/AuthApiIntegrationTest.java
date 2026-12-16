@@ -293,7 +293,10 @@ class AuthApiIntegrationTest {
         assertThat(email).hasSize(254);
         requestCreate(admin, Map.of("username", username(), "role", "RECEPTIONIST", "password", PASSWORD,
                         "fullName", "n".repeat(100), "phone", "1".repeat(30), "email", email))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fullName").value("n".repeat(100)))
+                .andExpect(jsonPath("$.phone").value("1".repeat(30)))
+                .andExpect(jsonPath("$.email").value(email));
 
         String tooLongEmail = "a".repeat(64) + "@" + "a".repeat(63) + "." + "b".repeat(63)
                 + "." + "c".repeat(58) + ".com";
@@ -304,6 +307,15 @@ class AuthApiIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
         assertThat(users.findByUsername(rejectedName)).isEmpty();
+    }
+
+    @Test
+    void invalidProfileResponseIdentifiesTheInvalidField() throws Exception {
+        requestCreate(adminToken(), Map.of("username", username(), "role", "RECEPTIONIST", "password", PASSWORD,
+                        "email", "not-an-email"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"))
+                .andExpect(jsonPath("$.message").value("Email không hợp lệ."));
     }
 
     @Test

@@ -30,16 +30,15 @@ class ServiceHkAppServiceTest {
 
     @Test
     void startingTaskUsesProfileNameOrFallsBackToUsername() {
-        User withoutProfile = new User(UUID.randomUUID(), "hk_no_name", null, null, Role.HOUSEKEEPER);
-        for (User actor : List.of(housekeeper, withoutProfile)) {
-            CleaningTask pending = task("PENDING", null);
-            when(taskPort.findById(pending.getId())).thenReturn(Optional.of(pending));
-            when(taskPort.save(pending)).thenReturn(pending);
+        assertStartedTaskName(housekeeper, "Housekeeper 1");
+        assertStartedTaskName(new User(UUID.randomUUID(), "hk_no_name", null, null, Role.HOUSEKEEPER), "hk_no_name");
+    }
 
-            CleaningTask started = service.updateTaskStatus(pending.getId(), "IN_PROGRESS", actor);
-
-            assertEquals(actor == housekeeper ? "Housekeeper 1" : "hk_no_name", started.getHousekeeperName());
-        }
+    private void assertStartedTaskName(User actor, String expectedName) {
+        CleaningTask pending = task("PENDING", null);
+        when(taskPort.findById(pending.getId())).thenReturn(Optional.of(pending));
+        when(taskPort.save(pending)).thenReturn(pending);
+        assertEquals(expectedName, service.updateTaskStatus(pending.getId(), "IN_PROGRESS", actor).getHousekeeperName());
     }
 
     @Test

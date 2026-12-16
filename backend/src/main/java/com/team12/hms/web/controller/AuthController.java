@@ -58,7 +58,16 @@ public class AuthController {
                                                        @Valid @RequestBody AuthDtos.CreateUserRequest req,
                                                        BindingResult validation) {
         if (validation.hasErrors()) {
-            throw new ValidationException(ErrorCode.INVALID_USER_DATA, "Họ tên, email hoặc số điện thoại không hợp lệ.");
+            String fields = validation.getFieldErrors().stream()
+                    .map(error -> switch (error.getField()) {
+                        case "fullName" -> "Họ tên";
+                        case "email" -> "Email";
+                        case "phone" -> "Số điện thoại";
+                        default -> error.getField();
+                    })
+                    .distinct()
+                    .collect(Collectors.joining(", "));
+            throw new ValidationException(ErrorCode.INVALID_USER_DATA, fields + " không hợp lệ.");
         }
         User user = authUseCase.createUser(actor.getId(), req.username(), req.role(), req.password(),
                 req.fullName(), req.email(), req.phone());

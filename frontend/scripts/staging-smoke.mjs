@@ -47,10 +47,20 @@ try {
   await search.fill(usernameWithoutContact);
   const userRow = page.locator('tr').filter({ hasText: usernameWithoutContact });
   await expect(userRow).toBeVisible();
-  await userRow.getByTitle('Chỉnh sửa thông tin nhân viên').click();
-  const userDialog = page.getByRole('dialog', { name: 'Chỉnh sửa nhân viên' });
+  await userRow.getByTitle('Chỉnh sửa vai trò nhân viên').click();
+  const userDialog = page.getByRole('dialog', { name: 'Chỉnh sửa vai trò nhân viên' });
   await expect(userDialog).toBeVisible();
-  await userDialog.getByRole('button', { name: 'Hủy' }).click();
+  await userDialog.getByRole('button', { name: 'Lễ tân' }).click();
+  await userDialog.getByRole('option', { name: 'Quản lý' }).click();
+  const roleUpdate = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/auth/users/${userData.id}` && response.request().method() === 'PUT');
+  await userDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  const roleResponse = await roleUpdate;
+  assert.equal(roleResponse.status(), 200);
+  const updatedUser = await roleResponse.json();
+  assert.equal(updatedUser.role, 'MANAGER');
+  assert.equal(updatedUser.email, null);
+  assert.equal(updatedUser.phone, null);
 
   const malformedUser = await page.request.post('/api/auth/users', {
     headers: { ...headers, 'Content-Type': 'application/json' },

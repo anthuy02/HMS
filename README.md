@@ -144,11 +144,7 @@ HMS/
 │       │   └── resources/
 │       │       ├── application.yml                  # Cấu hình chung, timezone Asia/Ho_Chi_Minh, bật Flyway
 │       │       ├── application-dev.yml              # Kết nối DB dev + seed
-│       │       ├── application-test.yml             # Cấu hình Testcontainers
-│       │       └── db/migration/                    # Copy nguyên trạng từ db/migration/ cho Flyway
-│       │           ├── V1__init_schema.sql
-│       │           ├── V2__seed_data.sql
-│       │           └── V3__user_profile.sql
+│       │       └── application-test.yml             # Cấu hình Testcontainers
 │       │
 │       └── test/
 │           └── java/com/team12/hms/
@@ -411,7 +407,7 @@ docker compose up --build --wait --wait-timeout 180
 - **Backend API:** `http://localhost:8080/api`
 - **Frontend SPA:** `http://localhost:5173`
 
-Frontend Docker được build với `VITE_USE_MOCK=false` và gọi `/api` qua Nginx. Trên DB sạch, Flyway tạo schema V1, nạp seed V2 và thêm các cột hồ sơ nhân viên ở V3. DB đã có lịch sử Flyway hợp lệ đến V2 sẽ tự áp dụng V3 khi backend khởi động. Có thể đổi cổng máy chủ bằng các biến `HMS_WEB_PORT`, `HMS_API_PORT` và `HMS_DB_PORT`. Compose chỉ mở các cổng trên loopback.
+Frontend Docker được build với `VITE_USE_MOCK=false` và gọi `/api` qua Nginx. Maven đưa các file trong `db/migration` vào classpath `db/migration` khi build; Dockerfile copy thư mục nguồn này cho Maven. Trên DB sạch, Flyway tạo schema V1, nạp seed V2 và thêm các cột hồ sơ nhân viên ở V3. DB đã có lịch sử Flyway hợp lệ đến V2 sẽ tự áp dụng V3 khi backend khởi động. Có thể đổi cổng máy chủ bằng các biến `HMS_WEB_PORT`, `HMS_API_PORT` và `HMS_DB_PORT`. Compose chỉ mở các cổng trên loopback.
 
 Để kiểm chứng một lượt trên DB sạch, dùng một tên Compose project riêng. Ví dụ dưới đây chạy bằng PowerShell từ thư mục gốc:
 
