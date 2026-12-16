@@ -73,7 +73,7 @@ try {
   await expect(maintenanceDialog.getByText('Thêm phòng thành công')).toBeVisible();
   await page.getByPlaceholder('Ví dụ: Sửa đường ống nước vệ sinh, bảo dưỡng điều hòa...').fill('Kiểm tra thiết bị');
   const maintenanceResult = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === `/api/rooms/${seededRoom.id}` && response.request().method() === 'PUT');
+    new URL(response.url()).pathname === `/api/rooms/${seededRoom.id}/out-of-service` && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Xác nhận bảo trì' }).click();
   assert.equal((await maintenanceResult).status(), 200);
   await expect(row).toContainText('Bảo trì');
