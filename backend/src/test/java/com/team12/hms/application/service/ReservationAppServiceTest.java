@@ -506,6 +506,18 @@ class ReservationAppServiceTest {
             assertThat(f.app.checkAvailability(f.standardId, d20, d20.plusDays(3)).get("status")).isEqualTo("FULL");
         }
 
+
+        @Test
+        void typeWithManyRoomsButOnlyOneSlotLeftReportsOneSlotNotTheRoomList() {
+            // STANDARD có 3 phòng; hai đơn chiếm đồng thời cả khoảng -> chỉ còn 1 suất, API trả số suất theo hạng.
+            book(nightly(f.standardId, d20, d20.plusDays(2)));
+            book(nightly(f.standardId, d20, d20.plusDays(2)));
+            var r = f.app.checkAvailability(f.standardId, d20, d20.plusDays(2));
+            assertThat(((Number) r.get("totalRooms")).longValue()).isEqualTo(3);
+            assertThat(((Number) r.get("bookedRooms")).longValue()).isEqualTo(2);
+            assertThat(((Number) r.get("availableCount")).longValue()).isEqualTo(1);
+            assertThat(r.get("status")).isEqualTo("AVAILABLE");
+        }
         @Test
         void checkAvailabilityOutsideBookedPeriodIsFullSupply() {
             book(nightly(f.standardId, d20, d20.plusDays(1)));

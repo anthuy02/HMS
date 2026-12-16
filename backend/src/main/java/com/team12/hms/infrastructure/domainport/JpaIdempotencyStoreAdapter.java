@@ -14,6 +14,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
@@ -135,7 +137,28 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore, IdempotentR
             e.setLeaseToken(null);
             jpa.saveAndFlush(e);
         });
-        ownedLeases.get().remove(key);
+        releaseOwnershipAfterCompletion(key);
+    }
+
+    /**
+     * saveCompletedResponse chạy trong giao dịch ngoài chưa commit. Token chỉ được bỏ khi giao dịch đó COMMIT thành công;
+     * nếu commit thất bại (rollback) dòng idempotency trở lại trạng thái đang xử lý với token cũ và token phải còn để
+     * markIncomplete nhả lease ngay, thay vì buộc retry cùng key chờ hết hạn lease.
+     */
+    private void releaseOwnershipAfterCompletion(String key) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            ownedLeases.get().remove(key);
+            return;
+        }
+        Map<String, UUID> owned = ownedLeases.get();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_COMMITTED) {
+                    owned.remove(key);
+                }
+            }
+        });
     }
 
     /** Nhả lease để retry cùng key được tiếp tục ngay. Tiến trình không còn là chủ lease thì không làm gì cả. */

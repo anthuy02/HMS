@@ -62,3 +62,12 @@ export interface AvailabilityQuery {
   guestCount?: number;
   roomType?: RoomType;
 }
+
+/** Tồn theo hạng phòng trong một kỳ: số suất còn lại, không phải danh sách phòng cụ thể. */
+export interface RoomTypeAvailability {
+  roomTypeId: string;
+  name: string;
+  maxCapacity: number;
+  baseNightlyRate: number;
+  availableCount: number;
+}

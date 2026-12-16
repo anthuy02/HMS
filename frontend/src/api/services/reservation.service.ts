@@ -2,8 +2,7 @@ import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { getIdempotencyHeaders } from '../idempotencyHelper';
 import { mockHandlers } from '../../mocks/mockHandlers';
-import { Reservation, AvailabilityQuery } from '../../types/reservation.types';
-import { Room } from '../../types/room.types';
+import { Reservation, AvailabilityQuery, RoomTypeAvailability } from '../../types/reservation.types';
 
 type ReservationResponse = Omit<Reservation, 'guestInfo' | 'roomType'> & {
   guestName: string;
@@ -23,7 +22,6 @@ interface AvailabilityResponse {
   status: 'AVAILABLE' | 'FULL';
 }
 interface BackendRoomType { id: string; name: string; maxCapacity: number; baseNightlyRate: number }
-interface BackendRoom { id: string; roomNumber: string; floor: number; roomTypeId: string; status: string }
 
 export const reservationService = {
   getReservations: async (): Promise<Reservation[]> => {
@@ -38,17 +36,24 @@ export const reservationService = {
   },
 
   /**
-   * Backend trả tồn phòng theo LOẠI phòng (AvailabilityResponse), không trả danh sách phòng. Ở chế độ API thật,
-   * ghép: /room-types (sức chứa, giá) + /rooms (phòng cụ thể) + /reservations/check-availability cho từng loại,
-   * rồi chỉ giữ các phòng thuộc loại còn chỗ, đủ sức chứa. Giữ nguyên chữ ký Promise<Room[]> cho component.
+   * Backend trả tồn theo HẠNG phòng (số suất còn lại, tính theo đỉnh đồng thời), không biết phòng cụ thể nào trống
+   * trong kỳ đã chọn. Vì vậy hàm này trả số suất theo hạng, không liệt kê từng phòng: danh sách phòng của hạng
+   * có thể gồm cả phòng đang OCCUPIED/RESERVED nên không được hiển thị như phòng trống. Việc gán phòng cụ thể
+   * làm ở bước pre-assign.
    */
-  checkAvailability: async (query: AvailabilityQuery): Promise<Room[]> => {
-    if (isMock) return mockHandlers.checkAvailability(query);
+  checkAvailability: async (query: AvailabilityQuery): Promise<RoomTypeAvailability[]> => {
+    if (isMock) {
+      const rooms = await mockHandlers.checkAvailability(query);
+      const byType = new Map<string, RoomTypeAvailability>();
+      for (const r of rooms) {
+        const cur = byType.get(r.type);
+        if (cur) cur.availableCount += 1;
+        else byType.set(r.type, { roomTypeId: r.type, name: r.type, maxCapacity: r.maxCapacity, baseNightlyRate: r.pricePerNight, availableCount: 1 });
+      }
+      return [...byType.values()];
+    }
     const guestCount = query.guestCount ?? 1;
-    const [typesRes, roomsRes] = await Promise.all([
-      axiosClient.get<BackendRoomType[]>('/room-types'),
-      axiosClient.get<BackendRoom[]>('/rooms'),
-    ]);
+    const typesRes = await axiosClient.get<BackendRoomType[]>('/room-types');
     const types = typesRes.data.filter((t) => t.maxCapacity >= guestCount && (!query.roomType || t.name === query.roomType));
     const availability = await Promise.all(
       types.map((t) =>
@@ -59,23 +64,15 @@ export const reservationService = {
           .then((r) => r.data),
       ),
     );
-    const openTypes = new Map(
-      types.filter((_, i) => availability[i].availableCount > 0).map((t) => [t.id, t] as const),
-    );
-    return roomsRes.data
-      .filter((r) => openTypes.has(r.roomTypeId) && r.status !== 'OUT_OF_SERVICE')
-      .map((r) => {
-        const t = openTypes.get(r.roomTypeId)!;
-        return {
-          id: r.id,
-          roomNumber: r.roomNumber,
-          floor: r.floor,
-          type: t.name as Room['type'],
-          pricePerNight: t.baseNightlyRate,
-          maxCapacity: t.maxCapacity,
-          status: r.status as Room['status'],
-        };
-      });
+    return types
+      .map((t, i) => ({
+        roomTypeId: t.id,
+        name: t.name,
+        maxCapacity: t.maxCapacity,
+        baseNightlyRate: t.baseNightlyRate,
+        availableCount: availability[i].availableCount,
+      }))
+      .filter((t) => t.availableCount > 0);
   },
 
   createReservation: async (

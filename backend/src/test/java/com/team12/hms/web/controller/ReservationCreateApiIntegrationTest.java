@@ -475,6 +475,43 @@ class ReservationCreateApiIntegrationTest {
                 .andExpect(status().isBadRequest());
         assertThat(idempotency.findById("key-123")).isEmpty();
     }
+
+    @Test
+    void commitFailureAfterSaveCompletedResponseReleasesTheLeaseSoRetryIsNotBlocked() {
+        var store = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        String key = UUID.randomUUID().toString();
+        java.time.Instant now = java.time.Instant.now();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+
+        assertThat(store.checkAndLock(key, H1, now, now).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.NEW_REQUEST);
+        // Giao dịch ngoài: saveCompletedResponse chạy xong rồi COMMIT thất bại (beforeCommit ném lỗi).
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            store.saveCompletedResponse(key, 201, "{}");
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void beforeCommit(boolean readOnly) { throw new IllegalStateException("commit failed"); }
+                    });
+        })).isInstanceOf(RuntimeException.class);
+        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isNull();
+
+        store.markIncomplete(key);   // ReservationService gọi sau khi giao dịch ngoài lỗi
+        assertThat(store.checkAndLock(key, H1, now, now).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
+    }
+
+    @Test
+    void successfulCommitDropsOwnershipSoALateMarkIncompleteDoesNothing() {
+        var store = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
+        String key = UUID.randomUUID().toString();
+        java.time.Instant now = java.time.Instant.now();
+        store.checkAndLock(key, H1, now, now);
+        new org.springframework.transaction.support.TransactionTemplate(txManager)
+                .executeWithoutResult(status -> store.saveCompletedResponse(key, 201, "{}"));
+        store.markIncomplete(key);
+        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isEqualTo((short) 201);
+        assertThat(store.checkAndLock(key, H1, now, now).outcome())
+                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.DUPLICATE_REPLAY);
+    }
     @FunctionalInterface
     private interface RequestFactory {
         MockHttpServletRequestBuilder build(int index) throws Exception;
