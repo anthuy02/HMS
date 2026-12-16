@@ -425,6 +425,22 @@ class RoomApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("TS05-BR102-01c: Xóa phòng AVAILABLE đang được gán trước cho đơn CONFIRMED trả 409, phòng giữ nguyên")
+    void ts05_br102_01c_deleteRoomAssignedToConfirmedReservation() throws Exception {
+        UUID typeId = createRoomTypeViaApi("RT10201C-" + nextSeq(), 2, 650_000);
+        UUID assignedRoomId = createRoomViaApi("ASG" + nextSeq(), typeId);
+        createRoomViaApi("ASG" + nextSeq(), typeId);
+        saveNightlyReservation(typeId, assignedRoomId, "CONFIRMED",
+                LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), 2, 0, 0);
+        assertThat(roomRepository.findById(assignedRoomId).orElseThrow().getStatus()).isEqualTo("AVAILABLE");
+
+        mvc.perform(delete("/rooms/{id}", assignedRoomId).header("Authorization", managerToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ACTIVE_RESERVATIONS_EXIST"));
+        assertThat(roomRepository.findById(assignedRoomId).orElseThrow().isDeleted()).isFalse();
+    }
+
+    @Test
     @DisplayName("TS05-BR102-02: Xóa loại phòng còn phòng, loại rỗng, chỉ còn phòng xóa mềm, và loại có đơn cũ")
     void ts05_br102_02_deleteRoomTypeRules() throws Exception {
         // Loại còn 1 phòng chưa xóa -> 409

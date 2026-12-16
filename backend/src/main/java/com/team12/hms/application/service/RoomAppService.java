@@ -86,7 +86,7 @@ public class RoomAppService implements RoomUseCase {
         if (roomTypeId == null) {
             throw new ValidationException(ErrorCode.INVALID_ROOM_DATA, "Loại phòng không được để trống.");
         }
-        Room.create(roomId, roomNumber, roomTypeId);
+        String validatedNumber = Room.create(roomId, roomNumber, roomTypeId).getRoomNumber();
 
         UUID currentTypeId = roomPort.findActiveRoomTypeIdByRoomId(roomId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy phòng."));
@@ -101,7 +101,7 @@ public class RoomAppService implements RoomUseCase {
 
         Room existing = loadAndVerifyActiveRoom(roomId, currentTypeId);
 
-        roomPort.findActiveRoomByNumberIgnoreCase(roomNumber)
+        roomPort.findActiveRoomByNumberIgnoreCase(validatedNumber)
                 .filter(other -> !other.getId().equals(roomId))
                 .ifPresent(other -> {
                     throw new ConflictException(ErrorCode.DUPLICATE_ENTITY, "Số phòng đã tồn tại.");
@@ -121,7 +121,7 @@ public class RoomAppService implements RoomUseCase {
 
         Room updated = Room.reconstitute(
                 existing.getId(),
-                roomNumber,
+                validatedNumber,
                 roomTypeId,
                 existing.getStatus(),
                 existing.getMaintenanceReason(),
@@ -146,6 +146,10 @@ public class RoomAppService implements RoomUseCase {
         if (existing.getStatus() != RoomStatus.AVAILABLE) {
             throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE,
                     "Chỉ được xóa phòng đang ở trạng thái AVAILABLE.");
+        }
+        if (roomPort.existsActiveReservationByAssignedRoomId(roomId)) {
+            throw new ConflictException(ErrorCode.ACTIVE_RESERVATIONS_EXIST,
+                    "Không thể xóa phòng đang được gán cho đơn đặt phòng hiệu lực.");
         }
         if (existing.isEverUsed()) {
             throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE,

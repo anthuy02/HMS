@@ -297,6 +297,8 @@ paths:
       responses:
         '204':
           description: Xóa mềm phòng thành công
+        '400':
+          description: ID sai định dạng UUID
         '403':
           description: Không có quyền xóa phòng
         '404':
@@ -324,6 +326,8 @@ paths:
       responses:
         '200':
           description: Chuyển phòng sang OUT_OF_SERVICE thành công (hủy nhiệm vụ dọn đang mở nếu phòng đang CLEANING)
+        '400':
+          description: JSON sai cú pháp hoặc ID sai định dạng UUID
         '403':
           description: Không có quyền đặt bảo trì
         '404':
@@ -344,6 +348,8 @@ paths:
       responses:
         '200':
           description: Chuyển phòng từ OUT_OF_SERVICE sang AVAILABLE và xóa lý do bảo trì
+        '400':
+          description: ID sai định dạng UUID
         '403':
           description: Không có quyền khôi phục phòng
         '404':
@@ -373,6 +379,8 @@ paths:
       responses:
         '201':
           description: Tạo loại phòng thành công
+        '400':
+          description: JSON sai cú pháp
         '403':
           description: Chỉ MANAGER được tạo loại phòng
         '409':
@@ -402,6 +410,8 @@ paths:
       responses:
         '200':
           description: Cập nhật loại phòng thành công
+        '400':
+          description: JSON sai cú pháp hoặc ID sai định dạng UUID
         '403':
           description: Không có quyền hoặc ADMIN cố thay đổi đơn giá
         '404':
@@ -420,6 +430,8 @@ paths:
       responses:
         '204':
           description: Xóa loại phòng thành công (xóa cứng các phòng đã xóa mềm trước khi xóa loại)
+        '400':
+          description: ID sai định dạng UUID
         '403':
           description: Không có quyền xóa loại phòng
         '404':
