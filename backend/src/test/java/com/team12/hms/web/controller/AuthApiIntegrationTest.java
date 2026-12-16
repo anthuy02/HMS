@@ -240,6 +240,17 @@ class AuthApiIntegrationTest {
         mvc.perform(put("/auth/users/{id}", read(created, "id")).header("Authorization", admin)
                         .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("role", "MANAGER"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.email").value("an@example.org"));
+        UUID userId = UUID.fromString(read(created, "id"));
+        for (int attempt = 0; attempt < 5; attempt++) {
+            login(name, "wrong123").andExpect(status().isUnauthorized());
+        }
+        mvc.perform(patch("/auth/users/{id}/toggle-active", userId).header("Authorization", admin))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/auth/users/{id}/toggle-active", userId).header("Authorization", admin))
+                .andExpect(status().isOk());
+        mvc.perform(put("/auth/users/{id}/password", userId).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("password", PASSWORD))))
+                .andExpect(status().isNoContent());
         var stored = users.findByUsername(name).orElseThrow();
         assertThat(stored.getFullName()).isEqualTo("Nguyễn An");
         assertThat(stored.getEmail()).isEqualTo("an@example.org");
@@ -264,7 +275,7 @@ class AuthApiIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"fullName,101", "phone,31", "email,255", "email,8"})
+    @CsvSource({"fullName,101", "phone,31", "email,8"})
     void rejectsInvalidProfileBeforeInsert(String field, int length) throws Exception {
         String name = username();
         requestCreate(adminToken(), Map.of("username", name, "role", "RECEPTIONIST", "password", PASSWORD,
@@ -272,6 +283,27 @@ class AuthApiIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
         assertThat(users.findByUsername(name)).isEmpty();
+    }
+
+    @Test
+    void acceptsMaximumProfileLengthsAndRejectsAnOverlengthValidEmail() throws Exception {
+        String admin = adminToken();
+        String domain = "a".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(57) + ".com";
+        String email = "a".repeat(64) + "@" + domain;
+        assertThat(email).hasSize(254);
+        requestCreate(admin, Map.of("username", username(), "role", "RECEPTIONIST", "password", PASSWORD,
+                        "fullName", "n".repeat(100), "phone", "1".repeat(30), "email", email))
+                .andExpect(status().isCreated());
+
+        String tooLongEmail = "a".repeat(64) + "@" + "a".repeat(63) + "." + "b".repeat(63)
+                + "." + "c".repeat(58) + ".com";
+        assertThat(tooLongEmail).hasSize(255);
+        String rejectedName = username();
+        requestCreate(admin, Map.of("username", rejectedName, "role", "RECEPTIONIST", "password", PASSWORD,
+                        "email", tooLongEmail))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
+        assertThat(users.findByUsername(rejectedName)).isEmpty();
     }
 
     @Test

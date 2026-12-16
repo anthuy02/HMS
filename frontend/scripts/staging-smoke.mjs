@@ -30,7 +30,7 @@ try {
   assert.ok(typeof token === 'string' && token.length > 0, 'Spring must issue a token');
   const headers = { Authorization: `Bearer ${token}` };
 
-  // PR #18: dữ liệu liên hệ có thể null; danh sách và modal vẫn hoạt động trên API thật.
+  // Dữ liệu liên hệ có thể null; danh sách và modal vẫn hoạt động trên API thật.
   const usernameWithoutContact = `smoke_${Date.now()}`;
   const userWithoutContact = await page.request.post('/api/auth/users', {
     headers,
@@ -38,6 +38,7 @@ try {
   });
   assert.equal(userWithoutContact.status(), 201, 'User without contact details must be created');
   const userData = await userWithoutContact.json();
+  assert.equal(userData.fullName, usernameWithoutContact);
   assert.equal(userData.email, null);
   assert.equal(userData.phone, null);
   await page.reload();
