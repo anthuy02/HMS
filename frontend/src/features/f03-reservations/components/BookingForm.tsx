@@ -70,7 +70,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   );
 
   // Guests
-  const [adultCount, setAdultCount] = useState(initialReservation?.adultCount ?? 2);
+  const [adultCount, setAdultCount] = useState(initialReservation?.adultCount ?? (useMockApi ? 2 : 1));
   const [child6to11Count, setChild6to11Count] = useState(initialReservation?.child6to11Count ?? 0);
   const [childUnder6Count, setChildUnder6Count] = useState(initialReservation?.childUnder6Count ?? 0);
 
@@ -215,6 +215,13 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const pendingCreate = useRef<{ payload: string; key: string } | null>(null);
   const completedPayload = useRef<string | null>(null);
   const [createdCount, setCreatedCount] = useState(0);
+  const handleClose = () => {
+    if (loading || createdCount > 0 || pendingCreate.current) {
+      setErrorMsg('Đơn đặt phòng đang xử lý hoặc chưa xác định kết quả. Vui lòng tiếp tục trong cửa sổ này.');
+      return;
+    }
+    onClose();
+  };
   const scheduleKeyRef = useRef<{ signature: string; key: string } | null>(null);
   const scheduleSignature = JSON.stringify([initialReservation?.id, checkInDate, checkOutDate]);
   if (scheduleKeyRef.current?.signature !== scheduleSignature) {
@@ -263,6 +270,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    if (!useMockApi) {
+      setErrorMsg('Tạo và sửa đơn chưa khả dụng trên API thật.');
+      return;
+    }
     setErrorMsg('');
     setLoading(true);
     let completed = createdCount;
@@ -311,7 +322,11 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           link: '/reservations',
         });
       } else {
+        if (!useMockApi && (bookingType === 'HOURLY' || vipGuest || appliedVoucher || adultCount !== 1 || child6to11Count > 0 || childUnder6Count > 0)) {
+          throw new Error('Hệ thống chưa hỗ trợ lưu đầy đủ thông tin thuê giờ, VIP, voucher hoặc số khách.');
+        }
         const roomTypeId = rooms.find((room) => room.type === roomType)?.roomTypeId;
+        if (!useMockApi && !roomTypeId) throw new Error('Vui lòng chọn hạng phòng có trong danh mục.');
         const request = { ...payload, roomTypeId };
         const signature = JSON.stringify(request);
         if (completedPayload.current && completedPayload.current !== signature) {
@@ -356,7 +371,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={isEditMode ? `Chỉnh sửa đặt phòng ${initialReservation?.reservationCode || ''}` : 'Tạo đặt phòng mới'}
       badge={isEditMode ? initialReservation?.reservationCode || 'EDIT' : 'SCR-RES-02'}
       subtitle={
@@ -367,7 +382,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       maxWidth="660px"
       footer={
         <>
-          <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
+          <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>
             Hủy
           </Button>
           <Button
@@ -375,7 +390,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             form="create-reservation-form"
             variant="primary"
             isLoading={loading}
-            disabled={loading || (isEditMode && !changedDates && !hasOtherChanges)}
+            disabled={loading || !useMockApi || (isEditMode && !changedDates && !hasOtherChanges)}
             icon={isEditMode ? <Save size={15} /> : <PlusCircle size={15} />}
           >
             {isEditMode ? 'Lưu thay đổi' : 'Tạo đặt phòng'}
@@ -400,8 +415,9 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             {errorMsg}
           </div>
         )}
+        {!useMockApi && <p role="status">Tạo và sửa đơn tạm thời chưa khả dụng trên API thật trong khi hệ thống hoàn thiện lưu thông tin và chống tạo trùng.</p>}
 
-        <fieldset disabled={createdCount > 0 || loading} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <fieldset disabled={createdCount > 0 || Boolean(pendingCreate.current) || loading} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
         {/* Section 1: THÔNG TIN KHÁCH HÀNG (matches Figma 9-314) */}
         <ModalSection title="Thông tin khách hàng" icon={<User size={14} color="#5c4638" />}>
@@ -512,6 +528,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
                 type="radio"
                 name="bookingType"
                 value="HOURLY"
+                disabled={!useMockApi}
                 checked={bookingType === 'HOURLY'}
                 onChange={() => setBookingType('HOURLY')}
                 style={{ accentColor: '#482e24', cursor: 'pointer' }}
@@ -553,6 +570,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <LuxuryDatePicker
               label="Ngày nhận"
+              disabled={!useMockApi && isEditMode}
               requiredMark
               value={checkInDate}
               onChange={(nextIn) => {
@@ -564,6 +582,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             />
             <LuxuryDatePicker
               label="Ngày trả"
+              disabled={!useMockApi && isEditMode}
               requiredMark
               min={addDaysISO(checkInDate, 1)}
               value={checkOutDate}
@@ -574,6 +593,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '12px' }}>
             <LuxuryDatePicker
               label="Ngày sử dụng"
+              disabled={!useMockApi && isEditMode}
               requiredMark
               value={checkInDate}
               onChange={(nextDate) => setCheckInDate(nextDate)}

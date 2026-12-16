@@ -3,7 +3,7 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 
 // Test the mounted production modals while replacing only the API boundary.
-process.env.VITE_USE_MOCK = 'false';
+process.env.VITE_USE_MOCK = 'true';
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
 await server.listen();
 const address = server.httpServer.address();

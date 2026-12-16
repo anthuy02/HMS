@@ -7,6 +7,7 @@ import { CurrencyDisplay } from '../../../components/common/CurrencyDisplay';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
+import { useMockApi } from '../../../api/config';
 
 interface CheckOutModalProps {
   isOpen: boolean;
@@ -58,14 +59,14 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
       onClose={onClose}
       title={`Trả Phòng ${reservation.roomNumber || ''} & Chuyển sang CLEANING`}
       badge="BR-04 • BR-65"
-      subtitle="Giờ trả phòng tiêu chuẩn là 12:00 PM. Trả muộn tự động áp dụng phụ thu và kích hoạt nhiệm vụ dọn phòng."
+      subtitle={useMockApi ? 'Giờ trả phòng tiêu chuẩn là 12:00 PM. Trả muộn tự động áp dụng phụ thu và kích hoạt nhiệm vụ dọn phòng.' : 'Chức năng trả phòng đang chờ hỗ trợ giờ trả phòng và quyết toán từ hệ thống.'}
       maxWidth="500px"
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={loading}>
             Hủy
           </Button>
-          <Button variant="danger" onClick={handleConfirmCheckout} isLoading={loading} disabled={!actualTime}>
+          <Button variant="danger" onClick={handleConfirmCheckout} isLoading={loading} disabled={!useMockApi || !actualTime}>
             Xác nhận Check-out
           </Button>
         </>
@@ -77,7 +78,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {useMockApi && <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <LuxuryInput
           label="Giờ trả phòng thực tế"
           type="time"
@@ -97,7 +98,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
             </div>
           </div>
         </ModalSection>
-      </div>
+      </div>}
     </Modal>
   );
 };
