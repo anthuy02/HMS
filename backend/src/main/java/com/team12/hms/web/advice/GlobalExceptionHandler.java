@@ -1,13 +1,16 @@
 package com.team12.hms.web.advice;
 
 import com.hms.domain.exception.DomainException;
+import com.hms.domain.exception.ErrorCode;
 import com.team12.hms.application.service.AuthAppService.LoginDenied;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -27,6 +30,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PARAMETER", "Tham số không đúng định dạng: " + ex.getName());
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<Map<String, Object>> handleMissingRequestHeader(MissingRequestHeaderException ex) {
+        if ("Idempotency-Key".equalsIgnoreCase(ex.getHeaderName())) {
+            return error(
+                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.MISSING_IDEMPOTENCY_KEY.name(),
+                    ErrorCode.MISSING_IDEMPOTENCY_KEY.getDefaultMessage()
+            );
+        }
+        return error(
+                HttpStatus.BAD_REQUEST,
+                "MISSING_REQUEST_HEADER",
+                "Thiếu HTTP header bắt buộc: " + ex.getHeaderName()
+        );
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -96,5 +115,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OptimisticLockingFailureException.class)
     public ResponseEntity<Map<String, Object>> handleConcurrentUpdate() {
         return handleConflict(new IllegalStateTransitionException("Dữ liệu vừa được cập nhật. Vui lòng tải lại và thử lại."));
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleLockFailure() {
+        return error(
+                HttpStatus.CONFLICT,
+                ErrorCode.CONCURRENT_CONFLICT.name(),
+                ErrorCode.CONCURRENT_CONFLICT.getDefaultMessage()
+        );
     }
 }
