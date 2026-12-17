@@ -14,11 +14,11 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await page.goto('/rooms');
 
     await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+    const dialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
     await expect(dialog).toBeVisible();
 
     await dialog.getByPlaceholder('Ví dụ: 104, 203...').fill('VIP1234567');
-    await dialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+    await dialog.getByRole('button', { name: 'Tạo phòng mới', exact: true }).click();
 
     await expect(dialog).toBeHidden();
     const newRow = page.locator('tr').filter({ hasText: 'Phòng VIP1234567' });
@@ -31,9 +31,9 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await page.goto('/rooms');
 
     await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+    const dialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
     const roomInput = dialog.getByPlaceholder('Ví dụ: 104, 203...');
-    const submitBtn = dialog.getByRole('button', { name: 'Tạo phòng mới' });
+    const submitBtn = dialog.getByRole('button', { name: 'Tạo phòng mới', exact: true });
 
     // 1. Để rỗng
     await roomInput.fill('');
@@ -63,18 +63,18 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     // Tạo phòng A1 trước
     await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    let dialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+    let dialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
     await dialog.getByPlaceholder('Ví dụ: 104, 203...').fill('A1');
-    await dialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+    await dialog.getByRole('button', { name: 'Tạo phòng mới', exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator('tr').filter({ hasText: 'Phòng A1' })).toBeVisible();
 
     // Tạo lại phòng a1 (trùng không phân biệt hoa thường)
     await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    dialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+    dialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
     const roomInput = dialog.getByPlaceholder('Ví dụ: 104, 203...');
     await roomInput.fill('a1');
-    await dialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+    await dialog.getByRole('button', { name: 'Tạo phòng mới', exact: true }).click();
 
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('alert')).toContainText('đã tồn tại');
@@ -87,11 +87,13 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     const row = page.locator('tr').filter({ hasText: 'Phòng 101' });
     await row.getByTitle('Tùy chọn trạng thái phòng').click();
-    await page.getByRole('button', { name: 'Đặt bảo trì' }).click();
+    const maintenanceBtn = page.getByRole('button', { name: 'Đặt bảo trì', exact: true });
+    await expect(maintenanceBtn).toBeVisible();
+    await maintenanceBtn.click();
 
-    const dialog = page.getByRole('dialog', { name: 'Đặt phòng 101 bảo trì' });
+    const dialog = page.getByRole('dialog', { name: 'Đặt phòng 101 bảo trì', exact: true });
     const textarea = dialog.getByPlaceholder('Ví dụ: Sửa đường ống nước vệ sinh, bảo dưỡng điều hòa...');
-    const submitBtn = dialog.getByRole('button', { name: 'Xác nhận bảo trì' });
+    const submitBtn = dialog.getByRole('button', { name: 'Xác nhận bảo trì', exact: true });
 
     // 1. Toàn khoảng trắng
     await textarea.fill('     ');
@@ -116,21 +118,23 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     const row = page.locator('tr').filter({ hasText: 'Phòng 101' });
     await row.getByTitle('Tùy chọn trạng thái phòng').click();
-    await page.getByRole('button', { name: 'Đặt bảo trì' }).click();
+    const maintenanceBtn = page.getByRole('button', { name: 'Đặt bảo trì', exact: true });
+    await expect(maintenanceBtn).toBeVisible();
+    await maintenanceBtn.click();
 
-    const dialog = page.getByRole('dialog', { name: 'Đặt phòng 101 bảo trì' });
+    const dialog = page.getByRole('dialog', { name: 'Đặt phòng 101 bảo trì', exact: true });
     const textarea = dialog.getByPlaceholder('Ví dụ: Sửa đường ống nước vệ sinh, bảo dưỡng điều hòa...');
     await textarea.fill('b'.repeat(200));
     await expect(dialog).toContainText('200/200 ký tự');
-    await dialog.getByRole('button', { name: 'Xác nhận bảo trì' }).click();
+    await dialog.getByRole('button', { name: 'Xác nhận bảo trì', exact: true }).click();
 
     await expect(dialog).toBeHidden();
     await expect(row).toContainText('Bảo trì');
 
     // Mở lại menu thao tác: có Mở lại, không có Đặt bảo trì
     await row.getByTitle('Tùy chọn trạng thái phòng').click();
-    await expect(page.getByRole('button', { name: /Mở lại/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Đặt bảo trì' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mở lại phòng', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Đặt bảo trì', exact: true })).toHaveCount(0);
   });
 
   test('TS05-UI-06: Phòng RESERVED và OCCUPIED không có nút Đặt bảo trì và không có Xóa phòng', async ({ page }) => {
@@ -147,14 +151,14 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await expect(occupiedRow.getByTitle('Tùy chọn trạng thái phòng')).toHaveCount(0);
 
     // Kiểm tra trên chế độ Sơ đồ
-    await page.getByRole('button', { name: 'Sơ đồ' }).click();
+    await page.getByRole('button', { name: 'Sơ đồ', exact: true }).click();
     const reservedCard = page.getByRole('article').filter({ hasText: 'Phòng 102' });
-    await expect(reservedCard.getByRole('button', { name: 'Đặt bảo trì' })).toHaveCount(0);
-    await expect(reservedCard.getByRole('button', { name: 'Xóa phòng' })).toHaveCount(0);
+    await expect(reservedCard.getByRole('button', { name: 'Đặt bảo trì', exact: true })).toHaveCount(0);
+    await expect(reservedCard.getByRole('button', { name: 'Xóa phòng', exact: true })).toHaveCount(0);
 
     const occupiedCard = page.getByRole('article').filter({ hasText: 'Phòng 103' });
-    await expect(occupiedCard.getByRole('button', { name: 'Đặt bảo trì' })).toHaveCount(0);
-    await expect(occupiedCard.getByRole('button', { name: 'Xóa phòng' })).toHaveCount(0);
+    await expect(occupiedCard.getByRole('button', { name: 'Đặt bảo trì', exact: true })).toHaveCount(0);
+    await expect(occupiedCard.getByRole('button', { name: 'Xóa phòng', exact: true })).toHaveCount(0);
   });
 
   test('TS05-UI-07: Xóa phòng AVAILABLE mới tạo qua hộp xác nhận', async ({ page }) => {
@@ -163,9 +167,9 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     // Tạo phòng mới AVAILABLE
     await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+    const createDialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
     await createDialog.getByPlaceholder('Ví dụ: 104, 203...').fill('DEL99');
-    await createDialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+    await createDialog.getByRole('button', { name: 'Tạo phòng mới', exact: true }).click();
     await expect(createDialog).toBeHidden();
 
     const newRow = page.locator('tr').filter({ hasText: 'Phòng DEL99' });
@@ -173,11 +177,13 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     // Xóa qua menu và ConfirmModal
     await newRow.getByTitle('Tùy chọn trạng thái phòng').click();
-    await page.getByRole('button', { name: 'Xóa phòng' }).click();
+    const deleteRoomBtn = page.getByRole('button', { name: 'Xóa phòng', exact: true });
+    await expect(deleteRoomBtn).toBeVisible();
+    await deleteRoomBtn.click();
 
-    const confirmDialog = page.getByRole('dialog', { name: 'Xóa Phòng DEL99' });
+    const confirmDialog = page.getByRole('dialog', { name: 'Xóa Phòng DEL99', exact: true });
     await expect(confirmDialog).toBeVisible();
-    await confirmDialog.getByRole('button', { name: 'Xóa phòng' }).click();
+    await confirmDialog.getByRole('button', { name: 'Xóa phòng', exact: true }).click();
 
     await expect(confirmDialog).toBeHidden();
     await expect(page.locator('tr').filter({ hasText: 'Phòng DEL99' })).toHaveCount(0);
@@ -187,7 +193,7 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await loginAs(page, 'letan01');
     await page.goto('/rooms');
 
-    await expect(page.getByRole('heading', { name: 'Quản lý phòng' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Quản lý phòng', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Thêm phòng' })).toHaveCount(0);
     await expect(page.getByTitle('Chỉnh sửa thông tin phòng')).toHaveCount(0);
     await expect(page.getByTitle('Tùy chọn trạng thái phòng')).toHaveCount(0);
@@ -197,36 +203,28 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await expect(page.locator('tr').filter({ hasText: 'Phòng 101' })).toContainText('600.000');
   });
 
-  test('TS05-UI-09: Nhân viên dọn phòng vào /rooms thấy danh sách phòng, không thấy giá, không thấy khu loại phòng và nút thao tác', async ({ page }) => {
+  test('TS05-UI-09: Nhân viên dọn phòng vào /rooms bị chuyển sang /housekeeping và không thấy giá, loại phòng hay nút thao tác phòng', async ({ page }) => {
     await loginAs(page, 'donphong01');
     await page.goto('/rooms');
 
-    await expect(page.getByRole('heading', { name: 'Quản lý phòng' })).toBeVisible();
-    await expect(page.locator('tr').filter({ hasText: 'Phòng 101' })).toBeVisible();
-
-    // Không thấy giá
-    await expect(page.locator('th', { hasText: 'GIÁ' })).toHaveCount(0);
-    await expect(page.locator('tr').filter({ hasText: 'Phòng 101' })).not.toContainText('600.000');
-
-    // Không thấy khu loại phòng
-    await expect(page.getByRole('button', { name: 'Loại phòng' })).toHaveCount(0);
-
-    // Không có nút thao tác
+    // MainLayout (FE-01) chuyển HOUSEKEEPER về /housekeeping (BR-79, PL-01)
+    await expect(page).toHaveURL(/\/housekeeping$/);
+    await expect(page.locator('th', { hasText: 'GIÁ (VNĐ/ĐÊM)' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Thêm phòng' })).toHaveCount(0);
-    await expect(page.getByTitle('Chỉnh sửa thông tin phòng')).toHaveCount(0);
     await expect(page.getByTitle('Tùy chọn trạng thái phòng')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Loại phòng', exact: true })).toHaveCount(0);
   });
 
   test('TS05-UI-10: Admin sửa loại phòng có ô giá bị khóa, sửa sức chứa được, không có nút Thêm loại phòng', async ({ page }) => {
     await loginAs(page, 'admin01');
     await page.goto('/rooms');
 
-    await page.getByRole('button', { name: 'Loại phòng' }).click();
+    await page.getByRole('button', { name: 'Loại phòng', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Danh mục loại phòng/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Thêm loại phòng/ })).toHaveCount(0);
 
     const standardRow = page.locator('tr').filter({ hasText: 'Standard' });
-    await standardRow.getByRole('button', { name: 'Sửa' }).click();
+    await standardRow.getByRole('button', { name: 'Sửa', exact: true }).click();
 
     const dialog = page.getByRole('dialog', { name: /Chỉnh sửa loại phòng/ });
     await expect(dialog).toBeVisible();
@@ -237,7 +235,7 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     const capInput = dialog.locator('input[name="maxCapacity"]');
     await expect(capInput).toBeEnabled();
     await capInput.fill('3');
-    await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+    await dialog.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
 
     await expect(dialog).toBeHidden();
     await expect(standardRow).toContainText('3 khách');
@@ -247,14 +245,14 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await loginAs(page, 'quanly01');
     await page.goto('/rooms');
 
-    await page.getByRole('button', { name: 'Loại phòng' }).click();
+    await page.getByRole('button', { name: 'Loại phòng', exact: true }).click();
     await page.getByRole('button', { name: /Thêm loại phòng/ }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Thêm loại phòng mới' });
+    const dialog = page.getByRole('dialog', { name: 'Thêm loại phòng mới', exact: true });
     const nameInput = dialog.locator('input[name="name"]');
     const capInput = dialog.locator('input[name="maxCapacity"]');
     const rateInput = dialog.locator('input[name="baseNightlyRate"]');
-    const submitBtn = dialog.getByRole('button', { name: 'Tạo loại phòng' });
+    const submitBtn = dialog.getByRole('button', { name: 'Tạo loại phòng', exact: true });
 
     const invalidCases = [
       { name: 'InvalidCap0', cap: '0', rate: '500000' },
@@ -277,15 +275,15 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await loginAs(page, 'quanly01');
     await page.goto('/rooms');
 
-    await page.getByRole('button', { name: 'Loại phòng' }).click();
+    await page.getByRole('button', { name: 'Loại phòng', exact: true }).click();
 
     // Biên dưới: sức chứa 1, giá 1
     await page.getByRole('button', { name: /Thêm loại phòng/ }).click();
-    let dialog = page.getByRole('dialog', { name: 'Thêm loại phòng mới' });
+    let dialog = page.getByRole('dialog', { name: 'Thêm loại phòng mới', exact: true });
     await dialog.locator('input[name="name"]').fill('MinBoundary');
     await dialog.locator('input[name="maxCapacity"]').fill('1');
     await dialog.locator('input[name="baseNightlyRate"]').fill('1');
-    await dialog.getByRole('button', { name: 'Tạo loại phòng' }).click();
+    await dialog.getByRole('button', { name: 'Tạo loại phòng', exact: true }).click();
     await expect(dialog).toBeHidden();
     const minRow = page.locator('tr').filter({ hasText: 'MinBoundary' });
     await expect(minRow).toBeVisible();
@@ -293,11 +291,11 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     // Biên trên: sức chứa 6, giá 100.000.000
     await page.getByRole('button', { name: /Thêm loại phòng/ }).click();
-    dialog = page.getByRole('dialog', { name: 'Thêm loại phòng mới' });
+    dialog = page.getByRole('dialog', { name: 'Thêm loại phòng mới', exact: true });
     await dialog.locator('input[name="name"]').fill('MaxBoundary');
     await dialog.locator('input[name="maxCapacity"]').fill('6');
     await dialog.locator('input[name="baseNightlyRate"]').fill('100000000');
-    await dialog.getByRole('button', { name: 'Tạo loại phòng' }).click();
+    await dialog.getByRole('button', { name: 'Tạo loại phòng', exact: true }).click();
     await expect(dialog).toBeHidden();
     const maxRow = page.locator('tr').filter({ hasText: 'MaxBoundary' });
     await expect(maxRow).toBeVisible();
@@ -311,24 +309,22 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
 
     // Tạo thêm 1 phòng mới (mock gán floor = 0 -> vào nhóm Chưa phân tầng)
     await page.getByRole('button', { name: 'Thêm phòng' }).click();
-    const createDialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+    const createDialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
     await createDialog.getByPlaceholder('Ví dụ: 104, 203...').fill('F01');
-    await createDialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+    await createDialog.getByRole('button', { name: 'Tạo phòng mới', exact: true }).click();
     await expect(createDialog).toBeHidden();
 
-    // Đếm phòng ở danh sách (6 seed + 1 mới = 7 phòng, nằm trọn trong trang 1 với pageSize 9)
-    const listRowCount = await page.locator('tbody tr').count();
-    expect(listRowCount).toBe(7);
+    // Đợi danh sách cập nhật đủ 7 phòng (6 seed + 1 mới)
+    await expect(page.locator('tbody tr')).toHaveCount(7);
 
     // Chuyển sang Sơ đồ
-    await page.getByRole('button', { name: 'Sơ đồ' }).click();
+    await page.getByRole('button', { name: 'Sơ đồ', exact: true }).click();
 
     await expect(page.getByRole('heading', { name: /Tầng 3 \(1 phòng\)/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Tầng 2 \(2 phòng\)/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Tầng 1 \(3 phòng\)/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Chưa phân tầng \(1 phòng\)/ })).toBeVisible();
 
-    const diagramCardCount = await page.getByRole('article').count();
-    expect(diagramCardCount).toBe(listRowCount);
+    await expect(page.getByRole('article')).toHaveCount(7);
   });
 });

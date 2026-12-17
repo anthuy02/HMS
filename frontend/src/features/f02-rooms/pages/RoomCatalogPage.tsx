@@ -56,6 +56,7 @@ export const RoomCatalogPage: React.FC = () => {
     openUp: false,
   });
   const menuPopoverRef = useRef<HTMLDivElement>(null);
+  const activeMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Maintenance modal state
   const [maintenanceRoom, setMaintenanceRoom] = useState<Room | null>(null);
@@ -82,24 +83,51 @@ export const RoomCatalogPage: React.FC = () => {
 
   useEffect(() => {
     if (!activeMenuRoomId) return;
+    const closeMenu = () => {
+      activeMenuTriggerRef.current = null;
+      setActiveMenuRoomId(null);
+    };
     const handleOutside = (e: MouseEvent) => {
-      if (menuPopoverRef.current && !menuPopoverRef.current.contains(e.target as Node)) {
-        setActiveMenuRoomId(null);
+      const target = e.target as Node;
+      if (
+        menuPopoverRef.current &&
+        !menuPopoverRef.current.contains(target) &&
+        (!activeMenuTriggerRef.current || !activeMenuTriggerRef.current.contains(target))
+      ) {
+        closeMenu();
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveMenuRoomId(null);
+      if (e.key === 'Escape') closeMenu();
     };
-    const handleClose = () => setActiveMenuRoomId(null);
+    const handleScroll = () => {
+      const trigger = activeMenuTriggerRef.current;
+      if (!trigger || !trigger.isConnected) {
+        closeMenu();
+        return;
+      }
+      const rect = trigger.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        closeMenu();
+        return;
+      }
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 160 && rect.top > 160;
+      setMenuPos({
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        left: Math.min(rect.right, window.innerWidth - 12),
+        openUp,
+      });
+    };
     document.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('scroll', handleClose, true);
-    window.addEventListener('resize', handleClose);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', closeMenu);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('scroll', handleClose, true);
-      window.removeEventListener('resize', handleClose);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', closeMenu);
     };
   }, [activeMenuRoomId]);
 
@@ -677,9 +705,11 @@ export const RoomCatalogPage: React.FC = () => {
                                   type="button"
                                   onClick={(e) => {
                                     if (activeMenuRoomId === room.id) {
+                                      activeMenuTriggerRef.current = null;
                                       setActiveMenuRoomId(null);
                                       return;
                                     }
+                                    activeMenuTriggerRef.current = e.currentTarget;
                                     const rect = e.currentTarget.getBoundingClientRect();
                                     const spaceBelow = window.innerHeight - rect.bottom;
                                     const openUp = spaceBelow < 160 && rect.top > 160;
