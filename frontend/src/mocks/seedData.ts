@@ -1,5 +1,5 @@
 import { User } from '../types/rbac.types';
-import { Room, CleaningTask } from '../types/room.types';
+import { Room, RoomTypeDto, CleaningTask } from '../types/room.types';
 import { Reservation } from '../types/reservation.types';
 import { Invoice } from '../types/billing.types';
 import { SystemConfig, Holiday, ServiceCatalogItem, Voucher } from '../types/systemConfig.types';
@@ -68,12 +68,19 @@ export const SEED_USERS: (User & { password: string })[] = [
   },
 ];
 
+export const SEED_ROOM_TYPES: RoomTypeDto[] = [
+  { id: 'rt-standard', name: 'STANDARD', maxCapacity: 2, baseNightlyRate: 600000 },
+  { id: 'rt-deluxe', name: 'DELUXE', maxCapacity: 3, baseNightlyRate: 1000000 },
+  { id: 'rt-suite', name: 'SUITE', maxCapacity: 4, baseNightlyRate: 1800000 },
+];
+
 // Đúng 6 phòng (101-103, 201-202, 301) theo Phụ lục BR v1.2 để khớp test oracle
 export const SEED_ROOMS: Room[] = [
   // Tầng 1: 3 phòng STANDARD (sức chứa 2, 600.000 VNĐ)
   {
     id: 'r-101',
     roomNumber: '101',
+    roomTypeId: 'rt-standard',
     floor: 1,
     type: 'STANDARD',
     pricePerNight: 600000,
@@ -84,6 +91,7 @@ export const SEED_ROOMS: Room[] = [
   {
     id: 'r-102',
     roomNumber: '102',
+    roomTypeId: 'rt-standard',
     floor: 1,
     type: 'STANDARD',
     pricePerNight: 600000,
@@ -95,6 +103,7 @@ export const SEED_ROOMS: Room[] = [
   {
     id: 'r-103',
     roomNumber: '103',
+    roomTypeId: 'rt-standard',
     floor: 1,
     type: 'STANDARD',
     pricePerNight: 600000,
@@ -108,6 +117,7 @@ export const SEED_ROOMS: Room[] = [
   {
     id: 'r-201',
     roomNumber: '201',
+    roomTypeId: 'rt-deluxe',
     floor: 2,
     type: 'DELUXE',
     pricePerNight: 1000000,
@@ -118,6 +128,7 @@ export const SEED_ROOMS: Room[] = [
   {
     id: 'r-202',
     roomNumber: '202',
+    roomTypeId: 'rt-deluxe',
     floor: 2,
     type: 'DELUXE',
     pricePerNight: 1000000,
@@ -130,6 +141,7 @@ export const SEED_ROOMS: Room[] = [
   {
     id: 'r-301',
     roomNumber: '301',
+    roomTypeId: 'rt-suite',
     floor: 3,
     type: 'SUITE',
     pricePerNight: 1800000,

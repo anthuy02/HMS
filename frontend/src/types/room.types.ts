@@ -7,6 +7,24 @@ export type RoomStatus = 'AVAILABLE' | 'RESERVED' | 'OCCUPIED' | 'CLEANING' | 'O
 // Tên hạng phòng do khách sạn cấu hình trong room_types.
 export type RoomType = string;
 
+export interface RoomTypeDto {
+  id: string;
+  name: string;
+  maxCapacity: number;
+  baseNightlyRate: number;
+}
+
+export interface RoomPayload {
+  roomNumber: string;
+  roomTypeId: string;
+}
+
+export interface RoomTypePayload {
+  name: string;
+  maxCapacity: number;
+  baseNightlyRate: number;
+}
+
 export interface Room {
   id: string;
   roomNumber: string;

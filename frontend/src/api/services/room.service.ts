@@ -1,25 +1,31 @@
+import { isAxiosError } from 'axios';
 import type { QueryFunctionContext } from '@tanstack/react-query';
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
-import { Room } from '../../types/room.types';
+import { Room, RoomPayload, RoomTypeDto, RoomTypePayload } from '../../types/room.types';
 import { Role } from '../../types/rbac.types';
 
 type RoomResponse = Pick<Room, 'id' | 'roomNumber' | 'floor' | 'status' | 'maintenanceReason'> & {
   roomTypeId: string;
 };
 
-interface RoomTypeResponse {
-  id: string;
-  name: string;
-  maxCapacity: number;
-  baseNightlyRate: number;
+function isForbiddenError(err: unknown): boolean {
+  if (isAxiosError(err)) {
+    return err.response?.status === 403;
+  }
+  if (typeof err === 'object' && err !== null) {
+    const record = err as { status?: unknown; response?: { status?: unknown } };
+    return record.status === 403 || record.response?.status === 403;
+  }
+  return false;
 }
 
 export const roomTypesQuery = {
   queryKey: ['room-types'],
-  queryFn: async (): Promise<RoomTypeResponse[]> => {
-    const { data } = await axiosClient.get<RoomTypeResponse[]>('/room-types');
+  queryFn: async (): Promise<RoomTypeDto[]> => {
+    if (isMock) return mockHandlers.getRoomTypes();
+    const { data } = await axiosClient.get<RoomTypeDto[]>('/room-types');
     return data;
   },
 };
@@ -29,9 +35,14 @@ export const roomService = {
     if (isMock) return mockHandlers.getRooms();
     const { data: rooms } = await axiosClient.get<RoomResponse[]>('/rooms');
     if (rooms.length === 0) return [];
-    const types = context
-      ? await context.client.fetchQuery(roomTypesQuery)
-      : await roomTypesQuery.queryFn();
+    let types: RoomTypeDto[] = [];
+    try {
+      types = context
+        ? await context.client.fetchQuery(roomTypesQuery)
+        : await roomTypesQuery.queryFn();
+    } catch (err: unknown) {
+      if (!isForbiddenError(err)) throw err;
+    }
     const byId = new Map(types.map((type) => [type.id, type]));
     return rooms.map((room) => {
       const details = byId.get(room.roomTypeId);
@@ -44,35 +55,69 @@ export const roomService = {
     });
   },
 
-  createRoom: async (roomData: Omit<Room, 'id'>, userRole: Role, roomTypeId?: string): Promise<Room> => {
-    if (isMock) return mockHandlers.createRoom(roomData, userRole);
-    if (!roomTypeId) throw new Error('Vui lòng chọn hạng phòng.');
+  createRoom: async (payload: RoomPayload, userRole: Role): Promise<RoomResponse | Room> => {
+    if (isMock) return mockHandlers.createRoom(payload, userRole);
     const { data } = await axiosClient.post<RoomResponse>('/rooms', {
-      roomNumber: roomData.roomNumber,
-      roomTypeId,
+      roomNumber: payload.roomNumber,
+      roomTypeId: payload.roomTypeId,
     });
-    return { ...roomData, ...data };
+    return data;
   },
 
-  updateRoom: async (id: string, updateData: Partial<Room>, userRole: Role) => {
-    if (isMock) return mockHandlers.updateRoom(id, updateData, userRole);
-    const { status, maintenanceReason } = updateData;
-    if (!status) throw new Error('Vui lòng chọn trạng thái phòng.');
-    const res = await axiosClient.put<RoomResponse>(`/rooms/${id}`, { status, maintenanceReason });
-    return res.data;
+  updateRoom: async (id: string, payload: RoomPayload, userRole: Role): Promise<RoomResponse | Room> => {
+    if (isMock) return mockHandlers.updateRoom(id, payload, userRole);
+    const { data } = await axiosClient.put<RoomResponse>(`/rooms/${id}`, {
+      roomNumber: payload.roomNumber,
+      roomTypeId: payload.roomTypeId,
+    });
+    return data;
   },
 
-  setOutOfService: async (id: string, reason: string, userRole: Role) => {
+  deleteRoom: async (id: string, userRole: Role): Promise<void> => {
+    if (isMock) return mockHandlers.deleteRoom(id, userRole);
+    await axiosClient.delete(`/rooms/${id}`);
+  },
+
+  setOutOfService: async (id: string, reason: string, userRole: Role): Promise<RoomResponse | Room> => {
     if (isMock) return mockHandlers.setOutOfService(id, reason, userRole);
     // BR-69, BR-104: backend tự trim lý do và kiểm độ dài, nguồn cung, trạng thái phòng
-    const res = await axiosClient.post<RoomResponse>(`/rooms/${id}/out-of-service`, { reason });
-    return res.data;
+    const { data } = await axiosClient.post<RoomResponse>(`/rooms/${id}/out-of-service`, { reason });
+    return data;
   },
 
-  returnToService: async (id: string, userRole: Role) => {
+  returnToService: async (id: string, userRole: Role): Promise<RoomResponse | Room> => {
     if (isMock) return mockHandlers.returnToService(id, userRole);
     // BR-65, BR-104: chỉ phòng OUT_OF_SERVICE được đưa về AVAILABLE
-    const res = await axiosClient.post<RoomResponse>(`/rooms/${id}/return-to-service`);
-    return res.data;
+    const { data } = await axiosClient.post<RoomResponse>(`/rooms/${id}/return-to-service`);
+    return data;
+  },
+
+  getRoomTypes: async (): Promise<RoomTypeDto[]> => {
+    return roomTypesQuery.queryFn();
+  },
+
+  createRoomType: async (payload: RoomTypePayload, userRole: Role): Promise<RoomTypeDto> => {
+    if (isMock) return mockHandlers.createRoomType(payload, userRole);
+    const { data } = await axiosClient.post<RoomTypeDto>('/room-types', {
+      name: payload.name,
+      maxCapacity: payload.maxCapacity,
+      baseNightlyRate: payload.baseNightlyRate,
+    });
+    return data;
+  },
+
+  updateRoomType: async (id: string, payload: RoomTypePayload, userRole: Role): Promise<RoomTypeDto> => {
+    if (isMock) return mockHandlers.updateRoomType(id, payload, userRole);
+    const { data } = await axiosClient.put<RoomTypeDto>(`/room-types/${id}`, {
+      name: payload.name,
+      maxCapacity: payload.maxCapacity,
+      baseNightlyRate: payload.baseNightlyRate,
+    });
+    return data;
+  },
+
+  deleteRoomType: async (id: string, userRole: Role): Promise<void> => {
+    if (isMock) return mockHandlers.deleteRoomType(id, userRole);
+    await axiosClient.delete(`/room-types/${id}`);
   },
 };

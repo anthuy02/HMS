@@ -1,109 +1,261 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Room } from '../../../types/room.types';
-import { StatusBadge } from '../../../components/common/StatusBadge';
-import { CurrencyDisplay } from '../../../components/common/CurrencyDisplay';
-import { RoleGate } from '../../../components/guards/RoleGate';
+import { RoomStatusBadge } from './RoomStatusBadge';
+import {
+  canDeleteRoom,
+  canReturnToService,
+  canSetOutOfService,
+  formatRoomTypeLabel,
+  RoomPermissions,
+} from '../roomPermissions';
 
 interface RoomDiagramGridProps {
   rooms: Room[];
-  onSelectRoom: (room: Room) => void;
+  permissions: RoomPermissions;
+  onEditRoom: (room: Room) => void;
   onSetOutOfService: (room: Room) => void;
   onReturnToService: (room: Room) => void;
+  onDeleteRoom: (room: Room) => void;
+}
+
+interface FloorGroup {
+  floor: number;
+  label: string;
+  rooms: Room[];
 }
 
 export const RoomDiagramGrid: React.FC<RoomDiagramGridProps> = ({
   rooms,
-  onSelectRoom,
+  permissions,
+  onEditRoom,
   onSetOutOfService,
   onReturnToService,
+  onDeleteRoom,
 }) => {
-  const floors = [3, 2, 1]; // Tầng 3 xuống Tầng 1 (Đúng 6 phòng chuẩn)
+  const floorGroups = useMemo<FloorGroup[]>(() => {
+    const grouped = new Map<number, Room[]>();
+    for (const room of rooms) {
+      const key = room.floor > 0 ? room.floor : 0;
+      const list = grouped.get(key);
+      if (list) {
+        list.push(room);
+      } else {
+        grouped.set(key, [room]);
+      }
+    }
+
+    const sortedKeys = Array.from(grouped.keys()).sort((a, b) => {
+      if (a === 0) return 1;
+      if (b === 0) return -1;
+      return b - a;
+    });
+
+    return sortedKeys.map((floor) => {
+      const floorRooms = grouped.get(floor) ?? [];
+      return {
+        floor,
+        label: floor > 0 ? `Tầng ${floor}` : 'Chưa phân tầng',
+        rooms: floorRooms,
+      };
+    });
+  }, [rooms]);
+
+  if (floorGroups.length === 0) {
+    return (
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          borderRadius: '16px',
+          border: '1px solid #ebd9c8',
+          padding: '40px',
+          textAlign: 'center',
+          color: '#8c7e74',
+        }}
+      >
+        Không có phòng nào để hiển thị trên sơ đồ.
+      </div>
+    );
+  }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {floors.map((floor) => {
-        const floorRooms = rooms.filter((r) => r.floor === floor);
-        return (
-          <div key={floor} style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '16px 20px', border: '1px solid #e2e8f0' }}>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#1e293b', marginBottom: '14px', borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
-              Tầng {floor} ({floorRooms.length} phòng)
-            </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
-              {floorRooms.map((room) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {floorGroups.map((group) => (
+        <section
+          key={group.floor}
+          aria-label={group.label}
+          style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '16px',
+            padding: '18px 22px',
+            border: '1px solid #ebd9c8',
+            boxShadow: '0 4px 20px rgba(72, 46, 36, 0.04)',
+          }}
+        >
+          <h2
+            style={{
+              fontSize: '16px',
+              fontWeight: 700,
+              color: '#482e24',
+              margin: '0 0 14px 0',
+              borderBottom: '1px solid #f2ece3',
+              paddingBottom: '10px',
+            }}
+          >
+            {group.label} ({group.rooms.length} phòng)
+          </h2>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+              gap: '14px',
+            }}
+          >
+            {group.rooms.map((room) => (
+              <article
+                key={room.id}
+                style={{
+                  borderRadius: '12px',
+                  border: '1px solid #eadfd0',
+                  padding: '14px 16px',
+                  backgroundColor: room.status === 'OUT_OF_SERVICE' ? '#fdf8f8' : '#fdfbf7',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '16px', fontWeight: 700, color: '#362118' }}>
+                    Phòng {room.roomNumber}
+                  </span>
+                  <RoomStatusBadge status={room.status} />
+                </div>
+
+                <div style={{ fontSize: '12.5px', color: '#6d5b52' }}>
+                  Loại: <strong>{formatRoomTypeLabel(room.type)}</strong>
+                  {room.maxCapacity > 0 && <> &bull; Tối đa {room.maxCapacity} khách</>}
+                </div>
+
+                {room.maintenanceReason && (
+                  <div
+                    style={{
+                      fontSize: '11.5px',
+                      color: '#b91c1c',
+                      backgroundColor: '#fee2e2',
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    Lý do bảo trì: {room.maintenanceReason}
+                  </div>
+                )}
+
                 <div
-                  key={room.id}
                   style={{
-                    borderRadius: '8px',
-                    border: '1px solid #e2e8f0',
-                    padding: '14px',
-                    backgroundColor: room.status === 'OUT_OF_SERVICE' ? '#f8fafc' : '#ffffff',
                     display: 'flex',
-                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
                     gap: '8px',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    marginTop: '4px',
+                    paddingTop: '8px',
+                    borderTop: '1px solid #f0e8dc',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>Phòng {room.roomNumber}</span>
-                    <StatusBadge status={room.status} />
-                  </div>
-
-                  <div style={{ fontSize: '12px', color: '#64748b' }}>
-                    Loại: <b>{room.type}</b> &bull; Sức chứa tối đa: {room.maxCapacity} khách
-                  </div>
-
-                  {room.maintenanceReason && (
-                    <div style={{ fontSize: '11px', color: '#b91c1c', backgroundColor: '#fee2e2', padding: '4px 8px', borderRadius: '4px' }}>
-                      Lý do bảo trì: {room.maintenanceReason}
-                    </div>
+                  {permissions.canViewPrices ? (
+                    <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#362118' }}>
+                      {room.pricePerNight > 0
+                        ? `${room.pricePerNight.toLocaleString('vi-VN')} VNĐ`
+                        : '—'}
+                    </span>
+                  ) : (
+                    <span />
                   )}
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                    <CurrencyDisplay amount={room.pricePerNight} fontSize="13px" />
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                  {permissions.canManageRooms && (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                       <button
-                        onClick={() => onSelectRoom(room)}
+                        type="button"
+                        onClick={() => onEditRoom(room)}
                         style={{
-                          padding: '4px 8px',
-                          fontSize: '11px',
-                          backgroundColor: '#2563eb',
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: '4px',
+                          padding: '4px 10px',
+                          fontSize: '12px',
+                          backgroundColor: '#f1ebe1',
+                          color: '#482e24',
+                          border: '1px solid #dfd5c5',
+                          borderRadius: '6px',
                           fontWeight: 600,
+                          cursor: 'pointer',
                         }}
                       >
-                        Chi tiết / Giá
+                        Sửa
                       </button>
 
-                      {/* Nút đặt bảo trì OUT_OF_SERVICE cho Admin & Manager (BR-69, BR-104) */}
-                      <RoleGate allowedRoles={['ADMIN', 'MANAGER']}>
-                        {room.status === 'OUT_OF_SERVICE' ? (
-                          <button
-                            onClick={() => onReturnToService(room)}
-                            style={{ padding: '4px 8px', fontSize: '11px', backgroundColor: '#16a34a', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: 600 }}
-                          >
-                            Mở lại
-                          </button>
-                        ) : (
-                          (room.status === 'AVAILABLE' || room.status === 'CLEANING') && (
-                            <button
-                              onClick={() => onSetOutOfService(room)}
-                              style={{ padding: '4px 8px', fontSize: '11px', backgroundColor: '#64748b', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: 600 }}
-                            >
-                              Bảo trì
-                            </button>
-                          )
-                        )}
-                      </RoleGate>
+                      {canSetOutOfService(room.status) && (
+                        <button
+                          type="button"
+                          onClick={() => onSetOutOfService(room)}
+                          style={{
+                            padding: '4px 10px',
+                            fontSize: '12px',
+                            backgroundColor: '#fef2f2',
+                            color: '#ba1a1a',
+                            border: '1px solid #fecaca',
+                            borderRadius: '6px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Đặt bảo trì
+                        </button>
+                      )}
+
+                      {canReturnToService(room.status) && (
+                        <button
+                          type="button"
+                          onClick={() => onReturnToService(room)}
+                          style={{
+                            padding: '4px 10px',
+                            fontSize: '12px',
+                            backgroundColor: '#f0fdf4',
+                            color: '#15803d',
+                            border: '1px solid #bbf7d0',
+                            borderRadius: '6px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Mở lại phòng
+                        </button>
+                      )}
+
+                      {canDeleteRoom(room.status) && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRoom(room)}
+                          style={{
+                            padding: '4px 10px',
+                            fontSize: '12px',
+                            backgroundColor: '#ffffff',
+                            color: '#b91c1c',
+                            border: '1px solid #fca5a5',
+                            borderRadius: '6px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Xóa phòng
+                        </button>
+                      )}
                     </div>
-                  </div>
+                  )}
                 </div>
-              ))}
-            </div>
+              </article>
+            ))}
           </div>
-        );
-      })}
+        </section>
+      ))}
     </div>
   );
 };
