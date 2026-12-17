@@ -88,7 +88,7 @@ try {
   const directCleaning = await page.request.put(`/api/rooms/${seededRoom.id}`, {
     headers, data: { status: 'CLEANING' },
   });
-  assert.equal(directCleaning.status(), 409, 'A room cannot be moved to cleaning directly');
+  assert.equal(directCleaning.status(), 422, 'Room status cannot be set through PUT /rooms/{id} (BR-100)');
 
   // Exercise room creation and maintenance through the UI and the real API.
   await page.goto('/rooms');
