@@ -6,7 +6,12 @@ import com.team12.hms.application.service.AuthAppService.LoginDenied;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
 import com.team12.hms.infrastructure.payment.PaymentGatewayTimeoutException;
-import org.springframework.dao.OptimisticLockingFailureException;
+import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.OptimisticLockException;
+import jakarta.persistence.PessimisticLockException;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,24 +22,32 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Set<String> DUPLICATE_UNIQUE_INDEXES = Set.of(
+            "ux_room_number_ci",
+            "ux_room_type_name_ci"
+    );
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, Object>> handleUnreadableBody() {
+    public ResponseEntity> handleUnreadableBody() {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_BODY", "Nội dung yêu cầu thiếu hoặc sai định dạng.");
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+    public ResponseEntity> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PARAMETER", "Tham số không đúng định dạng: " + ex.getName());
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
-    public ResponseEntity<Map<String, Object>> handleMissingRequestHeader(MissingRequestHeaderException ex) {
+    public ResponseEntity> handleMissingRequestHeader(MissingRequestHeaderException ex) {
         if ("Idempotency-Key".equalsIgnoreCase(ex.getHeaderName())) {
             return error(
                     HttpStatus.BAD_REQUEST,
@@ -50,7 +63,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, Object>> handleResponseStatus(ResponseStatusException ex) {
+    public ResponseEntity> handleResponseStatus(ResponseStatusException ex) {
         var status = ex.getStatusCode();
         HttpStatus standardStatus = HttpStatus.resolve(status.value());
         String reasonPhrase = standardStatus == null ? "HTTP error" : standardStatus.getReasonPhrase();
@@ -61,7 +74,7 @@ public class GlobalExceptionHandler {
                 .body(errorBody(status.value(), reasonPhrase, code, message));
     }
 
-    private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String code, String message) {
+    private static ResponseEntity> error(HttpStatus status, String code, String message) {
         return ResponseEntity.status(status).body(errorBody(status.value(), status.getReasonPhrase(), code, message));
     }
 
@@ -71,7 +84,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(LoginDenied.class)
-    public ResponseEntity<Map<String, Object>> handleLoginDenied(LoginDenied ex) {
+    public ResponseEntity> handleLoginDenied(LoginDenied ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
                 "status", 401,
                 "error", "Unauthorized",
@@ -82,7 +95,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(DomainException.class)
-    public ResponseEntity<Map<String, Object>> handleDomainException(DomainException ex) {
+    public ResponseEntity> handleDomainException(DomainException ex) {
         HttpStatus status = HttpStatus.valueOf(ex.getErrorCode().getHttpStatus());
         return ResponseEntity.status(status).body(Map.of(
                 "status", status.value(),
@@ -94,7 +107,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, Object>> handleIllegalArgument(IllegalArgumentException ex) {
+    public ResponseEntity> handleIllegalArgument(IllegalArgumentException ex) {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(Map.of(
                 "status", 422,
                 "error", "Unprocessable Entity",
@@ -104,7 +117,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({IllegalStateTransitionException.class, RoomNotAvailableException.class})
-    public ResponseEntity<Map<String, Object>> handleConflict(RuntimeException ex) {
+    public ResponseEntity> handleConflict(RuntimeException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                 "status", 409,
                 "error", "Conflict",
@@ -113,13 +126,53 @@ public class GlobalExceptionHandler {
         ));
     }
 
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ResponseEntity<Map<String, Object>> handleConcurrentUpdate() {
-        return handleConflict(new IllegalStateTransitionException("Dữ liệu vừa được cập nhật. Vui lòng tải lại và thử lại."));
+    @ExceptionHandler({
+            ConcurrencyFailureException.class,
+            OptimisticLockException.class,
+            PessimisticLockException.class,
+            LockTimeoutException.class
+    })
+    public ResponseEntity> handleConcurrentUpdate() {
+        return error(HttpStatus.CONFLICT, ErrorCode.CONCURRENT_CONFLICT.name(),
+                "Dữ liệu vừa được cập nhật. Vui lòng tải lại và thử lại.");
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        if (isDuplicateUniqueConstraint(ex)) {
+            return error(HttpStatus.CONFLICT, ErrorCode.DUPLICATE_ENTITY.name(),
+                    "Dữ liệu bị trùng lặp.");
+        }
+        throw ex;
+    }
+
+    private static boolean isDuplicateUniqueConstraint(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof ConstraintViolationException cve) {
+                String constraint = cve.getConstraintName();
+                if (constraint != null && DUPLICATE_UNIQUE_INDEXES.contains(constraint.toLowerCase(Locale.ROOT))) {
+                    return true;
+                }
+            }
+            if (current instanceof SQLException sqlEx && "23505".equals(sqlEx.getSQLState())) {
+                String msg = sqlEx.getMessage();
+                if (msg != null) {
+                    String lower = msg.toLowerCase(Locale.ROOT);
+                    for (String indexName : DUPLICATE_UNIQUE_INDEXES) {
+                        if (lower.contains("\"" + indexName + "\"")) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     @ExceptionHandler(PessimisticLockingFailureException.class)
-    public ResponseEntity<Map<String, Object>> handleLockFailure() {
+    public ResponseEntity> handleLockFailure() {
         return error(
                 HttpStatus.CONFLICT,
                 ErrorCode.CONCURRENT_CONFLICT.name(),
@@ -128,7 +181,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(PaymentGatewayTimeoutException.class)
-    public ResponseEntity<Map<String, Object>> handlePaymentGatewayTimeout(PaymentGatewayTimeoutException ex) {
+    public ResponseEntity> handlePaymentGatewayTimeout(PaymentGatewayTimeoutException ex) {
         String message = ex.getMessage() != null
                 ? ex.getMessage()
                 : "Giao dịch qua cổng thanh toán bị timeout, cần đối soát trước khi thử lại.";

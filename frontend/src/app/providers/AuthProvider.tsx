@@ -4,6 +4,8 @@ import { authService } from '../../api/services/auth.service';
 import { useMockApi } from '../../api/config';
 import { clearStoredSession, SESSION_EXPIRED_EVENT } from '../../api/session';
 import { useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { useNotification } from './NotificationProvider';
 
 interface AuthContextType {
   user: User | null;
@@ -33,6 +35,7 @@ const DEFAULT_MOCK_TOKEN = 'mock-token-admin01';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useQueryClient();
+  const { notify } = useNotification();
   const [sessionExpired, setSessionExpired] = useState(false);
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('currentUser');
@@ -92,7 +95,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    clearStoredSession();
+    if (token) {
+      void authService.logout(token).catch((error) => {
+        if (isAxiosError(error) && error.response?.status === 401) return;
+        notify({
+          title: 'Đã đăng xuất trên thiết bị này',
+          message: 'Chưa xác nhận được việc thu hồi phiên trên máy chủ.',
+          type: 'warning',
+        });
+      });
+    }
+    if (localStorage.getItem('token') === token) clearStoredSession();
     queryClient.clear();
     setUser(null);
     setToken(null);

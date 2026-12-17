@@ -64,7 +64,7 @@ public class ServiceHkAppService implements ServiceHkUseCase {
                 throw new IllegalStateTransitionException("[BR-112] Chỉ chuyển sang IN_PROGRESS từ PENDING.");
             }
             task.setHousekeeperId(actor.getId());
-            task.setHousekeeperName(actor.getFullName());
+            task.setHousekeeperName(actor.getDisplayName());
             task.setStatus("IN_PROGRESS");
         } else if ("DONE".equalsIgnoreCase(newStatus)) {
             if (!"IN_PROGRESS".equalsIgnoreCase(currentStatus) || !Objects.equals(assignee, actor.getId())) {

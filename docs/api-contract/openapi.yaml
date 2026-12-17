@@ -36,6 +36,41 @@ components:
         trả 422 (BR-90, BR-91).
 
   schemas:
+    UserProfile:
+      type: object
+      description: Các trường hồ sơ tùy chọn. Giá trị chỉ chứa khoảng trắng được xem như bỏ trống.
+      properties:
+        fullName: { type: string, maxLength: 100, nullable: true }
+        email: { type: string, format: email, maxLength: 254, nullable: true }
+        phone: { type: string, maxLength: 30, nullable: true }
+
+    UserRole:
+      type: string
+      enum: [ADMIN, MANAGER, RECEPTIONIST, HOUSEKEEPER]
+
+    CreateUserRequest:
+      allOf:
+        - $ref: '#/components/schemas/UserProfile'
+        - type: object
+          required: [username, password, role]
+          properties:
+            username: { type: string, pattern: '^[A-Za-z0-9._]{4,30}$' }
+            password: { type: string, format: password, writeOnly: true, minLength: 8, maxLength: 64 }
+            role: { $ref: '#/components/schemas/UserRole' }
+
+    UserDto:
+      description: Khi chưa có họ tên, fullName trả về tên đăng nhập.
+      allOf:
+        - $ref: '#/components/schemas/UserProfile'
+        - type: object
+          required: [id, username, fullName, role, active]
+          properties:
+            id: { type: string, format: uuid }
+            username: { type: string }
+            fullName: { type: string, maxLength: 100, nullable: false }
+            role: { $ref: '#/components/schemas/UserRole' }
+            active: { type: boolean }
+
     RoomStatusEnum:
       type: string
       enum: [AVAILABLE, RESERVED, OCCUPIED, CLEANING, OUT_OF_SERVICE]
@@ -98,6 +133,14 @@ paths:
       responses:
         '200':
           description: Đăng nhập thành công, trả về opaque token và thông tin người dùng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties:
+                  token: { type: string }
+                  user: { $ref: '#/components/schemas/UserDto' }
         '401':
           description: Sai thông tin đăng nhập, tài khoản bị khóa 15 phút hoặc bị vô hiệu hóa
 
@@ -116,6 +159,9 @@ paths:
       responses:
         '200':
           description: Thông tin user hiện hành
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '401':
           description: Token thiếu, hết hạn hoặc đã bị thu hồi
 
@@ -125,19 +171,32 @@ paths:
       responses:
         '200':
           description: Danh sách users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/UserDto' }
         '403':
           description: Chỉ ADMIN được xem danh sách người dùng
     post:
       summary: Tạo mới tài khoản người dùng [F01 - BR-93, BR-94]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
       responses:
         '201':
           description: Tạo tài khoản thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '400':
           description: Nội dung JSON hoặc tham số sai định dạng
         '403':
           description: Chỉ ADMIN được tạo tài khoản
         '422':
-          description: Lỗi dữ liệu đầu vào (tên trùng, mật khẩu yếu)
+          description: Tên đăng nhập trùng, mật khẩu, vai trò hoặc hồ sơ không hợp lệ
 
   /auth/users/{id}:
     put:
@@ -155,12 +214,13 @@ paths:
               type: object
               required: [role]
               properties:
-                role:
-                  type: string
-                  enum: [ADMIN, MANAGER, RECEPTIONIST, HOUSEKEEPER]
+                role: { $ref: '#/components/schemas/UserRole' }
       responses:
         '200':
           description: Cập nhật thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '400':
           description: ID hoặc nội dung JSON sai định dạng
         '404':
@@ -214,6 +274,9 @@ paths:
       responses:
         '200':
           description: Cập nhật trạng thái active thành công
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDto' }
         '400':
           description: ID sai định dạng UUID
         '409':
@@ -224,33 +287,71 @@ paths:
   # ============================================================================
   /rooms:
     get:
-      summary: Danh sách tất cả các phòng kèm trạng thái [F02 - BR-65]
+      summary: Danh sách tất cả các phòng chưa xóa mềm kèm trạng thái [F02 - BR-65]
       responses:
         '200':
           description: Danh sách phòng hiện có
     post:
-      summary: Tạo mới phòng [F02 - BR-100]
+      summary: Tạo mới phòng (ADMIN, MANAGER) [F02 - BR-100]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roomNumber, roomTypeId]
+              properties:
+                roomNumber: { type: string, minLength: 1, maxLength: 10, pattern: '^[A-Za-z0-9]{1,10}$' }
+                roomTypeId: { type: string, format: uuid }
+                floor: { type: integer, description: Chấp nhận để tương thích nhưng bỏ qua ở lược đồ v2 }
       responses:
         '201':
           description: Tạo phòng thành công (khởi tạo ở trạng thái AVAILABLE)
+        '400':
+          description: JSON sai cú pháp hoặc UUID sai định dạng
+        '403':
+          description: Không có quyền tạo phòng
+        '404':
+          description: Loại phòng không tồn tại
+        '409':
+          description: Trùng số phòng (không phân biệt hoa thường)
         '422':
-          description: Số phòng không hợp lệ hoặc request có trường status
+          description: Số phòng không hợp lệ, thiếu trường bắt buộc hoặc request có trường status
 
   /rooms/{id}:
     put:
-      summary: Cập nhật phòng hoặc đưa vào bảo trì OUT_OF_SERVICE [F02 - BR-104]
+      summary: Cập nhật thông tin phòng và đổi loại phòng (ADMIN, MANAGER) [F02 - BR-100, BR-102]
       parameters:
         - name: id
           in: path
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roomNumber, roomTypeId]
+              properties:
+                roomNumber: { type: string, minLength: 1, maxLength: 10, pattern: '^[A-Za-z0-9]{1,10}$' }
+                roomTypeId: { type: string, format: uuid }
+                floor: { type: integer, description: Chấp nhận để tương thích nhưng bỏ qua ở lược đồ v2 }
       responses:
         '200':
           description: Cập nhật phòng thành công
+        '400':
+          description: JSON sai cú pháp hoặc UUID sai định dạng
+        '403':
+          description: Không có quyền cập nhật phòng
+        '404':
+          description: Phòng hoặc loại phòng không tồn tại
         '409':
-          description: Phòng đang có khách hoặc vi phạm chuyển trạng thái (BR-69)
+          description: Trùng số phòng hoặc không đủ điều kiện đổi loại phòng (BR-69, BR-81, BR-102)
+        '422':
+          description: Dữ liệu phòng không hợp lệ hoặc request có trường status
     delete:
-      summary: Xóa mềm phòng [F02 - BR-102]
+      summary: Xóa mềm phòng (ADMIN, MANAGER) [F02 - BR-64, BR-102]
       parameters:
         - name: id
           in: path
@@ -259,8 +360,65 @@ paths:
       responses:
         '204':
           description: Xóa mềm phòng thành công
+        '400':
+          description: ID sai định dạng UUID
+        '403':
+          description: Không có quyền xóa phòng
+        '404':
+          description: Phòng không tồn tại hoặc đã bị xóa mềm
         '409':
-          description: Phòng đã từng có đơn đặt, chỉ được đưa vào bảo trì
+          description: Phòng không ở trạng thái AVAILABLE, đã từng gắn với đơn đặt, hoặc không đủ nguồn cung
+
+  /rooms/{id}/out-of-service:
+    post:
+      summary: Đưa phòng vào bảo trì OUT_OF_SERVICE (ADMIN, MANAGER) [F02 - BR-65, BR-69, BR-104, BR-112]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        '200':
+          description: Chuyển phòng sang OUT_OF_SERVICE thành công (hủy nhiệm vụ dọn đang mở nếu phòng đang CLEANING)
+        '400':
+          description: JSON sai cú pháp hoặc ID sai định dạng UUID
+        '403':
+          description: Không có quyền đặt bảo trì
+        '404':
+          description: Phòng không tồn tại
+        '409':
+          description: Trạng thái phòng không hợp lệ, không đủ nguồn cung hoặc xung đột đồng thời
+        '422':
+          description: Lý do bảo trì rỗng hoặc vượt quá 200 ký tự sau khi trim
+
+  /rooms/{id}/return-to-service:
+    post:
+      summary: Đưa phòng bảo trì trở lại AVAILABLE (ADMIN, MANAGER) [F02 - BR-65, BR-104]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Chuyển phòng từ OUT_OF_SERVICE sang AVAILABLE và xóa lý do bảo trì
+        '400':
+          description: ID sai định dạng UUID
+        '403':
+          description: Không có quyền khôi phục phòng
+        '404':
+          description: Phòng không tồn tại
+        '409':
+          description: Phòng không ở trạng thái OUT_OF_SERVICE
 
   /room-types:
     get:
@@ -269,12 +427,80 @@ paths:
         '200':
           description: Danh sách các loại phòng
     post:
-      summary: Tạo mới loại phòng [F02 - BR-101]
+      summary: Tạo mới loại phòng (MANAGER) [F02 - BR-101]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, maxCapacity, baseNightlyRate]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 50 }
+                maxCapacity: { type: integer, minimum: 1, maximum: 6 }
+                baseNightlyRate: { type: integer, minimum: 1, maximum: 100000000 }
       responses:
         '201':
           description: Tạo loại phòng thành công
+        '400':
+          description: JSON sai cú pháp
         '403':
-          description: Chỉ MANAGER được sửa giá phòng (BR-75)
+          description: Chỉ MANAGER được tạo loại phòng
+        '409':
+          description: Trùng tên loại phòng (không phân biệt hoa thường sau khi trim)
+        '422':
+          description: Dữ liệu loại phòng không hợp lệ hoặc thiếu trường bắt buộc
+
+  /room-types/{id}:
+    put:
+      summary: Cập nhật loại phòng (ADMIN, MANAGER; chỉ MANAGER được đổi giá) [F02 - BR-101, BR-103]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, maxCapacity, baseNightlyRate]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 50 }
+                maxCapacity: { type: integer, minimum: 1, maximum: 6 }
+                baseNightlyRate: { type: integer, minimum: 1, maximum: 100000000 }
+      responses:
+        '200':
+          description: Cập nhật loại phòng thành công
+        '400':
+          description: JSON sai cú pháp hoặc ID sai định dạng UUID
+        '403':
+          description: Không có quyền hoặc ADMIN cố thay đổi đơn giá
+        '404':
+          description: Loại phòng không tồn tại
+        '409':
+          description: Trùng tên loại phòng hoặc giảm sức chứa xung đột với đơn đặt hiệu lực (BR-103)
+        '422':
+          description: Dữ liệu loại phòng không hợp lệ hoặc thiếu trường bắt buộc
+    delete:
+      summary: Xóa loại phòng (ADMIN, MANAGER) [F02 - BR-102]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Xóa loại phòng thành công (xóa cứng các phòng đã xóa mềm trước khi xóa loại)
+        '400':
+          description: ID sai định dạng UUID
+        '403':
+          description: Không có quyền xóa loại phòng
+        '404':
+          description: Loại phòng không tồn tại
+        '409':
+          description: Còn phòng chưa xóa mềm hoặc từng có đơn đặt phòng tham chiếu
 
   # ============================================================================
   # MODULE 3: RESERVATIONS [F03]

@@ -10,7 +10,7 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.UUID;
 
-/** SRS 4.3 Table 2 – bảng {@code users} (db/migration/V1__init_schema.sql). */
+/** SRS 4.3 Table 2 – bảng {@code users}, bổ sung hồ sơ nhân viên ở V3. */
 @Entity
 @Table(name = "users")
 public class UserEntity {
@@ -21,6 +21,15 @@ public class UserEntity {
 
     @Column(name = "username", nullable = false, length = 30)
     private String username;
+
+    @Column(name = "full_name", length = 100)
+    private String fullName;
+
+    @Column(name = "email", length = 254)
+    private String email;
+
+    @Column(name = "phone", length = 30)
+    private String phone;
 
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
@@ -54,6 +63,12 @@ public class UserEntity {
     public void setUserId(UUID userId) { this.userId = userId; }
     public String getUsername() { return username; }
     public void setUsername(String username) { this.username = username; }
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public String getRole() { return role; }

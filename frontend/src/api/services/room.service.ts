@@ -33,8 +33,8 @@ export const roomService = {
       ? await context.client.fetchQuery(roomTypesQuery)
       : await roomTypesQuery.queryFn();
     const byId = new Map(types.map((type) => [type.id, type]));
-    return rooms.map(({ roomTypeId, ...room }) => {
-      const details = byId.get(roomTypeId);
+    return rooms.map((room) => {
+      const details = byId.get(room.roomTypeId);
       return {
         ...room,
         type: details?.name.trim() || 'Chưa xác định',
@@ -64,11 +64,15 @@ export const roomService = {
 
   setOutOfService: async (id: string, reason: string, userRole: Role) => {
     if (isMock) return mockHandlers.setOutOfService(id, reason, userRole);
-    return roomService.updateRoom(id, { status: 'OUT_OF_SERVICE', maintenanceReason: reason.trim() }, userRole);
+    // BR-69, BR-104: backend tự trim lý do và kiểm độ dài, nguồn cung, trạng thái phòng
+    const res = await axiosClient.post<RoomResponse>(`/rooms/${id}/out-of-service`, { reason });
+    return res.data;
   },
 
   returnToService: async (id: string, userRole: Role) => {
     if (isMock) return mockHandlers.returnToService(id, userRole);
-    return roomService.updateRoom(id, { status: 'AVAILABLE' }, userRole);
+    // BR-65, BR-104: chỉ phòng OUT_OF_SERVICE được đưa về AVAILABLE
+    const res = await axiosClient.post<RoomResponse>(`/rooms/${id}/return-to-service`);
+    return res.data;
   },
 };

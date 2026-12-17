@@ -11,7 +11,8 @@ public interface AuthUseCase {
     LoginResult login(String username, String password);
     void logout(String tokenStr);
     List<User> getAllUsers();
-    User createUser(UUID actorId, String username, String role, String password);
+    User createUser(UUID actorId, String username, String role, String password,
+                    String fullName, String email, String phone);
     User toggleActive(UUID actorId, UUID userId);
     User updateRole(UUID actorId, UUID userId, String role);
     void resetPassword(UUID actorId, UUID userId, String password);

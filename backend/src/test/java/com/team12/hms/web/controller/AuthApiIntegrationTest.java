@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -221,6 +222,103 @@ class AuthApiIntegrationTest {
     }
 
     @Test
+    void profileSurvivesLoginAndRoleChangeAndIsReturnedByUserQueries() throws Exception {
+        String admin = adminToken();
+        String name = username();
+        var created = requestCreate(admin, Map.of("username", name, "role", "RECEPTIONIST", "password", PASSWORD,
+                "fullName", "  Nguyễn An  ", "email", " an@example.org ", "phone", " 0901234567 "))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fullName").value("Nguyễn An"))
+                .andExpect(jsonPath("$.email").value("an@example.org"))
+                .andExpect(jsonPath("$.phone").value("0901234567"))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist()).andReturn();
+        String token = tokenFrom(login(name, PASSWORD).andExpect(jsonPath("$.user.email").value("an@example.org")));
+        mvc.perform(get("/auth/me").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Nguyễn An"))
+                .andExpect(jsonPath("$.phone").value("0901234567"));
+        mvc.perform(put("/auth/users/{id}", read(created, "id")).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("role", "MANAGER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value("an@example.org"));
+        UUID userId = UUID.fromString(read(created, "id"));
+        for (int attempt = 0; attempt < 5; attempt++) {
+            login(name, "wrong123").andExpect(status().isUnauthorized());
+        }
+        mvc.perform(patch("/auth/users/{id}/toggle-active", userId).header("Authorization", admin))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/auth/users/{id}/toggle-active", userId).header("Authorization", admin))
+                .andExpect(status().isOk());
+        mvc.perform(put("/auth/users/{id}/password", userId).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(Map.of("password", PASSWORD))))
+                .andExpect(status().isNoContent());
+        var stored = users.findByUsername(name).orElseThrow();
+        assertThat(stored.getFullName()).isEqualTo("Nguyễn An");
+        assertThat(stored.getEmail()).isEqualTo("an@example.org");
+        assertThat(stored.getPhone()).isEqualTo("0901234567");
+        mvc.perform(get("/auth/users").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.username == '" + name + "')].phone", contains("0901234567")));
+    }
+
+    @Test
+    void missingProfileUsesUsernameWithoutOverwritingStoredName() throws Exception {
+        String admin = adminToken();
+        String name = username();
+        requestCreate(admin, Map.of("username", name, "role", "RECEPTIONIST", "password", PASSWORD,
+                        "fullName", "  ", "email", " ", "phone", ""))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.fullName").value(name))
+                .andExpect(jsonPath("$.email").doesNotExist()).andExpect(jsonPath("$.phone").doesNotExist());
+        login(name, PASSWORD).andExpect(status().isOk()).andExpect(jsonPath("$.user.fullName").value(name));
+        assertThat(users.findByUsername(name).orElseThrow().getFullName()).isNull();
+        mvc.perform(get("/auth/me").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.fullName").value("admin01"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"fullName,101", "phone,31", "email,8"})
+    void rejectsInvalidProfileBeforeInsert(String field, int length) throws Exception {
+        String name = username();
+        requestCreate(adminToken(), Map.of("username", name, "role", "RECEPTIONIST", "password", PASSWORD,
+                        field, "x".repeat(length)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
+        assertThat(users.findByUsername(name)).isEmpty();
+    }
+
+    @Test
+    void acceptsMaximumProfileLengthsAndRejectsAnOverlengthValidEmail() throws Exception {
+        String admin = adminToken();
+        String domain = "a".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(57) + ".com";
+        String email = "a".repeat(64) + "@" + domain;
+        assertThat(email).hasSize(254);
+        requestCreate(admin, Map.of("username", username(), "role", "RECEPTIONIST", "password", PASSWORD,
+                        "fullName", "n".repeat(100), "phone", "1".repeat(30), "email", email))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fullName").value("n".repeat(100)))
+                .andExpect(jsonPath("$.phone").value("1".repeat(30)))
+                .andExpect(jsonPath("$.email").value(email));
+
+        String tooLongEmail = "a".repeat(64) + "@" + "a".repeat(63) + "." + "b".repeat(63)
+                + "." + "c".repeat(58) + ".com";
+        assertThat(tooLongEmail).hasSize(255);
+        String rejectedName = username();
+        requestCreate(admin, Map.of("username", rejectedName, "role", "RECEPTIONIST", "password", PASSWORD,
+                        "email", tooLongEmail))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"));
+        assertThat(users.findByUsername(rejectedName)).isEmpty();
+    }
+
+    @Test
+    void invalidProfileResponseIdentifiesTheInvalidField() throws Exception {
+        requestCreate(adminToken(), Map.of("username", username(), "role", "RECEPTIONIST", "password", PASSWORD,
+                        "email", "not-an-email"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("INVALID_USER_DATA"))
+                .andExpect(jsonPath("$.message").value("Email không hợp lệ."));
+    }
+
+    @Test
     void rejectsCaseInsensitiveDuplicateAndUnknownRole() throws Exception {
         String admin = adminToken();
         String name = username();
@@ -261,9 +359,13 @@ class AuthApiIntegrationTest {
     }
 
     private ResultActions requestCreate(String admin, String username, String role, String password) throws Exception {
+        return requestCreate(admin, Map.of("username", username, "role", role, "password", password));
+    }
+
+    private ResultActions requestCreate(String admin, Map<String, String> fields) throws Exception {
         return mvc.perform(post("/auth/users").header("Authorization", admin)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(body(Map.of("username", username, "role", role, "password", password))));
+                .content(body(fields)));
     }
 
     private ResultActions login(String username, String password) throws Exception {

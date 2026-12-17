@@ -37,3 +37,13 @@ jobs:
         env:
           NODE_PATH: ${{ github.workspace }}/frontend/node_modules
         run: npm run test:e2e
+
+      - name: Verify stay idempotency keys when a modal changes reservation
+        working-directory: frontend
+        run: npm run test:stay-idempotency
+
+      - name: Verify stay actions are disabled for real API
+        working-directory: frontend
+        run: npm run test:stay-idempotency
+        env:
+          VITE_USE_MOCK: 'false'
