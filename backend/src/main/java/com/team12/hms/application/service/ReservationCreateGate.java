@@ -10,16 +10,16 @@ import java.util.function.Supplier;
 /**
  * Giới hạn số request tạo đơn chạy đồng thời để chúng không thể làm cạn pool kết nối.
  *
- * <p>Mỗi request tạo đơn giữ tối đa 2 kết nối cùng lúc (giao dịch ngoài giữ khóa loại phòng cộng một giao dịch
- * REQUIRES_NEW của bước 2 hoặc bước thu cọc, vì hms-domain yêu cầu các bước đó commit độc lập, BR-91). Nếu số request
- * đồng thời {@code >= poolSize} thì mọi thread có thể giữ kết nối thứ nhất và cùng chờ kết nối thứ hai. Với tối đa
- * {@code poolSize / 2} request đồng thời, ít nhất một request luôn lấy đủ 2 kết nối nên không có hold-and-wait vòng
- * tròn. Request vượt giới hạn xếp hàng trước khi chạm CSDL (chưa giữ kết nối nào); hết thời gian chờ thì trả 409
- * để client retry an toàn với cùng Idempotency-Key.
+ * <p>Mỗi request tạo đơn giữ tối đa {@value #CONNECTIONS_PER_REQUEST} kết nối của pool chính cùng lúc: giao dịch ngoài
+ * (giữ advisory lock idempotency của PR #21), giao dịch REQUIRES_NEW giữ khóa loại phòng, và thêm một giao dịch
+ * REQUIRES_NEW của bước 2 hoặc bước thu cọc (BR-91). Việc ghi {@code idempotency_records} đi qua pool phụ của PR #21
+ * nên không tính vào pool chính. Nếu số request đồng thời {@code >= poolSize / 3} thì mọi thread có thể giữ vài kết nối
+ * rồi cùng chờ kết nối tiếp theo (hold-and-wait). Với tối đa {@code poolSize / 3} request đồng thời luôn có request lấy đủ
+ * kết nối. Request vượt giới hạn xếp hàng trước khi chạm CSDL; chờ quá thời hạn thì trả 409 để client retry an toàn
+ * với cùng Idempotency-Key.
  *
- * <p>Giới hạn: chỉ bảo vệ luồng tạo đơn. Hủy/đổi lịch/check-out cũng giữ 2 kết nối nhưng chưa được nối vào API ở PR
- * này; khi nối cần đi qua cùng cổng (hoặc tăng đồng bộ pool). Nếu PR #21 gộp lại cách bọc giao dịch của domain để mỗi
- * request chỉ giữ 1 kết nối thì cổng này có thể bỏ.
+ * <p>Giới hạn: chỉ bảo vệ luồng tạo đơn; thao tác khác dùng chung pool (ví dụ cập nhật loại phòng) có thể chiếm
+ * kết nối trong lúc chờ khóa loại phòng (xem báo cáo PR #19).
  */
 public class ReservationCreateGate {
     private final Semaphore permits;
@@ -35,8 +35,11 @@ public class ReservationCreateGate {
         return new ReservationCreateGate(Integer.MAX_VALUE / 2, 0);
     }
 
-    /** Mỗi request tạo đơn cần tối đa 2 kết nối cùng lúc nên pool nhỏ hơn mức này không thể phục vụ ngay cả 1 request. */
-    public static final int MIN_POOL_SIZE = 2;
+    /** Kết nối pool chính một request tạo đơn giữ cùng lúc: giao dịch ngoài (advisory lock) + khóa loại phòng + bước 2/thu cọc. */
+    public static final int CONNECTIONS_PER_REQUEST = 3;
+
+    /** Pool nhỏ hơn mức này không thể phục vụ ngay cả 1 request. */
+    public static final int MIN_POOL_SIZE = CONNECTIONS_PER_REQUEST;
 
     /**
      * Tạo cổng từ cấu hình, fail-fast khi cấu hình không an toàn thay vì để request đầu tiên treo đến hết timeout.
@@ -47,7 +50,7 @@ public class ReservationCreateGate {
     public static ReservationCreateGate forPool(int poolSize, long waitMillis, Integer overrideOrNull) {
         if (poolSize < MIN_POOL_SIZE) {
             throw new IllegalStateException("spring.datasource.hikari.maximum-pool-size=" + poolSize
-                    + " quá nhỏ: một request tạo đơn cần tối đa " + MIN_POOL_SIZE + " kết nối cùng lúc (BR-91)");
+                    + " quá nhỏ: một request tạo đơn cần tối đa " + CONNECTIONS_PER_REQUEST + " kết nối cùng lúc (BR-91)");
         }
         int safe = safeConcurrency(poolSize);
         if (overrideOrNull == null) {
@@ -57,14 +60,14 @@ public class ReservationCreateGate {
         if (override < 1 || override > safe) {
             throw new IllegalStateException("hms.reservation.create-max-concurrency=" + override
                     + " không hợp lệ: phải trong [1, " + safe + "] với pool " + poolSize
-                    + " (mỗi request giữ tối đa 2 kết nối)");
+                    + " (mỗi request giữ tối đa " + CONNECTIONS_PER_REQUEST + " kết nối)");
         }
         return new ReservationCreateGate(override, waitMillis);
     }
 
-    /** Số request tối đa an toàn cho pool {@code poolSize}: mỗi request tối đa 2 kết nối. */
+    /** Số request tối đa an toàn cho pool {@code poolSize}: mỗi request tối đa {@value #CONNECTIONS_PER_REQUEST} kết nối. */
     public static int safeConcurrency(int poolSize) {
-        return Math.max(1, poolSize / 2);
+        return Math.max(1, poolSize / CONNECTIONS_PER_REQUEST);
     }
 
     public <T> T run(Supplier<T> action) {

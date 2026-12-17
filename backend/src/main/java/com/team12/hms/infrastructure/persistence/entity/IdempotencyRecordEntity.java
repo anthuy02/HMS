@@ -41,13 +41,6 @@ public class IdempotencyRecordEntity {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
-    /** V4: hạn lease của lần xử lý hiện tại; NULL = không có lần xử lý nào đang chạy. */
-    @Column(name = "lease_expires_at")
-    private Instant leaseExpiresAt;
-
-    /** V4: token chủ sở hữu lease; tiến trình cũ mất lease không còn ghi được (fencing). */
-    @Column(name = "lease_token")
-    private java.util.UUID leaseToken;
 
     @PrePersist
     void prePersist() {
@@ -67,9 +60,5 @@ public class IdempotencyRecordEntity {
     public Instant getLockedTimestamp() { return lockedTimestamp; }
     public void setLockedTimestamp(Instant lockedTimestamp) { this.lockedTimestamp = lockedTimestamp; }
     public Instant getCreatedAt() { return createdAt; }
-    public Instant getLeaseExpiresAt() { return leaseExpiresAt; }
-    public void setLeaseExpiresAt(Instant leaseExpiresAt) { this.leaseExpiresAt = leaseExpiresAt; }
-    public java.util.UUID getLeaseToken() { return leaseToken; }
-    public void setLeaseToken(java.util.UUID leaseToken) { this.leaseToken = leaseToken; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

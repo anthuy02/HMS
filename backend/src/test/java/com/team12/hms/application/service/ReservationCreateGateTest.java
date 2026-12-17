@@ -17,11 +17,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ReservationCreateGateTest {
 
     @Test
-    void safeConcurrencyLeavesTwoConnectionsPerRequest() {
-        assertThat(ReservationCreateGate.safeConcurrency(1)).isEqualTo(1);
-        assertThat(ReservationCreateGate.safeConcurrency(2)).isEqualTo(1);
+    void safeConcurrencyLeavesThreeConnectionsPerRequest() {
         assertThat(ReservationCreateGate.safeConcurrency(3)).isEqualTo(1);
-        assertThat(ReservationCreateGate.safeConcurrency(10)).isEqualTo(5);
+        assertThat(ReservationCreateGate.safeConcurrency(5)).isEqualTo(1);
+        assertThat(ReservationCreateGate.safeConcurrency(6)).isEqualTo(2);
+        assertThat(ReservationCreateGate.safeConcurrency(10)).isEqualTo(3);
     }
 
 
@@ -31,18 +31,20 @@ class ReservationCreateGateTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("maximum-pool-size=1");
         assertThatThrownBy(() -> ReservationCreateGate.forPool(0, 1000, null))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(ReservationCreateGate.forPool(2, 1000, null)).isNotNull();
+        assertThatThrownBy(() -> ReservationCreateGate.forPool(2, 1000, null))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(ReservationCreateGate.forPool(3, 1000, null)).isNotNull();
     }
 
     @Test
     void forPoolRejectsOverrideOutsideSafeRange() {
-        for (int bad : new int[] {0, -1, 6}) {
+        for (int bad : new int[] {0, -1, 4}) {
             assertThatThrownBy(() -> ReservationCreateGate.forPool(10, 1000, bad))
                     .as("override %d với pool 10", bad)
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("create-max-concurrency");
         }
-        assertThatThrownBy(() -> ReservationCreateGate.forPool(3, 1000, 2)).isInstanceOf(IllegalStateException.class);
-        assertThat(ReservationCreateGate.forPool(10, 1000, 5)).isNotNull();
+        assertThatThrownBy(() -> ReservationCreateGate.forPool(5, 1000, 2)).isInstanceOf(IllegalStateException.class);
+        assertThat(ReservationCreateGate.forPool(10, 1000, 3)).isNotNull();
         assertThat(ReservationCreateGate.forPool(10, 1000, 1)).isNotNull();
     }
     @Test

@@ -13,19 +13,16 @@ import com.hms.domain.port.RoomTypeRepository;
 import com.hms.domain.port.SystemConfigRepository;
 import com.hms.domain.port.TransactionRunner;
 import com.hms.domain.port.VoucherRepository;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Lắp {@link ReservationService} của hms-domain với các adapter hạ tầng (BE-05). */
+/**
+ * Lắp {@link ReservationService} của hms-domain với các adapter hạ tầng (BE-05). Kho idempotency, TransactionRunner, giao
+ * dịch thanh toán và cổng thanh toán dùng adapter của PR #21 (persistence/adapter, transaction, payment), không khai
+ * báo lại ở đây.
+ */
 @Configuration
 public class DomainWiringConfig {
-
-    @Bean
-    @ConditionalOnMissingBean(PaymentGateway.class)
-    public PaymentGateway paymentGateway() {
-        return new SimulatedPaymentGateway();
-    }
 
     /** Giới hạn request tạo đơn đồng thời theo pool Hikari (xem {@link ReservationCreateGate}). */
     @Bean

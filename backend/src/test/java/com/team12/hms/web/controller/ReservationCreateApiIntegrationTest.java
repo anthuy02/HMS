@@ -92,6 +92,8 @@ class ReservationCreateApiIntegrationTest {
     @Autowired IdempotencyRecordRepository idempotency;
     @Autowired ReservationHolidayNightRepository holidayNights;
     @Autowired RoomTypeRepository roomTypes;
+    @org.springframework.boot.test.mock.mockito.SpyBean
+    com.team12.hms.infrastructure.domainport.JpaReservationRepositoryAdapter reservationAdapter;
 
     private String receptionist;
     private UUID suite;
@@ -331,44 +333,7 @@ class ReservationCreateApiIntegrationTest {
 
     // ------------------------------------------------------------------ Idempotency an toàn đa instance (review PR #19)
 
-    private static final String H1 = "a".repeat(64);
-    private static final String H2 = "b".repeat(64);
 
-    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
-
-    @Test
-    void inFlightKeyOfOneInstanceIsSeenByAnotherInstanceThroughTheDatabase() {
-        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        String key = "multi-" + UUID.randomUUID();
-        java.time.Instant now = java.time.Instant.now();
-
-        assertThat(instanceA.checkAndLock(key, H1, now, now).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.NEW_REQUEST);
-        // Instance B không chia sẻ bộ nhớ với A nhưng vẫn phải thấy lease còn hạn: không được thu cọc lần hai.
-        assertThat(instanceB.checkAndLock(key, H1, now, now).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.IN_PROGRESS_409);
-        assertThat(instanceB.checkAndLock(key, H2, now, now).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.PAYLOAD_CONFLICT_422);
-
-        // A nhả lease (lỗi giữa chừng): B được tiếp tục.
-        instanceA.markIncomplete(key);
-        assertThat(instanceB.checkAndLock(key, H1, now, now).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
-    }
-
-    @Test
-    void expiredLeaseOfACrashedInstanceLetsAnotherInstanceResume() {
-        var instanceA = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        var instanceB = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        String key = "crash-" + UUID.randomUUID();
-        java.time.Instant now = java.time.Instant.now();
-
-        instanceA.checkAndLock(key, H1, now, now);                    // A chết, không bao giờ nhả lease
-        java.time.Instant later = now.plus(java.time.Duration.ofMinutes(3));
-        assertThat(instanceB.checkAndLock(key, H1, now, later).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
-    }
 
     // ------------------------------------------------------------------ CORS (review PR #19)
 
@@ -388,36 +353,6 @@ class ReservationCreateApiIntegrationTest {
     }
 
     // ------------------------------------------------------------------ review lần 2
-
-    @Test
-    void leaseOfAnOldProcessCannotReleaseOrCompleteTheLeaseOfANewerOne() {
-        var a = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        var b = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        var c = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        String key = "abc-" + UUID.randomUUID();
-        java.time.Instant t0 = java.time.Instant.now();
-        java.time.Instant t3 = t0.plus(java.time.Duration.ofMinutes(3));
-
-        // A nhận key rồi xử lý quá 2 phút; B nhận lại sau khi lease của A hết hạn.
-        assertThat(a.checkAndLock(key, H1, t0, t0).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.NEW_REQUEST);
-        assertThat(b.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
-
-        // A lỗi và nhả lease: không được ảnh hưởng lease của B.
-        a.markIncomplete(key);
-        assertThat(c.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.IN_PROGRESS_409);
-
-        // A không được ghi dữ liệu hay hoàn tất khi đã mất lease.
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> a.saveInProgressData(key, "{}"))
-                .isInstanceOf(com.hms.domain.exception.ConflictException.class);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> a.saveCompletedResponse(key, 201, "{}"))
-                .isInstanceOf(com.hms.domain.exception.ConflictException.class);
-        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isNull();
-        assertThat(c.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.IN_PROGRESS_409);
-
-        // B vẫn là chủ lease: nhả được, rồi retry mới tiếp tục được.
-        b.markIncomplete(key);
-        assertThat(c.checkAndLock(key, H1, t0, t3).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
-    }
 
     @Test
     void replayReturnsTheWholeFirstResponseEvenIfTheRoomTypeWasRenamedMeanwhile() throws Exception {
@@ -443,6 +378,49 @@ class ReservationCreateApiIntegrationTest {
         }
     }
 
+
+    // ------------------------------------------------------------------ idempotency trên adapter PR #21 (BR-90, BR-91)
+
+    @Test
+    void sameKeyWithDifferentPayloadIsRejectedWith422AndChargesOnce() throws Exception {
+        LocalDate in = nextSlot();
+        String key = key();
+        mvc.perform(create(receptionist, key, nightly(standard, in, 1))).andExpect(status().isCreated());
+        mvc.perform(create(receptionist, key, nightly(standard, in, 2))).andExpect(status().isUnprocessableEntity());
+        assertThat(gateway.charges.get()).isEqualTo(1);
+        assertThat(reservations.countOverlappingReservations(standard, in, in.plusDays(2))).isEqualTo(1);
+    }
+
+    @Test
+    void failureAfterDepositSucceededKeepsPaymentAndStep2AndRetryDoesNotChargeAgain() throws Exception {
+        LocalDate in = nextSlot();
+        String key = key();
+        Map<String, Object> body = nightly(suite, in, 1);
+        org.mockito.Mockito.doThrow(new IllegalStateException("boom at step 4"))
+                .doCallRealMethod().when(reservationAdapter).saveWithVersion(org.mockito.ArgumentMatchers.any());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> mvc.perform(create(receptionist, key, body)))
+                .hasRootCauseMessage("boom at step 4");
+
+        // Bước 4 rollback: không có đơn mồ côi; giao dịch cọc SUCCEEDED (chưa gắn đơn) và dữ liệu bước 2 còn nguyên.
+        assertThat(reservations.countOverlappingReservations(suite, in, in.plusDays(1))).isZero();
+        PaymentTransactionEntity tx = payments.findByIdempotencyKey(key).orElseThrow();
+        assertThat(tx.getStatus()).isEqualTo("SUCCEEDED");
+        assertThat(tx.getReservationId()).isNull();
+        var record = idempotency.findById(key).orElseThrow();
+        assertThat(record.getResponseStatus()).isNull();
+        assertThat(record.getResponseBodyJson()).isNotBlank();
+        assertThat(gateway.charges.get()).isEqualTo(1);
+
+        // Retry cùng key: hoàn tất đơn, dùng lại giao dịch cọc đã thành công, không gọi cổng lần hai.
+        mvc.perform(create(receptionist, key, body)).andExpect(status().isCreated());
+        assertThat(gateway.charges.get()).isEqualTo(1);
+        assertThat(reservations.countOverlappingReservations(suite, in, in.plusDays(1))).isEqualTo(1);
+        PaymentTransactionEntity after = payments.findByIdempotencyKey(key).orElseThrow();
+        assertThat(after.getTransactionId()).isEqualTo(tx.getTransactionId());
+        assertThat(after.getReservationId()).isNotNull();
+        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isEqualTo((short) 201);
+    }
     @Test
     void reservationCodeIsTheSameInPostGetByIdAndList() throws Exception {
         MvcResult res = mvc.perform(create(receptionist, key(), nightly(standard, nextSlot(), 1)))
@@ -476,42 +454,6 @@ class ReservationCreateApiIntegrationTest {
         assertThat(idempotency.findById("key-123")).isEmpty();
     }
 
-    @Test
-    void commitFailureAfterSaveCompletedResponseReleasesTheLeaseSoRetryIsNotBlocked() {
-        var store = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        String key = UUID.randomUUID().toString();
-        java.time.Instant now = java.time.Instant.now();
-        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
-
-        assertThat(store.checkAndLock(key, H1, now, now).outcome()).isEqualTo(com.hms.domain.port.IdempotencyOutcome.NEW_REQUEST);
-        // Giao dịch ngoài: saveCompletedResponse chạy xong rồi COMMIT thất bại (beforeCommit ném lỗi).
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
-            store.saveCompletedResponse(key, 201, "{}");
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void beforeCommit(boolean readOnly) { throw new IllegalStateException("commit failed"); }
-                    });
-        })).isInstanceOf(RuntimeException.class);
-        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isNull();
-
-        store.markIncomplete(key);   // ReservationService gọi sau khi giao dịch ngoài lỗi
-        assertThat(store.checkAndLock(key, H1, now, now).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.RESUME_INCOMPLETE);
-    }
-
-    @Test
-    void successfulCommitDropsOwnershipSoALateMarkIncompleteDoesNothing() {
-        var store = new com.team12.hms.infrastructure.domainport.JpaIdempotencyStoreAdapter(idempotency, roomTypes, txManager);
-        String key = UUID.randomUUID().toString();
-        java.time.Instant now = java.time.Instant.now();
-        store.checkAndLock(key, H1, now, now);
-        new org.springframework.transaction.support.TransactionTemplate(txManager)
-                .executeWithoutResult(status -> store.saveCompletedResponse(key, 201, "{}"));
-        store.markIncomplete(key);
-        assertThat(idempotency.findById(key).orElseThrow().getResponseStatus()).isEqualTo((short) 201);
-        assertThat(store.checkAndLock(key, H1, now, now).outcome())
-                .isEqualTo(com.hms.domain.port.IdempotencyOutcome.DUPLICATE_REPLAY);
-    }
     @FunctionalInterface
     private interface RequestFactory {
         MockHttpServletRequestBuilder build(int index) throws Exception;
