@@ -99,7 +99,7 @@ try {
     const servicePage = await browser.newPage();
     await servicePage.addInitScript(() => {
       localStorage.setItem('token', 'test-token');
-      localStorage.setItem('currentUser', JSON.stringify({ id: 'admin', username: 'admin', fullName: 'Admin', role: 'ADMIN', isActive: true }));
+      localStorage.setItem('currentUser', JSON.stringify({ id: 'receptionist', username: 'letan01', fullName: 'Lễ tân', role: 'RECEPTIONIST', isActive: true }));
     });
     await servicePage.route('**/api/reservations', (route) => route.fulfill({
       status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' }, contentType: 'application/json',

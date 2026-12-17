@@ -1,4 +1,5 @@
 import type { QueryFunctionContext } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
@@ -24,14 +25,30 @@ export const roomTypesQuery = {
   },
 };
 
+/** Vai trò hiện tại đọc từ phiên đã lưu (tránh import vòng với AuthProvider); null nếu chưa có phiên. */
+function currentRole(): Role | null {
+  try {
+    const raw = localStorage.getItem('currentUser');
+    return raw ? ((JSON.parse(raw) as { role?: Role }).role ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const roomService = {
   getRooms: async (context?: QueryFunctionContext): Promise<Room[]> => {
     if (isMock) return mockHandlers.getRooms();
     const { data: rooms } = await axiosClient.get<RoomResponse[]>('/rooms');
     if (rooms.length === 0) return [];
-    const types = context
-      ? await context.client.fetchQuery(roomTypesQuery)
-      : await roomTypesQuery.queryFn();
+    let types: RoomTypeResponse[] = [];
+    try {
+      types = context
+        ? await context.client.fetchQuery(roomTypesQuery)
+        : await roomTypesQuery.queryFn();
+    } catch (error) {
+      // Chỉ HOUSEKEEPER (xem trạng thái phòng) được bỏ qua 403 của /room-types; vai trò khác phải thấy lỗi phân quyền.
+      if (!(isAxiosError(error) && error.response?.status === 403 && currentRole() === 'HOUSEKEEPER')) throw error;
+    }
     const byId = new Map(types.map((type) => [type.id, type]));
     return rooms.map((room) => {
       const details = byId.get(room.roomTypeId);

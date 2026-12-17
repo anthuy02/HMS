@@ -267,6 +267,12 @@ export const SystemSettingsPage: React.FC = () => {
             )}
 
             <form onSubmit={handleSaveHotelInfo}>
+              {currentRole !== 'ADMIN' && (
+                <p role="status" style={{ margin: '0 0 16px', fontSize: '13px', color: '#73675e' }}>
+                  Bạn chỉ có quyền xem cấu hình hệ thống. Chỉ ADMIN được chỉnh sửa.
+                </p>
+              )}
+              <fieldset disabled={currentRole !== 'ADMIN'} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 {/* Tên khách sạn */}
                 <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
@@ -544,6 +550,7 @@ export const SystemSettingsPage: React.FC = () => {
                   </button>
                 </div>
               </div>
+              </fieldset>
             </form>
           </div>
         )}

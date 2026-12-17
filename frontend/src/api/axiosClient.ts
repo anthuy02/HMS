@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { apiBaseUrl } from './config';
-import { clearStoredSession, SESSION_EXPIRED_EVENT } from './session';
+import { clearStoredSession, rememberReturnTo, SESSION_EXPIRED_EVENT } from './session';
 
 export const axiosClient = axios.create({
   baseURL: apiBaseUrl,
@@ -24,6 +24,7 @@ axiosClient.interceptors.response.use(
       const sentAuthorization = error.config?.headers.get('Authorization');
       if (error.response?.status === 401 && error.config?.url !== '/auth/login' && error.config?.url !== '/auth/logout' &&
           (!token || sentAuthorization === `Bearer ${token}`)) {
+        rememberReturnTo();
         clearStoredSession();
         window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
       }

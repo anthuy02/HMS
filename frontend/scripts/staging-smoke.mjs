@@ -45,18 +45,18 @@ try {
   assert.equal(userData.phone, null);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Quản lý nhân viên' })).toBeVisible();
-  const search = page.getByPlaceholder('Tìm kiếm tên, email, vai trò...');
+  const search = page.getByPlaceholder('Tìm theo tên đăng nhập, email, SĐT...');
   await search.fill(usernameWithoutContact);
   const userRow = page.locator('tr').filter({ hasText: usernameWithoutContact });
   await expect(userRow).toBeVisible();
-  await userRow.getByTitle('Chỉnh sửa vai trò nhân viên').click();
-  const userDialog = page.getByRole('dialog', { name: 'Chỉnh sửa vai trò nhân viên' });
+  await userRow.getByRole('button', { name: `Đổi vai trò ${usernameWithoutContact}` }).click();
+  const userDialog = page.getByRole('dialog', { name: 'Đổi vai trò' });
   await expect(userDialog).toBeVisible();
-  await userDialog.getByRole('button', { name: 'Lễ tân' }).click();
+  await userDialog.getByRole('button', { name: 'Vai trò mới' }).click();
   await userDialog.getByRole('option', { name: 'Quản lý' }).click();
   const roleUpdate = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/auth/users/${userData.id}` && response.request().method() === 'PUT');
-  await userDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await userDialog.getByRole('button', { name: 'Lưu vai trò' }).click();
   const roleResponse = await roleUpdate;
   assert.equal(roleResponse.status(), 200);
   const updatedUser = await roleResponse.json();
@@ -145,9 +145,10 @@ try {
   await expect(standardOptions).toHaveCount(1);
   await receptionistContext.close();
 
-  // Admin can enter the page, but the API restricts reservations to front desk and management.
+  // BR-77: Admin is signed in but not allowed on reservations (front desk and management only),
+  // so the client shows the inline 403 view at the same URL instead of redirecting to /login.
   await page.goto('/reservations');
-  await expect(page.getByRole('alert')).toContainText('Bạn không có quyền');
+  await expect(page.getByRole('alert')).toContainText('Truy cập Bị từ chối');
   await expect(page).toHaveURL(/\/reservations$/);
   assert.equal(await page.evaluate(() => localStorage.getItem('token')), token);
 
