@@ -16,6 +16,7 @@ import com.hms.domain.port.IdempotencyCheckResult;
 import com.hms.domain.port.IdempotencyOutcome;
 import com.team12.hms.infrastructure.payment.MockPaymentGatewayAdapter;
 import com.team12.hms.infrastructure.payment.PaymentGatewayTimeoutException;
+import com.team12.hms.infrastructure.persistence.adapter.IdempotencyAuxTransactionExecutor;
 import com.team12.hms.infrastructure.persistence.adapter.JpaIdempotencyStoreAdapter;
 import com.team12.hms.infrastructure.persistence.adapter.PaymentTransactionPersistenceAdapter;
 import com.team12.hms.infrastructure.persistence.entity.IdempotencyRecordEntity;
@@ -26,18 +27,28 @@ import com.team12.hms.infrastructure.persistence.repository.PaymentTransactionRe
 import com.team12.hms.infrastructure.persistence.repository.UserRepository;
 import com.team12.hms.infrastructure.transaction.SpringTransactionRunner;
 import com.team12.hms.web.advice.GlobalExceptionHandler;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -45,6 +56,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -103,6 +115,12 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private IdempotencyAuxTransactionExecutor auxTransactionExecutor;
+
+    @Autowired
+    private DataSource primaryDataSource;
 
     private final List<String> createdKeys = new CopyOnWriteArrayList<>();
     private final List<String> createdTxIds = new CopyOnWriteArrayList<>();
@@ -510,9 +528,9 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         Instant now = Instant.parse("2026-10-15T17:00:00Z");
 
         JpaIdempotencyStoreAdapter instanceA =
-                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager, auxTransactionExecutor);
         JpaIdempotencyStoreAdapter instanceB =
-                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager, auxTransactionExecutor);
         assertThat(instanceA).isNotSameAs(instanceB);
 
         CountDownLatch aLocked = new CountDownLatch(1);
@@ -581,9 +599,9 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String expectedBody = "{\"txId\":\"" + txId + "\",\"status\":\"CONFIRMED\"}";
 
         JpaIdempotencyStoreAdapter instance1 =
-                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager, auxTransactionExecutor);
         JpaIdempotencyStoreAdapter instance2 =
-                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager, auxTransactionExecutor);
 
         CountDownLatch afterSaveCompleted = new CountDownLatch(1);
         CountDownLatch allowTx1Commit = new CountDownLatch(1);
@@ -647,9 +665,9 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String step2DataJson = "{\"step\":2,\"lockedAmount\":500000}";
 
         JpaIdempotencyStoreAdapter instance1 =
-                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager, auxTransactionExecutor);
         JpaIdempotencyStoreAdapter instance2 =
-                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager, auxTransactionExecutor);
 
         CountDownLatch afterSaveCompleted = new CountDownLatch(1);
         CountDownLatch allowTx1Fail = new CountDownLatch(1);
@@ -712,6 +730,168 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         assertThat(persisted.getLockedTimestamp()).isEqualTo(tLocked);
         assertThat(OBJECT_MAPPER.readTree(persisted.getResponseBodyJson()))
                 .isEqualTo(OBJECT_MAPPER.readTree(step2DataJson));
+    }
+
+    @Test
+    void smallPoolConcurrentDifferentKeys_doesNotStarveOrDeadlock() throws Exception {
+        int maxMainPoolSize = 2;
+        int threadCount = 8;
+        Instant now = Instant.parse("2026-10-15T18:30:00Z");
+
+        HikariDataSource primaryHikari = primaryDataSource.unwrap(HikariDataSource.class);
+        HikariConfig smallConfig = new HikariConfig();
+        smallConfig.setPoolName("test-small-main-pool");
+        smallConfig.setMaximumPoolSize(maxMainPoolSize);
+        smallConfig.setMinimumIdle(maxMainPoolSize);
+        smallConfig.setConnectionTimeout(3000L);
+        smallConfig.setAutoCommit(false);
+        smallConfig.setJdbcUrl(primaryHikari.getJdbcUrl());
+        smallConfig.setUsername(primaryHikari.getUsername());
+        smallConfig.setPassword(primaryHikari.getPassword());
+        if (primaryHikari.getDriverClassName() != null && !primaryHikari.getDriverClassName().isBlank()) {
+            smallConfig.setDriverClassName(primaryHikari.getDriverClassName());
+        }
+        if (primaryHikari.getSchema() != null && !primaryHikari.getSchema().isBlank()) {
+            smallConfig.setSchema(primaryHikari.getSchema());
+        }
+        if (primaryHikari.getConnectionInitSql() != null && !primaryHikari.getConnectionInitSql().isBlank()) {
+            smallConfig.setConnectionInitSql(primaryHikari.getConnectionInitSql());
+        }
+
+        HikariDataSource smallMainPool = new HikariDataSource(smallConfig);
+        LocalContainerEntityManagerFactoryBean emfBean = new LocalContainerEntityManagerFactoryBean();
+        IdempotencyAuxTransactionExecutor smallAuxExecutor = new IdempotencyAuxTransactionExecutor(smallMainPool, 2);
+
+        try {
+            emfBean.setDataSource(smallMainPool);
+            emfBean.setPackagesToScan(IdempotencyRecordEntity.class.getPackageName());
+            emfBean.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+            emfBean.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "none"));
+            emfBean.afterPropertiesSet();
+
+            EntityManagerFactory smallEmf = emfBean.getObject();
+            assertThat(smallEmf).isNotNull();
+            EntityManager smallEm = SharedEntityManagerCreator.createSharedEntityManager(smallEmf);
+            JpaTransactionManager smallTxManager = new JpaTransactionManager(smallEmf);
+            smallTxManager.afterPropertiesSet();
+
+            IdempotencyRecordRepository smallRepo =
+                    new JpaRepositoryFactory(smallEm).getRepository(IdempotencyRecordRepository.class);
+            JpaIdempotencyStoreAdapter smallAdapter =
+                    new JpaIdempotencyStoreAdapter(smallRepo, smallEm, smallTxManager, smallAuxExecutor);
+
+            TransactionTemplate smallTxTemplate = new TransactionTemplate(smallTxManager);
+            smallTxTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+            List<String> keys = new ArrayList<>(threadCount);
+            for (int i = 0; i < threadCount; i++) {
+                keys.add(newKey("idem-small-pool-" + i));
+            }
+
+            ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+            CountDownLatch readyLatch = new CountDownLatch(threadCount);
+            CountDownLatch startLatch = new CountDownLatch(1);
+            CountDownLatch firstWaveAfterCheckLatch = new CountDownLatch(maxMainPoolSize);
+            CountDownLatch releaseFirstWaveLatch = new CountDownLatch(1);
+            AtomicInteger checkedInCount = new AtomicInteger(0);
+            AtomicInteger completedCount = new AtomicInteger(0);
+
+            try {
+                List<Future<?>> futures = new ArrayList<>(threadCount);
+                for (int i = 0; i < threadCount; i++) {
+                    final String key = keys.get(i);
+                    final String hash = sha256Hex("SMALL_POOL|" + i);
+                    final String intermediateJson = "{\"step\":\"IN_PROGRESS\",\"index\":" + i + "}";
+                    final String completedJson = "{\"status\":\"CONFIRMED\",\"index\":" + i + "}";
+
+                    futures.add(executor.submit(() -> {
+                        readyLatch.countDown();
+                        startLatch.await();
+
+                        smallTxTemplate.executeWithoutResult(status -> {
+                            IdempotencyCheckResult check = smallAdapter.checkAndLock(key, hash, now, now);
+                            assertThat(check.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+                            smallAdapter.saveInProgressData(key, intermediateJson);
+
+                            int slot = checkedInCount.getAndIncrement();
+                            if (slot < maxMainPoolSize) {
+                                firstWaveAfterCheckLatch.countDown();
+                                try {
+                                    assertThat(releaseFirstWaveLatch.await(10, TimeUnit.SECONDS)).isTrue();
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new IllegalStateException(ex);
+                                }
+                            }
+
+                            smallAdapter.saveCompletedResponse(key, 201, completedJson);
+                            completedCount.incrementAndGet();
+                        });
+                        return null;
+                    }));
+                }
+
+                assertThat(readyLatch.await(10, TimeUnit.SECONDS)).isTrue();
+                startLatch.countDown();
+
+                // Đảm bảo tất cả connection của smallMainPool (2/2) đang bị giữ cùng lúc sau checkAndLock & saveInProgressData
+                assertThat(firstWaveAfterCheckLatch.await(10, TimeUnit.SECONDS)).isTrue();
+                releaseFirstWaveLatch.countDown();
+
+                for (Future<?> future : futures) {
+                    future.get(15, TimeUnit.SECONDS);
+                }
+            } finally {
+                releaseFirstWaveLatch.countDown();
+                executor.shutdown();
+                assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            }
+
+            assertThat(completedCount.get()).isEqualTo(threadCount);
+            for (int i = 0; i < threadCount; i++) {
+                String key = keys.get(i);
+                IdempotencyRecordEntity persisted = idempotencyRecordRepository.findById(key).orElseThrow();
+                assertThat(persisted.getResponseStatus()).isEqualTo((short) 201);
+                assertThat(OBJECT_MAPPER.readTree(persisted.getResponseBodyJson()).get("index").asInt()).isEqualTo(i);
+            }
+        } finally {
+            smallAuxExecutor.destroy();
+            emfBean.destroy();
+            smallMainPool.close();
+        }
+    }
+
+    @Test
+    void markIncompleteAfterSaveCompletedResponse_whenOuterTxCommits_restoresIntermediateBodyAndKeepsStatusNull()
+            throws Exception {
+        String key = newKey("idem-mark-incomplete-commit");
+        String requestHash = sha256Hex("MARK_INCOMPLETE_COMMIT|200000");
+        Instant now = Instant.parse("2026-10-15T19:00:00Z");
+        String intermediateJson = "{\"step\":\"LOCKED\",\"amount\":200000}";
+        String completedJson = "{\"status\":\"PAID\",\"receipt\":\"R-999\"}";
+
+        txRunner.runInNewTx(() -> {
+            IdempotencyCheckResult check = idempotencyStore.checkAndLock(key, requestHash, now, now);
+            assertThat(check.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+            idempotencyStore.saveInProgressData(key, intermediateJson);
+            return null;
+        });
+
+        // Hợp đồng cho phép commit: gọi saveCompletedResponse rồi markIncomplete và cố tình đi hết tx ngoài không ném exception
+        txRunner.runInNewTx(() -> {
+            IdempotencyCheckResult resume = idempotencyStore.checkAndLock(key, requestHash, now, now);
+            assertThat(resume.outcome()).isEqualTo(IdempotencyOutcome.RESUME_INCOMPLETE);
+
+            idempotencyStore.saveCompletedResponse(key, 200, completedJson);
+            idempotencyStore.markIncomplete(key);
+            return null;
+        });
+
+        IdempotencyRecordEntity persisted = idempotencyRecordRepository.findById(key).orElseThrow();
+        assertThat(persisted.getResponseStatus()).isNull();
+        assertThat(OBJECT_MAPPER.readTree(persisted.getResponseBodyJson()))
+                .isEqualTo(OBJECT_MAPPER.readTree(intermediateJson));
+        assertThat(idempotencyStore.isPending(key)).isTrue();
     }
 
     @Test
