@@ -96,13 +96,17 @@ public class AuthAppService implements AuthUseCase {
 
     @Override
     @Transactional
-    public User createUser(UUID actorId, String username, String role, String password) {
+    public User createUser(UUID actorId, String username, String role, String password,
+                           String fullName, String email, String phone) {
         lockAdminAction(actorId);
         com.hms.domain.model.User.validateUsername(username);
         if (userPort.findByUsername(username).isPresent()) {
             throw new ValidationException(ErrorCode.INVALID_USER_DATA, "Tên đăng nhập đã tồn tại.");
         }
-        User saved = userPort.save(new User(UUID.randomUUID(), username, encode(password), username, parseRole(role)));
+        User user = new User(UUID.randomUUID(), username, encode(password), fullName, parseRole(role));
+        user.setEmail(email);
+        user.setPhone(phone);
+        User saved = userPort.save(user);
         audit("CREATE_USER", actorId, saved.getId());
         return saved;
     }

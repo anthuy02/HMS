@@ -29,6 +29,19 @@ class ServiceHkAppServiceTest {
     private final User manager = new User(UUID.randomUUID(), "manager", null, "Manager", Role.MANAGER);
 
     @Test
+    void startingTaskUsesProfileNameOrFallsBackToUsername() {
+        assertStartedTaskName(housekeeper, "Housekeeper 1");
+        assertStartedTaskName(new User(UUID.randomUUID(), "hk_no_name", null, null, Role.HOUSEKEEPER), "hk_no_name");
+    }
+
+    private void assertStartedTaskName(User actor, String expectedName) {
+        CleaningTask pending = task("PENDING", null);
+        when(taskPort.findById(pending.getId())).thenReturn(Optional.of(pending));
+        when(taskPort.save(pending)).thenReturn(pending);
+        assertEquals(expectedName, service.updateTaskStatus(pending.getId(), "IN_PROGRESS", actor).getHousekeeperName());
+    }
+
+    @Test
     void housekeeperCanOnlySeeOwnWorkAndUnassignedPendingTasks() {
         CleaningTask mine = task("IN_PROGRESS", housekeeper.getId());
         CleaningTask unassigned = task("PENDING", null);

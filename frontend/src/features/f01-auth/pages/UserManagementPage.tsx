@@ -9,6 +9,7 @@ import { Button } from '../../../components/common/Button';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { SearchInput, Pagination } from '../../../components/common/FormControls';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import { useMockApi } from '../../../api/config';
 
 export const UserManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -321,7 +322,7 @@ export const UserManagementPage: React.FC = () => {
                         {/* Edit Button */}
                         <button
                           onClick={() => handleOpenEditModal(emp)}
-                          title="Chỉnh sửa thông tin nhân viên"
+                          title={useMockApi ? 'Chỉnh sửa thông tin nhân viên' : 'Chỉnh sửa vai trò nhân viên'}
                           style={{
                             background: 'none',
                             border: 'none',

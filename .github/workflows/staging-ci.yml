@@ -62,11 +62,11 @@ jobs:
 
       - name: Verify migration history and persisted session in PostgreSQL
         run: |
-          migrations=$(docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -Atc "SELECT count(*) FROM flyway_schema_history WHERE version IN ('1', '2') AND success")
-          test "$migrations" = 2
+          migrations=$(docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -Atc "SELECT count(*) FROM flyway_schema_history WHERE version IN ('1', '2', '3') AND success")
+          test "$migrations" = 3
           sessions=$(docker compose exec -T postgres-db psql -v ON_ERROR_STOP=1 -U hms_user -d hms_db -Atc "SELECT count(*) FROM auth_tokens t JOIN users u USING (user_id) WHERE u.username = 'admin01' AND NOT t.revoked AND t.expires_at = t.issued_at + interval '30 minutes'")
           test "$sessions" = 1
-          echo "PASS: Flyway applied V1 and V2. PostgreSQL stores the 30-minute session issued by the browser login."
+          echo "PASS: Flyway applied V1 through V3. PostgreSQL stores the 30-minute session issued by the browser login."
 
       - name: Collect staging logs
         if: always()

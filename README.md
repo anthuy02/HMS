@@ -12,7 +12,7 @@ Dự án được thiết kế chuẩn mực theo mô hình tách biệt Front-E
 HMS/
 ├── .github/
 │   └── workflows/
-│       ├── db-constraints-ci.yml                    # Chạy V1 + V2 + db/test/test_constraints.sql (237 case, ON_ERROR_STOP) trên PostgreSQL 17
+│       ├── db-constraints-ci.yml                    # Chạy V1–V3 và db/test/test_constraints.sql (237 case, ON_ERROR_STOP) trên PostgreSQL 17
 │       ├── backend-ci.yml                           # Maven verify (backend/), PITest mutation (≥90% branch), Testcontainers, br_coverage.py
 │       ├── frontend-ci.yml                          # TypeScript typecheck, ESLint, Vitest và build Vite (frontend/)
 │       └── e2e-ci.yml                               # Dựng Docker Compose full-stack và chạy Playwright E2E
@@ -35,6 +35,8 @@ HMS/
 │   ├── DB_REPORT.md                                 # Đối chiếu SRS 4.3 ↔ cột vật lý, kết quả 237/237 case trên Neon (PostgreSQL 17)
 │   ├── migration/
 │   │   ├── V1__init_schema.sql                      # 15 bảng snake_case, PK UUID, 136 ràng buộc có tên, 8 trigger (btree_gist, EXCLUDE)
+│   │   ├── V2__seed_data.sql                        # Dữ liệu mẫu
+│   │   └── V3__user_profile.sql                     # Họ tên, email và số điện thoại của nhân viên
 │   └── test/
 │       └── test_constraints.sql                     # 237 case, mỗi case bị chặn phải đúng tên ràng buộc / SQLSTATE
 │   └── original_v1/                                 # Bản schema v1 gốc lưu đối chiếu
@@ -142,10 +144,7 @@ HMS/
 │       │   └── resources/
 │       │       ├── application.yml                  # Cấu hình chung, timezone Asia/Ho_Chi_Minh, bật Flyway
 │       │       ├── application-dev.yml              # Kết nối DB dev + seed
-│       │       ├── application-test.yml             # Cấu hình Testcontainers
-│       │       └── db/migration/                    # Copy nguyên trạng từ db/migration/ cho Flyway
-│       │           ├── V1__init_schema.sql
-│       │           └── V2__seed_data.sql
+│       │       └── application-test.yml             # Cấu hình Testcontainers
 │       │
 │       └── test/
 │           └── java/com/team12/hms/
@@ -408,7 +407,7 @@ docker compose up --build --wait --wait-timeout 180
 - **Backend API:** `http://localhost:8080/api`
 - **Frontend SPA:** `http://localhost:5173`
 
-Frontend Docker được build với `VITE_USE_MOCK=false` và gọi `/api` qua Nginx. Spring dùng Flyway để áp dụng V1 và nạp seed V2 trên DB sạch. Có thể đổi cổng máy chủ bằng các biến `HMS_WEB_PORT`, `HMS_API_PORT` và `HMS_DB_PORT`. Compose chỉ mở các cổng trên loopback.
+Frontend Docker được build với `VITE_USE_MOCK=false` và gọi `/api` qua Nginx. Maven đưa các file trong `db/migration` vào classpath `db/migration` khi build; Dockerfile copy thư mục nguồn này cho Maven. Trên DB sạch, Flyway tạo schema V1, nạp seed V2 và thêm các cột hồ sơ nhân viên ở V3. DB đã có lịch sử Flyway hợp lệ đến V2 sẽ tự áp dụng V3 khi backend khởi động. Có thể đổi cổng máy chủ bằng các biến `HMS_WEB_PORT`, `HMS_API_PORT` và `HMS_DB_PORT`. Compose chỉ mở các cổng trên loopback.
 
 Để kiểm chứng một lượt trên DB sạch, dùng một tên Compose project riêng. Ví dụ dưới đây chạy bằng PowerShell từ thư mục gốc:
 
@@ -436,7 +435,7 @@ docker compose -p hms-ops-smoke down
 
 Compose cũ từng nạp V1 và V2 qua script khởi tạo PostgreSQL. Nếu backend đã tạo dòng `BASELINE` ở phiên bản `1`, chỉ đổi `HMS_FLYWAY_BASELINE_VERSION` sang `2` sẽ vẫn để Flyway đọc lịch sử cũ và thử chạy lại V2. Thực hiện các lệnh từ thư mục gốc với đúng tên Compose project đã tạo volume.
 
-**Tạo lại DB khi có thể bỏ dữ liệu.** `down --volumes` xóa volume dữ liệu của project. Bỏ biến `HMS_FLYWAY_BASELINE_VERSION` nếu đã đặt trước đó để Flyway chạy V1 và V2 trên DB sạch.
+**Tạo lại DB khi có thể bỏ dữ liệu.** `down --volumes` xóa volume dữ liệu của project. Bỏ biến `HMS_FLYWAY_BASELINE_VERSION` nếu đã đặt trước đó để Flyway chạy V1 đến V3 trên DB sạch.
 
 ```bash
 docker compose down --volumes
@@ -462,7 +461,7 @@ HMS_FLYWAY_BASELINE_VERSION=2 docker compose up --build --wait --wait-timeout 18
 docker compose exec -T postgres-db psql -U hms_user -d hms_db -c "SELECT version, type, success FROM public.flyway_schema_history ORDER BY installed_rank"
 ```
 
-Trên PowerShell, đặt `$env:HMS_FLYWAY_BASELINE_VERSION = '2'` trước khi chạy `docker compose up`. Sau khi stack healthy, xác nhận lịch sử có dòng `BASELINE` phiên bản `2` với `success = true` và kiểm tra dữ liệu cần giữ. Có thể bỏ biến môi trường sau khi Flyway đã ghi baseline mới.
+Trên PowerShell, đặt `$env:HMS_FLYWAY_BASELINE_VERSION = '2'` trước khi chạy `docker compose up`. Sau khi stack healthy, xác nhận lịch sử có dòng `BASELINE` phiên bản `2` và migration V3 đều có `success = true`, rồi kiểm tra dữ liệu cần giữ. Có thể bỏ biến môi trường sau khi Flyway đã ghi baseline mới.
 
 ### Doanh thu trên staging
 

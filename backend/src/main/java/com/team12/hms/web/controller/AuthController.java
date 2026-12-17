@@ -1,11 +1,15 @@
 package com.team12.hms.web.controller;
 
+import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.ValidationException;
 import com.team12.hms.application.port.in.AuthUseCase;
 import com.team12.hms.domain.auth.User;
 import com.team12.hms.web.dto.AuthDtos;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -51,8 +55,22 @@ public class AuthController {
 
     @PostMapping("/users")
     public ResponseEntity<AuthDtos.UserDto> createUser(@AuthenticationPrincipal User actor,
-                                                       @RequestBody AuthDtos.CreateUserRequest req) {
-        User user = authUseCase.createUser(actor.getId(), req.username(), req.role(), req.password());
+                                                       @Valid @RequestBody AuthDtos.CreateUserRequest req,
+                                                       BindingResult validation) {
+        if (validation.hasErrors()) {
+            String fields = validation.getFieldErrors().stream()
+                    .map(error -> switch (error.getField()) {
+                        case "fullName" -> "Họ tên";
+                        case "email" -> "Email";
+                        case "phone" -> "Số điện thoại";
+                        default -> error.getField();
+                    })
+                    .distinct()
+                    .collect(Collectors.joining(", "));
+            throw new ValidationException(ErrorCode.INVALID_USER_DATA, fields + " không hợp lệ.");
+        }
+        User user = authUseCase.createUser(actor.getId(), req.username(), req.role(), req.password(),
+                req.fullName(), req.email(), req.phone());
         return ResponseEntity.status(201).body(toDto(user));
     }
 
@@ -80,7 +98,9 @@ public class AuthController {
         return new AuthDtos.UserDto(
                 u.getId(),
                 u.getUsername(),
-                u.getFullName(),
+                u.getDisplayName(),
+                u.getEmail(),
+                u.getPhone(),
                 u.getRole() != null ? u.getRole().name() : "RECEPTIONIST",
                 u.isActive()
         );

@@ -101,7 +101,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEdit ? 'Chỉnh sửa nhân viên' : 'Thêm nhân viên mới'}
+      title={isEdit ? (useMockApi ? 'Chỉnh sửa nhân viên' : 'Chỉnh sửa vai trò nhân viên') : 'Thêm nhân viên mới'}
       badge={isEdit ? 'EDIT STAFF' : 'SCR-USR-01'}
       subtitle={isEdit ? `Cập nhật vai trò & quyền hạn cho ${userToEdit?.fullName}` : 'Tạo tài khoản phân quyền theo chuẩn RBAC'}
       maxWidth="500px"

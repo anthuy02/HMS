@@ -32,6 +32,38 @@ try {
   assert.ok(typeof token === 'string' && token.length > 0, 'Spring must issue a token');
   const headers = { Authorization: `Bearer ${token}` };
 
+  // Dữ liệu liên hệ có thể null; danh sách và modal vẫn hoạt động trên API thật.
+  const usernameWithoutContact = `smoke_${Date.now()}`;
+  const userWithoutContact = await page.request.post('/api/auth/users', {
+    headers,
+    data: { username: usernameWithoutContact, role: 'RECEPTIONIST', password: 'Hotel@2026' },
+  });
+  assert.equal(userWithoutContact.status(), 201, 'User without contact details must be created');
+  const userData = await userWithoutContact.json();
+  assert.equal(userData.fullName, usernameWithoutContact);
+  assert.equal(userData.email, null);
+  assert.equal(userData.phone, null);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Quản lý nhân viên' })).toBeVisible();
+  const search = page.getByPlaceholder('Tìm kiếm tên, email, vai trò...');
+  await search.fill(usernameWithoutContact);
+  const userRow = page.locator('tr').filter({ hasText: usernameWithoutContact });
+  await expect(userRow).toBeVisible();
+  await userRow.getByTitle('Chỉnh sửa vai trò nhân viên').click();
+  const userDialog = page.getByRole('dialog', { name: 'Chỉnh sửa vai trò nhân viên' });
+  await expect(userDialog).toBeVisible();
+  await userDialog.getByRole('button', { name: 'Lễ tân' }).click();
+  await userDialog.getByRole('option', { name: 'Quản lý' }).click();
+  const roleUpdate = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/auth/users/${userData.id}` && response.request().method() === 'PUT');
+  await userDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  const roleResponse = await roleUpdate;
+  assert.equal(roleResponse.status(), 200);
+  const updatedUser = await roleResponse.json();
+  assert.equal(updatedUser.role, 'MANAGER');
+  assert.equal(updatedUser.email, null);
+  assert.equal(updatedUser.phone, null);
+
   const malformedUser = await page.request.post('/api/auth/users', {
     headers: { ...headers, 'Content-Type': 'application/json' },
     data: '{',

@@ -4,7 +4,7 @@ import { mockHandlers } from '../../mocks/mockHandlers';
 import { LoginCredentials, AuthResponse, User } from '../../types/rbac.types';
 
 type ApiUser = Pick<User, 'id' | 'username' | 'fullName' | 'role'> &
-  Partial<Pick<User, 'email' | 'phone' | 'createdAt'>> & { active: boolean };
+  { email?: string | null; phone?: string | null; createdAt?: string | null; active: boolean };
 
 const toUser = ({ active, email, phone, createdAt, ...user }: ApiUser): User => ({
   ...user,
