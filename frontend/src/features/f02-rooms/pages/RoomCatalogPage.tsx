@@ -1,30 +1,44 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMockApi } from '../../../api/config';
 import { roomService } from '../../../api/services/room.service';
-import { Room, RoomStatus } from '../../../types/room.types';
+import { Room } from '../../../types/room.types';
 import { RoomFormModal } from '../components/RoomFormModal';
+import { RoomDiagramGrid } from '../components/RoomDiagramGrid';
+import { RoomTypePanel } from '../components/RoomTypePanel';
+import { RoomStatusBadge } from '../components/RoomStatusBadge';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { SearchInput, LuxurySelect, Pagination } from '../../../components/common/FormControls';
+import { SegmentedControl } from '../../../components/common/SegmentedControl';
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import {
+  canDeleteRoom,
+  canReturnToService,
+  canSetOutOfService,
+  formatRoomTypeLabel,
+  getErrorMessage,
+  getHttpStatus,
+  getRoomPermissions,
+  hasRoomRowMenuActions,
+  MAINTENANCE_REASON_MAX_LENGTH,
+} from '../roomPermissions';
 
-function roomTypeLabel(type: string) {
-  if (type === 'STANDARD') return 'Standard';
-  if (type === 'DELUXE') return 'Deluxe';
-  if (type === 'SUITE') return 'Suite';
-  return type;
-}
+type SectionTab = 'rooms' | 'room-types';
+type RoomViewMode = 'list' | 'diagram';
 
 export const RoomCatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { notify } = useNotification();
   const currentRole = user?.role ?? 'RECEPTIONIST';
-  const canManageRooms = currentRole === 'ADMIN' || currentRole === 'MANAGER';
+  const permissions = getRoomPermissions(currentRole);
+
+  // Active section & view mode
+  const [activeTab, setActiveTab] = useState<SectionTab>('rooms');
+  const [viewMode, setViewMode] = useState<RoomViewMode>('list');
 
   // Filters & Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -36,32 +50,84 @@ export const RoomCatalogPage: React.FC = () => {
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [activeMenuRoomId, setActiveMenuRoomId] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; openUp: boolean }>({ top: 0, left: 0, openUp: false });
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; openUp: boolean }>({
+    top: 0,
+    left: 0,
+    openUp: false,
+  });
   const menuPopoverRef = useRef<HTMLDivElement>(null);
+  const activeMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // Maintenance modal state
   const [maintenanceRoom, setMaintenanceRoom] = useState<Room | null>(null);
   const [maintenanceReason, setMaintenanceReason] = useState('');
+  const [maintenanceError, setMaintenanceError] = useState('');
+  const [maintenanceSubmitting, setMaintenanceSubmitting] = useState(false);
+
+  // Return to service confirm state
   const [returnTargetRoom, setReturnTargetRoom] = useState<Room | null>(null);
+  const [returnError, setReturnError] = useState('');
+  const [returning, setReturning] = useState(false);
+
+  // Delete room confirm state
+  const [deleteTargetRoom, setDeleteTargetRoom] = useState<Room | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  // Reset tab if role switches to one that cannot view room types
+  useEffect(() => {
+    if (!permissions.canViewRoomTypes && activeTab === 'room-types') {
+      setActiveTab('rooms');
+    }
+  }, [permissions.canViewRoomTypes, activeTab]);
 
   useEffect(() => {
     if (!activeMenuRoomId) return;
+    const closeMenu = () => {
+      activeMenuTriggerRef.current = null;
+      setActiveMenuRoomId(null);
+    };
     const handleOutside = (e: MouseEvent) => {
-      if (menuPopoverRef.current && !menuPopoverRef.current.contains(e.target as Node)) {
-        setActiveMenuRoomId(null);
+      const target = e.target as Node;
+      if (
+        menuPopoverRef.current &&
+        !menuPopoverRef.current.contains(target) &&
+        (!activeMenuTriggerRef.current || !activeMenuTriggerRef.current.contains(target))
+      ) {
+        closeMenu();
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveMenuRoomId(null);
+      if (e.key === 'Escape') closeMenu();
     };
-    const handleClose = () => setActiveMenuRoomId(null);
+    const handleScroll = () => {
+      const trigger = activeMenuTriggerRef.current;
+      if (!trigger || !trigger.isConnected) {
+        closeMenu();
+        return;
+      }
+      const rect = trigger.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        closeMenu();
+        return;
+      }
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 160 && rect.top > 160;
+      setMenuPos({
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        left: Math.min(rect.right, window.innerWidth - 12),
+        openUp,
+      });
+    };
     document.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('scroll', handleClose, true);
-    window.addEventListener('resize', handleClose);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', closeMenu);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('scroll', handleClose, true);
-      window.removeEventListener('resize', handleClose);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', closeMenu);
     };
   }, [activeMenuRoomId]);
 
@@ -71,21 +137,17 @@ export const RoomCatalogPage: React.FC = () => {
   });
 
   const allRooms = dbRooms;
-  const roomTypes = Array.from(new Set(allRooms.map((room) => room.type)));
+  const roomTypes = useMemo(() => Array.from(new Set(allRooms.map((room) => room.type))), [allRooms]);
 
   // Filtered rooms
   const filteredRooms = useMemo(() => {
     return allRooms.filter((r) => {
-      // Search
       const matchSearch =
         !searchTerm.trim() ||
         r.roomNumber.toLowerCase().includes(searchTerm.toLowerCase().trim()) ||
         r.type.toLowerCase().includes(searchTerm.toLowerCase().trim());
 
-      // Type filter
       const matchType = selectedType === 'ALL' || r.type === selectedType;
-
-      // Status filter
       const matchStatus = selectedStatus === 'ALL' || r.status === selectedStatus;
 
       return matchSearch && matchType && matchStatus;
@@ -95,10 +157,18 @@ export const RoomCatalogPage: React.FC = () => {
   // Pagination (9 items per page)
   const pageSize = 9;
   const totalPages = Math.ceil(filteredRooms.length / pageSize) || 1;
+  // Khi số phòng giảm (xóa, lọc), trang đang xem có thể vượt quá số trang: dùng trang cuối còn dữ liệu.
+  const safePage = Math.min(currentPage, totalPages);
+  useEffect(() => {
+    if (currentPage !== safePage) setCurrentPage(safePage);
+  }, [currentPage, safePage]);
   const pagedRooms = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safePage - 1) * pageSize;
     return filteredRooms.slice(start, start + pageSize);
-  }, [filteredRooms, currentPage]);
+  }, [filteredRooms, safePage]);
+
+  const tableColSpan =
+    3 + (permissions.canViewPrices ? 1 : 0) + (permissions.canManageRooms ? 1 : 0);
 
   const handleOpenCreateModal = () => {
     setEditingRoom(null);
@@ -111,141 +181,136 @@ export const RoomCatalogPage: React.FC = () => {
     setActiveMenuRoomId(null);
   };
 
+  const handleOpenMaintenanceModal = (room: Room) => {
+    setMaintenanceRoom(room);
+    setMaintenanceReason('');
+    setMaintenanceError('');
+    setActiveMenuRoomId(null);
+  };
+
+  const handleOpenReturnModal = (room: Room) => {
+    setActiveMenuRoomId(null);
+    setReturnError('');
+    setReturnTargetRoom(room);
+  };
+
+  const handleOpenDeleteModal = (room: Room) => {
+    setActiveMenuRoomId(null);
+    setDeleteError('');
+    setDeleteTargetRoom(room);
+  };
+
+  const trimmedMaintenanceReason = maintenanceReason.trim();
+  const trimmedMaintenanceLength = trimmedMaintenanceReason.length;
+
   const handleSetOutOfService = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!maintenanceRoom) return;
+    if (!maintenanceRoom || maintenanceSubmitting) return;
+    setMaintenanceError('');
+
+    if (trimmedMaintenanceLength === 0) {
+      setMaintenanceError('Vui lòng nhập lý do bảo trì (không được để trống hoặc chỉ chứa khoảng trắng).');
+      return;
+    }
+    if (trimmedMaintenanceLength > MAINTENANCE_REASON_MAX_LENGTH) {
+      setMaintenanceError(
+        `Lý do bảo trì không được vượt quá ${MAINTENANCE_REASON_MAX_LENGTH} ký tự (hiện tại: ${trimmedMaintenanceLength} ký tự).`
+      );
+      return;
+    }
+
+    setMaintenanceSubmitting(true);
     try {
       const rn = maintenanceRoom.roomNumber;
-      await roomService.setOutOfService(maintenanceRoom.id, maintenanceReason, currentRole);
+      await roomService.setOutOfService(maintenanceRoom.id, trimmedMaintenanceReason, currentRole);
       setMaintenanceRoom(null);
       setMaintenanceReason('');
+      setMaintenanceError('');
       setActiveMenuRoomId(null);
-      queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      void queryClient.invalidateQueries({ queryKey: ['rooms'] });
       notify({
         title: 'Đã chuyển sang bảo trì',
         message: `Phòng ${rn} đã tạm ngưng phục vụ (OUT_OF_SERVICE).`,
         type: 'warning',
         addToCenter: true,
       });
-    } catch (err: any) {
-      notify({ title: 'Lỗi khi đặt bảo trì', message: err.message || 'Không thể khóa bảo trì phòng.', type: 'error' });
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, 'Không thể khóa bảo trì phòng.');
+      setMaintenanceError(msg);
+      notify({ title: 'Lỗi khi đặt bảo trì', message: msg, type: 'error' });
+      if (getHttpStatus(err) === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      }
+    } finally {
+      setMaintenanceSubmitting(false);
     }
   };
 
-  const handleReturnToService = (room: Room) => {
-    setActiveMenuRoomId(null);
-    setReturnTargetRoom(room);
-  };
-
   const handleConfirmReturnToService = async () => {
-    if (!returnTargetRoom) return;
+    if (!returnTargetRoom || returning) return;
+    setReturning(true);
+    setReturnError('');
     try {
       const rn = returnTargetRoom.roomNumber;
       await roomService.returnToService(returnTargetRoom.id, currentRole);
       setReturnTargetRoom(null);
-      queryClient.invalidateQueries({ queryKey: ['rooms'] });
-      notify({ title: 'Đã mở lại phòng', message: `Phòng ${rn} đã sẵn sàng đón khách.`, type: 'success' });
-    } catch (err: any) {
-      notify({ title: 'Lỗi khi mở lại phòng', message: err.message || 'Không thể mở lại phòng.', type: 'error' });
+      void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      notify({
+        title: 'Đã mở lại phòng',
+        message: `Phòng ${rn} đã sẵn sàng đón khách.`,
+        type: 'success',
+      });
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, 'Không thể mở lại phòng.');
+      setReturnError(msg);
+      notify({ title: 'Lỗi khi mở lại phòng', message: msg, type: 'error' });
+      if (getHttpStatus(err) === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      }
+    } finally {
+      setReturning(false);
     }
   };
 
-  const renderStatusBadge = (status: RoomStatus) => {
-    switch (status) {
-      case 'AVAILABLE':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '4px 14px',
-              backgroundColor: '#dcfce7',
-              color: '#15803d',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-          >
-            Trống
-          </span>
-        );
-      case 'OCCUPIED':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '4px 14px',
-              backgroundColor: '#e0f2fe',
-              color: '#0284c7',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-          >
-            Đang sử dụng
-          </span>
-        );
-      case 'CLEANING':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '4px 14px',
-              backgroundColor: '#fef3c7',
-              color: '#b45309',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-          >
-            Đang dọn dẹp
-          </span>
-        );
-      case 'RESERVED':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '4px 14px',
-              backgroundColor: '#ede9fe',
-              color: '#7c3aed',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-          >
-            Đã giữ chỗ
-          </span>
-        );
-      case 'OUT_OF_SERVICE':
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              padding: '4px 14px',
-              backgroundColor: '#fee2e2',
-              color: '#b91c1c',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-          >
-            Bảo trì
-          </span>
-        );
-      default:
-        return <span>{status}</span>;
+  const handleConfirmDeleteRoom = async () => {
+    if (!deleteTargetRoom || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      const rn = deleteTargetRoom.roomNumber;
+      await roomService.deleteRoom(deleteTargetRoom.id, currentRole);
+      setDeleteTargetRoom(null);
+      void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      notify({
+        title: 'Đã xóa phòng',
+        message: `Đã xóa Phòng ${rn} khỏi hệ thống.`,
+        type: 'success',
+      });
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, 'Không thể xóa phòng.');
+      setDeleteError(msg);
+      notify({ title: 'Lỗi khi xóa phòng', message: msg, type: 'error' });
+      if (getHttpStatus(err) === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      }
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       {/* Page Title & Add Button */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          marginBottom: '20px',
+          gap: '16px',
+          flexWrap: 'wrap',
+        }}
+      >
         <div>
           <h1
             style={{
@@ -272,377 +337,556 @@ export const RoomCatalogPage: React.FC = () => {
           </p>
         </div>
 
-        {canManageRooms && <button
-          onClick={handleOpenCreateModal}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 20px',
-            backgroundColor: '#482e24',
-            color: '#f8f5ec',
-            border: 'none',
-            borderRadius: '8px',
-            fontWeight: 600,
-            fontSize: '13.5px',
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(72, 46, 36, 0.2)',
-            transition: 'background-color 0.15s ease',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#362118')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#482e24')}
-        >
-          <span style={{ fontSize: '16px', lineHeight: 1 }}>+</span>
-          <span>Thêm phòng</span>
-        </button>}
+        {activeTab === 'rooms' && permissions.canManageRooms && (
+          <button
+            type="button"
+            onClick={handleOpenCreateModal}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 20px',
+              backgroundColor: '#482e24',
+              color: '#f8f5ec',
+              border: 'none',
+              borderRadius: '8px',
+              fontWeight: 600,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(72, 46, 36, 0.2)',
+              transition: 'background-color 0.15s ease',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#362118')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#482e24')}
+          >
+            <span style={{ fontSize: '16px', lineHeight: 1 }}>+</span>
+            <span>Thêm phòng</span>
+          </button>
+        )}
       </div>
 
-      {/* Filter and Search Bar */}
-      <div
-        className="hms-fade-up"
-        style={{
-          display: 'flex',
-          gap: '14px',
-          alignItems: 'center',
-          marginBottom: '20px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <SearchInput
-          value={searchTerm}
-          onChange={(val) => {
-            setSearchTerm(val);
-            setCurrentPage(1);
-          }}
-          placeholder="Tìm kiếm số phòng, loại phòng..."
-        />
+      {/* Section Tabs (Rooms / Room Types) */}
+      {permissions.canViewRoomTypes && (
+        <div style={{ marginBottom: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <SegmentedControl<SectionTab>
+            label="Khu vực quản lý phòng"
+            options={[
+              { value: 'rooms', label: 'Phòng' },
+              { value: 'room-types', label: 'Loại phòng' },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
+        </div>
+      )}
 
-        <LuxurySelect
-          variant="filter"
-          value={selectedType}
-          onChange={(e) => {
-            setSelectedType(e.target.value);
-            setCurrentPage(1);
-          }}
-          containerStyle={{ minWidth: '190px' }}
-          options={[
-            { value: 'ALL', label: 'Tất cả loại phòng' },
-            ...roomTypes.map((type) => ({ value: type, label: roomTypeLabel(type) })),
-          ]}
-        />
+      {activeTab === 'room-types' && permissions.canViewRoomTypes ? (
+        <RoomTypePanel />
+      ) : (
+        <>
+          {/* Filter, Search Bar & View Switcher */}
+          <div
+            className="hms-fade-up"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              gap: '14px',
+              alignItems: 'center',
+              marginBottom: '20px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap', flex: 1 }}>
+              <SearchInput
+                value={searchTerm}
+                onChange={(val) => {
+                  setSearchTerm(val);
+                  setCurrentPage(1);
+                }}
+                placeholder="Tìm kiếm số phòng, loại phòng..."
+              />
 
-        <LuxurySelect
-          variant="filter"
-          value={selectedStatus}
-          onChange={(e) => {
-            setSelectedStatus(e.target.value);
-            setCurrentPage(1);
-          }}
-          containerStyle={{ minWidth: '210px' }}
-          options={[
-            { value: 'ALL', label: 'Tất cả trạng thái' },
-            { value: 'AVAILABLE', label: 'Trống' },
-            { value: 'OCCUPIED', label: 'Đang sử dụng' },
-            { value: 'CLEANING', label: 'Đang dọn dẹp' },
-            { value: 'RESERVED', label: 'Đã giữ chỗ' },
-            { value: 'OUT_OF_SERVICE', label: 'Bảo trì' },
-          ]}
-        />
-      </div>
+              <LuxurySelect
+                variant="filter"
+                value={selectedType}
+                onChange={(e) => {
+                  setSelectedType(e.target.value);
+                  setCurrentPage(1);
+                }}
+                containerStyle={{ minWidth: '190px' }}
+                options={[
+                  { value: 'ALL', label: 'Tất cả loại phòng' },
+                  ...roomTypes.map((type) => ({ value: type, label: formatRoomTypeLabel(type) })),
+                ]}
+              />
 
-      {/* Main Table Card */}
-      <div
-        className="hms-fade-up"
-        style={{
-          animationDelay: '100ms',
-          backgroundColor: '#ffffff',
-          borderRadius: '16px',
-          boxShadow: '0 4px 20px rgba(72, 46, 36, 0.04)',
-          border: '1px solid #ebd9c8',
-          overflow: 'hidden',
-        }}
-      >
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#ede6da' }}>
-              <th
+              <LuxurySelect
+                variant="filter"
+                value={selectedStatus}
+                onChange={(e) => {
+                  setSelectedStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
+                containerStyle={{ minWidth: '210px' }}
+                options={[
+                  { value: 'ALL', label: 'Tất cả trạng thái' },
+                  { value: 'AVAILABLE', label: 'Trống' },
+                  { value: 'RESERVED', label: 'Đã giữ chỗ' },
+                  { value: 'OCCUPIED', label: 'Đang sử dụng' },
+                  { value: 'CLEANING', label: 'Đang dọn dẹp' },
+                  { value: 'OUT_OF_SERVICE', label: 'Bảo trì' },
+                ]}
+              />
+            </div>
+
+            <SegmentedControl<RoomViewMode>
+              label="Chế độ hiển thị phòng"
+              options={[
+                { value: 'list', label: 'Danh sách' },
+                { value: 'diagram', label: 'Sơ đồ' },
+              ]}
+              value={viewMode}
+              onChange={setViewMode}
+            />
+          </div>
+
+          {viewMode === 'diagram' ? (
+            isLoading ? (
+              <div
                 style={{
-                  padding: '14px 24px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '22%',
+                  backgroundColor: '#ffffff',
+                  borderRadius: '16px',
+                  border: '1px solid #ebd9c8',
+                  padding: '40px',
+                  textAlign: 'center',
+                  color: '#8c7e74',
                 }}
               >
-                SỐ PHÒNG
-              </th>
-              <th
-                style={{
-                  padding: '14px 20px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '20%',
-                }}
-              >
-                LOẠI PHÒNG
-              </th>
-              <th
-                style={{
-                  padding: '14px 20px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '22%',
-                }}
-              >
-                GIÁ (VNĐ/ĐÊM)
-              </th>
-              <th
-                style={{
-                  padding: '14px 20px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '22%',
-                }}
-              >
-                TRẠNG THÁI
-              </th>
-              <th
-                style={{
-                  padding: '14px 24px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  textAlign: 'right',
-                  width: '14%',
-                }}
-              >
-                THAO TÁC
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
-                  Đang tải danh sách phòng...
-                </td>
-              </tr>
+                Đang tải sơ đồ phòng...
+              </div>
             ) : isError ? (
-              <tr>
-                <td colSpan={5} style={{ padding: '24px', textAlign: 'center' }}>
-                  <p role="alert">{error.message}</p>
-                  <Button variant="secondary" onClick={() => void refetch()}>Thử lại</Button>
-                </td>
-              </tr>
-            ) : pagedRooms.length === 0 ? (
-              <tr>
-                <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
-                  {allRooms.length ? 'Không tìm thấy phòng phù hợp với điều kiện tìm kiếm.' : 'Chưa có phòng.'}
-                </td>
-              </tr>
+              <div
+                style={{
+                  backgroundColor: '#ffffff',
+                  borderRadius: '16px',
+                  border: '1px solid #ebd9c8',
+                  padding: '24px',
+                  textAlign: 'center',
+                }}
+              >
+                <p role="alert">{getErrorMessage(error, 'Không thể tải danh sách phòng.')}</p>
+                <Button variant="secondary" onClick={() => void refetch()}>
+                  Thử lại
+                </Button>
+              </div>
             ) : (
-              pagedRooms.map((room, rowIdx) => {
-                return (
-                  <tr
-                    key={room.id}
-                    className="hms-row-animate"
-                    style={{
-                      animationDelay: `${rowIdx * 40}ms`,
-                      borderBottom: '1px solid #f2ece3',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#ffffff')}
-                  >
-                    {/* Room Number (Image removed per request) */}
-                    <td style={{ padding: '14px 24px' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <span style={{ fontSize: '15px', fontWeight: 700, color: '#362118' }}>
-                          Phòng {room.roomNumber}
-                        </span>
-                        <span style={{ fontSize: '11.5px', color: '#8c7a6b' }}>
-                          {room.floor > 0 && <>Tầng {room.floor} &bull; </>}
-                          {room.maxCapacity > 0 && <>Tối đa {room.maxCapacity} khách</>}
-                        </span>
-                      </div>
-                    </td>
+              <RoomDiagramGrid
+                rooms={filteredRooms}
+                permissions={permissions}
+                onEditRoom={handleOpenEditModal}
+                onSetOutOfService={handleOpenMaintenanceModal}
+                onReturnToService={handleOpenReturnModal}
+                onDeleteRoom={handleOpenDeleteModal}
+              />
+            )
+          ) : (
+            /* Main Table Card */
+            <div
+              className="hms-fade-up"
+              style={{
+                animationDelay: '100ms',
+                backgroundColor: '#ffffff',
+                borderRadius: '16px',
+                boxShadow: '0 4px 20px rgba(72, 46, 36, 0.04)',
+                border: '1px solid #ebd9c8',
+                overflow: 'hidden',
+              }}
+            >
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#ede6da' }}>
+                    <th
+                      style={{
+                        padding: '14px 24px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#6d5b52',
+                        letterSpacing: '0.5px',
+                        width: '22%',
+                      }}
+                    >
+                      SỐ PHÒNG
+                    </th>
+                    <th
+                      style={{
+                        padding: '14px 20px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#6d5b52',
+                        letterSpacing: '0.5px',
+                        width: '20%',
+                      }}
+                    >
+                      LOẠI PHÒNG
+                    </th>
+                    {permissions.canViewPrices && (
+                      <th
+                        style={{
+                          padding: '14px 20px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: '#6d5b52',
+                          letterSpacing: '0.5px',
+                          width: '22%',
+                        }}
+                      >
+                        GIÁ (VNĐ/ĐÊM)
+                      </th>
+                    )}
+                    <th
+                      style={{
+                        padding: '14px 20px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#6d5b52',
+                        letterSpacing: '0.5px',
+                        width: '22%',
+                      }}
+                    >
+                      TRẠNG THÁI
+                    </th>
+                    {permissions.canManageRooms && (
+                      <th
+                        style={{
+                          padding: '14px 24px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: '#6d5b52',
+                          letterSpacing: '0.5px',
+                          textAlign: 'right',
+                          width: '14%',
+                        }}
+                      >
+                        THAO TÁC
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {isLoading ? (
+                    <tr>
+                      <td
+                        colSpan={tableColSpan}
+                        style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}
+                      >
+                        Đang tải danh sách phòng...
+                      </td>
+                    </tr>
+                  ) : isError ? (
+                    <tr>
+                      <td colSpan={tableColSpan} style={{ padding: '24px', textAlign: 'center' }}>
+                        <p role="alert">{getErrorMessage(error, 'Không thể tải danh sách phòng.')}</p>
+                        <Button variant="secondary" onClick={() => void refetch()}>
+                          Thử lại
+                        </Button>
+                      </td>
+                    </tr>
+                  ) : pagedRooms.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={tableColSpan}
+                        style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}
+                      >
+                        {allRooms.length
+                          ? 'Không tìm thấy phòng phù hợp với điều kiện tìm kiếm.'
+                          : 'Chưa có phòng.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedRooms.map((room, rowIdx) => (
+                      <tr
+                        key={room.id}
+                        className="hms-row-animate"
+                        style={{
+                          animationDelay: `${rowIdx * 40}ms`,
+                          borderBottom: '1px solid #f2ece3',
+                          transition: 'background-color 0.15s ease',
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
+                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#ffffff')}
+                      >
+                        <td style={{ padding: '14px 24px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                            <span style={{ fontSize: '15px', fontWeight: 700, color: '#362118' }}>
+                              Phòng {room.roomNumber}
+                            </span>
+                            <span style={{ fontSize: '11.5px', color: '#8c7a6b' }}>
+                              {room.floor > 0 && <>Tầng {room.floor} &bull; </>}
+                              {room.maxCapacity > 0 && <>Tối đa {room.maxCapacity} khách</>}
+                            </span>
+                          </div>
+                        </td>
 
-                    {/* Room Type */}
-                    <td style={{ padding: '14px 20px', fontSize: '14px', color: '#482e24', fontWeight: 500 }}>
-                      {roomTypeLabel(room.type)}
-                    </td>
-
-                    {/* Price */}
-                    <td style={{ padding: '14px 20px', fontSize: '14px', color: '#362118', fontWeight: 600 }}>
-                      {room.pricePerNight > 0 ? room.pricePerNight.toLocaleString('vi-VN') : '—'}
-                    </td>
-
-                    {/* Status */}
-                    <td style={{ padding: '14px 20px' }}>
-                      {renderStatusBadge(room.status)}
-                    </td>
-
-                    {/* Actions */}
-                    <td style={{ padding: '14px 24px', textAlign: 'right' }}>
-                      {canManageRooms && <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
-                        {/* Edit Button */}
-                        {useMockApi && <button
-                          onClick={() => handleOpenEditModal(room)}
-                          title="Chỉnh sửa thông tin phòng"
+                        <td
                           style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#6d5b52',
-                            cursor: 'pointer',
-                            padding: '6px',
-                            borderRadius: '4px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
+                            padding: '14px 20px',
+                            fontSize: '14px',
+                            color: '#482e24',
+                            fontWeight: 500,
                           }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#ede5d8')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                         >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                          </svg>
-                        </button>}
+                          {formatRoomTypeLabel(room.type)}
+                        </td>
 
-                        {/* More Options Button */}
-                        {(room.status === 'AVAILABLE' || room.status === 'CLEANING' || room.status === 'OUT_OF_SERVICE') && <button
-                          onClick={(e) => {
-                            if (activeMenuRoomId === room.id) {
-                              setActiveMenuRoomId(null);
-                              return;
-                            }
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const spaceBelow = window.innerHeight - rect.bottom;
-                            const openUp = spaceBelow < 140 && rect.top > 140;
-                            setMenuPos({
-                              top: openUp ? rect.top - 6 : rect.bottom + 6,
-                              left: Math.min(rect.right, window.innerWidth - 12),
-                              openUp,
-                            });
-                            setActiveMenuRoomId(room.id);
-                          }}
-                          title="Tùy chọn trạng thái phòng"
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#6d5b52',
-                            cursor: 'pointer',
-                            padding: '6px',
-                            borderRadius: '4px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#ede5d8')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                        >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="12" cy="5" r="1.5"></circle>
-                            <circle cx="12" cy="12" r="1.5"></circle>
-                            <circle cx="12" cy="19" r="1.5"></circle>
-                          </svg>
-                        </button>}
+                        {permissions.canViewPrices && (
+                          <td
+                            style={{
+                              padding: '14px 20px',
+                              fontSize: '14px',
+                              color: '#362118',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {room.pricePerNight > 0 ? room.pricePerNight.toLocaleString('vi-VN') : '—'}
+                          </td>
+                        )}
 
-                        {/* Portal Dropdown Menu (never clipped or overlapped by rows) */}
-                        {activeMenuRoomId === room.id &&
-                          createPortal(
+                        <td style={{ padding: '14px 20px' }}>
+                          <RoomStatusBadge status={room.status} />
+                        </td>
+
+                        {permissions.canManageRooms && (
+                          <td style={{ padding: '14px 24px', textAlign: 'right' }}>
                             <div
-                              ref={menuPopoverRef}
-                              className="hms-fade-in"
                               style={{
-                                position: 'fixed',
-                                top: `${menuPos.top}px`,
-                                left: `${menuPos.left}px`,
-                                transform: menuPos.openUp ? 'translate(-100%, -100%)' : 'translateX(-100%)',
-                                backgroundColor: '#ffffff',
-                                border: '1px solid #ebd9c8',
-                                borderRadius: '10px',
-                                boxShadow: '0 14px 32px rgba(48, 25, 16, 0.16)',
-                                padding: '6px',
-                                zIndex: 2500,
-                                minWidth: '190px',
-                                textAlign: 'left',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                position: 'relative',
                               }}
                             >
-                              {room.status !== 'OUT_OF_SERVICE' ? (
+                              {/* Edit Button (all statuses, both mock & real API) */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditModal(room)}
+                                title="Chỉnh sửa thông tin phòng"
+                                aria-label={`Chỉnh sửa phòng ${room.roomNumber}`}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  color: '#6d5b52',
+                                  cursor: 'pointer',
+                                  padding: '6px',
+                                  borderRadius: '4px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                                onMouseEnter={(e) =>
+                                  (e.currentTarget.style.backgroundColor = '#ede5d8')
+                                }
+                                onMouseLeave={(e) =>
+                                  (e.currentTarget.style.backgroundColor = 'transparent')
+                                }
+                              >
+                                <svg
+                                  width="16"
+                                  height="16"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+                                </svg>
+                              </button>
+
+                              {/* More Options Button */}
+                              {hasRoomRowMenuActions(room.status) && (
                                 <button
-                                  onClick={() => {
-                                    setMaintenanceRoom(room);
-                                    setActiveMenuRoomId(null);
+                                  type="button"
+                                  onClick={(e) => {
+                                    if (activeMenuRoomId === room.id) {
+                                      activeMenuTriggerRef.current = null;
+                                      setActiveMenuRoomId(null);
+                                      return;
+                                    }
+                                    activeMenuTriggerRef.current = e.currentTarget;
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    const spaceBelow = window.innerHeight - rect.bottom;
+                                    const openUp = spaceBelow < 160 && rect.top > 160;
+                                    setMenuPos({
+                                      top: openUp ? rect.top - 6 : rect.bottom + 6,
+                                      left: Math.min(rect.right, window.innerWidth - 12),
+                                      openUp,
+                                    });
+                                    setActiveMenuRoomId(room.id);
                                   }}
+                                  title="Tùy chọn trạng thái phòng"
                                   style={{
-                                    width: '100%',
-                                    padding: '8px 12px',
                                     background: 'none',
                                     border: 'none',
-                                    borderRadius: '6px',
-                                    fontSize: '13px',
-                                    color: '#ba1a1a',
-                                    fontWeight: 600,
-                                    textAlign: 'left',
+                                    color: '#6d5b52',
                                     cursor: 'pointer',
+                                    padding: '6px',
+                                    borderRadius: '4px',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
                                   }}
-                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fef2f2')}
-                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                  onMouseEnter={(e) =>
+                                    (e.currentTarget.style.backgroundColor = '#ede5d8')
+                                  }
+                                  onMouseLeave={(e) =>
+                                    (e.currentTarget.style.backgroundColor = 'transparent')
+                                  }
                                 >
-                                  Đặt bảo trì
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => handleReturnToService(room)}
-                                  style={{
-                                    width: '100%',
-                                    padding: '8px 12px',
-                                    background: 'none',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    fontSize: '13px',
-                                    color: '#15803d',
-                                    fontWeight: 600,
-                                    textAlign: 'left',
-                                    cursor: 'pointer',
-                                  }}
-                                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f0fdf4')}
-                                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                                >
-                                  Mở lại phòng
+                                  <svg
+                                    width="16"
+                                    height="16"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <circle cx="12" cy="5" r="1.5"></circle>
+                                    <circle cx="12" cy="12" r="1.5"></circle>
+                                    <circle cx="12" cy="19" r="1.5"></circle>
+                                  </svg>
                                 </button>
                               )}
 
-                            </div>,
-                            document.body
-                          )}
-                      </div>}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                              {/* Portal Dropdown Menu */}
+                              {activeMenuRoomId === room.id &&
+                                createPortal(
+                                  <div
+                                    ref={menuPopoverRef}
+                                    className="hms-fade-in"
+                                    style={{
+                                      position: 'fixed',
+                                      top: `${menuPos.top}px`,
+                                      left: `${menuPos.left}px`,
+                                      transform: menuPos.openUp
+                                        ? 'translate(-100%, -100%)'
+                                        : 'translateX(-100%)',
+                                      backgroundColor: '#ffffff',
+                                      border: '1px solid #ebd9c8',
+                                      borderRadius: '10px',
+                                      boxShadow: '0 14px 32px rgba(48, 25, 16, 0.16)',
+                                      padding: '6px',
+                                      zIndex: 2500,
+                                      minWidth: '190px',
+                                      textAlign: 'left',
+                                    }}
+                                  >
+                                    {canSetOutOfService(room.status) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenMaintenanceModal(room)}
+                                        style={{
+                                          width: '100%',
+                                          padding: '8px 12px',
+                                          background: 'none',
+                                          border: 'none',
+                                          borderRadius: '6px',
+                                          fontSize: '13px',
+                                          color: '#ba1a1a',
+                                          fontWeight: 600,
+                                          textAlign: 'left',
+                                          cursor: 'pointer',
+                                        }}
+                                        onMouseEnter={(e) =>
+                                          (e.currentTarget.style.backgroundColor = '#fef2f2')
+                                        }
+                                        onMouseLeave={(e) =>
+                                          (e.currentTarget.style.backgroundColor = 'transparent')
+                                        }
+                                      >
+                                        Đặt bảo trì
+                                      </button>
+                                    )}
 
-        {/* Synchronized Pagination Footer */}
-        <Pagination
-          currentPage={Math.min(currentPage, totalPages)}
-          totalItems={filteredRooms.length}
-          pageSize={pageSize}
-          itemLabel="phòng"
-          onPageChange={setCurrentPage}
-        />
-      </div>
+                                    {canReturnToService(room.status) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenReturnModal(room)}
+                                        style={{
+                                          width: '100%',
+                                          padding: '8px 12px',
+                                          background: 'none',
+                                          border: 'none',
+                                          borderRadius: '6px',
+                                          fontSize: '13px',
+                                          color: '#15803d',
+                                          fontWeight: 600,
+                                          textAlign: 'left',
+                                          cursor: 'pointer',
+                                        }}
+                                        onMouseEnter={(e) =>
+                                          (e.currentTarget.style.backgroundColor = '#f0fdf4')
+                                        }
+                                        onMouseLeave={(e) =>
+                                          (e.currentTarget.style.backgroundColor = 'transparent')
+                                        }
+                                      >
+                                        Mở lại phòng
+                                      </button>
+                                    )}
+
+                                    {canDeleteRoom(room.status) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenDeleteModal(room)}
+                                        style={{
+                                          width: '100%',
+                                          padding: '8px 12px',
+                                          background: 'none',
+                                          border: 'none',
+                                          borderRadius: '6px',
+                                          fontSize: '13px',
+                                          color: '#b91c1c',
+                                          fontWeight: 600,
+                                          textAlign: 'left',
+                                          cursor: 'pointer',
+                                        }}
+                                        onMouseEnter={(e) =>
+                                          (e.currentTarget.style.backgroundColor = '#fef2f2')
+                                        }
+                                        onMouseLeave={(e) =>
+                                          (e.currentTarget.style.backgroundColor = 'transparent')
+                                        }
+                                      >
+                                        Xóa phòng
+                                      </button>
+                                    )}
+                                  </div>,
+                                  document.body
+                                )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+
+              <Pagination
+                currentPage={safePage}
+                totalItems={filteredRooms.length}
+                pageSize={pageSize}
+                itemLabel="phòng"
+                onPageChange={setCurrentPage}
+              />
+            </div>
+          )}
+        </>
+      )}
 
       {/* Room Create / Edit Modal */}
       <RoomFormModal
@@ -655,7 +899,7 @@ export const RoomCatalogPage: React.FC = () => {
         onSuccess={() => {
           setIsFormModalOpen(false);
           setEditingRoom(null);
-          queryClient.invalidateQueries({ queryKey: ['rooms'] });
+          void queryClient.invalidateQueries({ queryKey: ['rooms'] });
         }}
       />
 
@@ -665,6 +909,7 @@ export const RoomCatalogPage: React.FC = () => {
         onClose={() => {
           setMaintenanceRoom(null);
           setMaintenanceReason('');
+          setMaintenanceError('');
         }}
         title={`Đặt phòng ${maintenanceRoom?.roomNumber || ''} bảo trì`}
         badge="BR-104"
@@ -675,43 +920,83 @@ export const RoomCatalogPage: React.FC = () => {
             <Button
               type="button"
               variant="outline"
+              disabled={maintenanceSubmitting}
               onClick={() => {
                 setMaintenanceRoom(null);
                 setMaintenanceReason('');
+                setMaintenanceError('');
               }}
             >
               Hủy
             </Button>
-            <Button type="submit" form="room-maintenance-form" variant="danger">
+            <Button
+              type="submit"
+              form="room-maintenance-form"
+              variant="danger"
+              isLoading={maintenanceSubmitting}
+              disabled={maintenanceSubmitting}
+            >
               Xác nhận bảo trì
             </Button>
           </>
         }
       >
-        <form id="room-maintenance-form" onSubmit={handleSetOutOfService}>
+        {maintenanceError && (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 14px',
+              backgroundColor: '#fef2f2',
+              color: '#ba1a1a',
+              borderRadius: '8px',
+              fontSize: '12.5px',
+              border: '1px solid #fecaca',
+              lineHeight: 1.45,
+            }}
+          >
+            {maintenanceError}
+          </div>
+        )}
+
+        <form id="room-maintenance-form" noValidate onSubmit={handleSetOutOfService}>
           <ModalSection title="Lý do tạm ngừng phục vụ">
             <textarea
-              required
+              name="maintenanceReason"
               rows={3}
-              maxLength={200}
               placeholder="Ví dụ: Sửa đường ống nước vệ sinh, bảo dưỡng điều hòa..."
+              aria-invalid={Boolean(maintenanceError) || undefined}
               value={maintenanceReason}
-              onChange={(e) => setMaintenanceReason(e.target.value)}
+              onChange={(e) => {
+                setMaintenanceReason(e.target.value);
+                if (maintenanceError) setMaintenanceError('');
+              }}
               style={{
                 width: '100%',
                 padding: '10px 12px',
                 borderRadius: '8px',
-                border: '1px solid #dfd5c5',
+                border:
+                  trimmedMaintenanceLength > MAINTENANCE_REASON_MAX_LENGTH
+                    ? '1px solid #ba1a1a'
+                    : '1px solid #dfd5c5',
                 backgroundColor: '#ffffff',
                 fontSize: '13px',
                 color: '#362118',
                 outline: 'none',
                 boxSizing: 'border-box',
-                resize: 'none',
+                resize: 'vertical',
               }}
             />
-            <div style={{ textAlign: 'right', fontSize: '11px', color: '#95785c', marginTop: '4px' }}>
-              {maintenanceReason.length}/200 ký tự
+            <div
+              style={{
+                textAlign: 'right',
+                fontSize: '11.5px',
+                color:
+                  trimmedMaintenanceLength > MAINTENANCE_REASON_MAX_LENGTH ? '#ba1a1a' : '#95785c',
+                marginTop: '4px',
+                fontWeight: trimmedMaintenanceLength > MAINTENANCE_REASON_MAX_LENGTH ? 600 : 400,
+              }}
+            >
+              {trimmedMaintenanceLength}/{MAINTENANCE_REASON_MAX_LENGTH} ký tự
             </div>
           </ModalSection>
         </form>
@@ -721,12 +1006,39 @@ export const RoomCatalogPage: React.FC = () => {
       <ConfirmModal
         isOpen={Boolean(returnTargetRoom)}
         title={`Mở lại Phòng ${returnTargetRoom?.roomNumber || ''}`}
-        message={`Xác nhận đưa phòng ${returnTargetRoom?.roomNumber || ''} trở lại hoạt động sẵn sàng?`}
+        message={
+          returnError
+            ? `Xác nhận đưa phòng ${returnTargetRoom?.roomNumber || ''} trở lại hoạt động sẵn sàng? Lỗi: ${returnError}`
+            : `Xác nhận đưa phòng ${returnTargetRoom?.roomNumber || ''} trở lại hoạt động sẵn sàng?`
+        }
         confirmText="Mở lại phòng"
-        onConfirm={handleConfirmReturnToService}
-        onCancel={() => setReturnTargetRoom(null)}
+        isLoading={returning}
+        onConfirm={() => void handleConfirmReturnToService()}
+        onCancel={() => {
+          setReturnTargetRoom(null);
+          setReturnError('');
+        }}
       />
 
+      {/* Confirm Delete Room Modal (BR-102) */}
+      <ConfirmModal
+        isOpen={Boolean(deleteTargetRoom)}
+        title={`Xóa Phòng ${deleteTargetRoom?.roomNumber || ''}`}
+        message={
+          deleteError
+            ? `Xác nhận xóa Phòng ${deleteTargetRoom?.roomNumber || ''}? Lỗi: ${deleteError}`
+            : `Xác nhận xóa Phòng ${deleteTargetRoom?.roomNumber || ''} khỏi hệ thống? Thao tác này không thể hoàn tác.`
+        }
+        badge="BR-102"
+        confirmText="Xóa phòng"
+        isDangerous
+        isLoading={deleting}
+        onConfirm={() => void handleConfirmDeleteRoom()}
+        onCancel={() => {
+          setDeleteTargetRoom(null);
+          setDeleteError('');
+        }}
+      />
     </div>
   );
 };

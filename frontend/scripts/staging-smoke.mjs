@@ -116,6 +116,71 @@ try {
   assert.equal((await maintenanceResult).status(), 200);
   await expect(row).toContainText('Bảo trì');
 
+  // FE-04 on BE-04: duplicate room number is case-insensitive (BR-100, 409) and keeps the dialog open.
+  await page.getByRole('button', { name: 'Thêm phòng' }).click();
+  const duplicateDialog = page.getByRole('dialog', { name: 'Thêm phòng mới' });
+  await duplicateDialog.getByPlaceholder('Ví dụ: 104, 203...').fill(roomNumber.toLowerCase());
+  const duplicateResult = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/rooms' && response.request().method() === 'POST');
+  await duplicateDialog.getByRole('button', { name: 'Tạo phòng mới' }).click();
+  assert.equal((await duplicateResult).status(), 409, 'Room numbers are unique ignoring case (BR-100)');
+  await expect(duplicateDialog.getByRole('alert')).toBeVisible();
+  await expect(duplicateDialog.getByPlaceholder('Ví dụ: 104, 203...')).toHaveValue(roomNumber.toLowerCase());
+  await duplicateDialog.getByRole('button', { name: 'Hủy' }).click();
+
+  // Edit sends only roomNumber and roomTypeId (BR-100), then delete goes through the confirm dialog (BR-102).
+  const renamedNumber = `${roomNumber}E`;
+  await page.getByRole('button', { name: `Chỉnh sửa phòng ${roomNumber}` }).click();
+  const editDialog = page.getByRole('dialog', { name: `Chỉnh sửa phòng ${roomNumber}` });
+  await editDialog.getByPlaceholder('Ví dụ: 104, 203...').fill(renamedNumber);
+  const editResult = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/rooms/${createdRoom.id}` && response.request().method() === 'PUT');
+  await editDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  const edited = await editResult;
+  assert.equal(edited.status(), 200, 'Room edit must succeed through the real API');
+  assert.deepEqual(Object.keys(JSON.parse(edited.request().postData() ?? '{}')).sort(), ['roomNumber', 'roomTypeId']);
+  const renamedRow = page.locator('tr').filter({ hasText: `Phòng ${renamedNumber}` });
+  await expect(renamedRow).toBeVisible();
+  await renamedRow.getByTitle('Tùy chọn trạng thái phòng').click();
+  await page.getByRole('button', { name: 'Xóa phòng', exact: true }).click();
+  const deleteDialog = page.getByRole('dialog', { name: `Xóa Phòng ${renamedNumber}` });
+  const deleteResult = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/rooms/${createdRoom.id}` && response.request().method() === 'DELETE');
+  await deleteDialog.getByRole('button', { name: 'Xóa phòng', exact: true }).click();
+  assert.equal((await deleteResult).status(), 204, 'An unused AVAILABLE room can be deleted (BR-102)');
+  await expect(renamedRow).toHaveCount(0);
+
+  // Admin edits a room type with the price locked; the unchanged price is accepted (BR-101).
+  await page.getByRole('button', { name: 'Loại phòng', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Thêm loại phòng/ })).toHaveCount(0);
+  const standardType = page.locator('tr').filter({ hasText: 'Standard' });
+  await standardType.first().getByRole('button', { name: 'Sửa', exact: true }).click();
+  const typeDialog = page.getByRole('dialog', { name: /Chỉnh sửa loại phòng/ });
+  await expect(typeDialog.locator('input[name="baseNightlyRate"]')).toBeDisabled();
+  const typeResult = page.waitForResponse((response) =>
+    /^\/api\/room-types\/[^/]+$/.test(new URL(response.url()).pathname) && response.request().method() === 'PUT');
+  await typeDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  assert.equal((await typeResult).status(), 200, 'Admin may save a room type without changing its price (BR-101)');
+  await expect(typeDialog).toBeHidden();
+
+  // BR-79: housekeeping sees room status; the real API answers 403 on /room-types, so type and price stay hidden.
+  const housekeeperContext = await browser.newContext({ baseURL });
+  const housekeeper = await housekeeperContext.newPage();
+  await housekeeper.goto('/login');
+  await housekeeper.locator('input[name="username"]').fill('donphong01');
+  await housekeeper.locator('input[type="password"]').fill('Hotel@2026');
+  await housekeeper.locator('button[type="submit"]').click();
+  await expect(housekeeper).not.toHaveURL(/\/login$/);
+  const housekeeperTypes = housekeeper.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/room-types');
+  await housekeeper.goto('/rooms');
+  assert.equal((await housekeeperTypes).status(), 403, 'Housekeeping must not read room types or prices (BR-79)');
+  const housekeeperRow = housekeeper.locator('tr').filter({ hasText: 'Phòng 101' });
+  await expect(housekeeperRow).toContainText('Chưa xác định');
+  await expect(housekeeper.locator('th', { hasText: 'GIÁ' })).toHaveCount(0);
+  await expect(housekeeper.getByTitle('Tùy chọn trạng thái phòng')).toHaveCount(0);
+  await housekeeperContext.close();
+
   // Front desk defaults to the Vietnam business date, independent of browser timezone.
   const receptionistContext = await browser.newContext({ baseURL, timezoneId: 'America/Los_Angeles' });
   const receptionist = await receptionistContext.newPage();
@@ -143,6 +208,13 @@ try {
   await booking.getByRole('button', { name: /Standard.*600\.000/ }).click();
   const standardOptions = booking.getByRole('option', { name: /standard/i });
   await expect(standardOptions).toHaveCount(1);
+  // A 403 on /room-types for any role other than housekeeping is shown as an error, not replaced by defaults.
+  await receptionist.unroute('**/api/room-types');
+  await receptionist.route('**/api/room-types', (route) =>
+    route.fulfill({ status: 403, json: { status: 403, error: 'Forbidden', code: 'ACCESS_DENIED', message: 'Bạn không có quyền xem loại phòng.' } }));
+  await receptionist.goto('/rooms');
+  await expect(receptionist.getByRole('alert')).toContainText('Bạn không có quyền xem loại phòng.');
+  await expect(receptionist.getByText('Chưa xác định')).toHaveCount(0);
   await receptionistContext.close();
 
   // BR-77: Admin is signed in but not allowed on reservations (front desk and management only),
@@ -174,7 +246,7 @@ try {
     headers: { Authorization: `Bearer ${receptionistToken}` },
   });
   assert.equal(afterLogout.status(), 401, 'Logout must revoke the token on the server');
-  console.log('PASS: Login, HTTP 400/405, room create/maintenance, Vietnam date, permission denial, simulated expiry and logout revocation.');
+  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry and logout revocation.');
 } finally {
   await browser.close();
 }

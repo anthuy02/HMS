@@ -1,5 +1,6 @@
 import {
   SEED_USERS,
+  SEED_ROOM_TYPES,
   SEED_ROOMS,
   SEED_CATALOG_ITEMS,
   SEED_VOUCHERS,
@@ -10,13 +11,14 @@ import {
   SEED_INVOICES,
 } from './seedData';
 import { User } from '../types/rbac.types';
-import { Room, CleaningTask } from '../types/room.types';
+import { Room, RoomTypeDto, CleaningTask } from '../types/room.types';
 import { Reservation } from '../types/reservation.types';
 import { Invoice } from '../types/billing.types';
 import { SystemConfig, Holiday, ServiceCatalogItem, Voucher } from '../types/systemConfig.types';
 
 const STORAGE_KEYS = {
   USERS: 'hms_mock_v12_users',
+  ROOM_TYPES: 'hms_mock_v12_room_types',
   ROOMS: 'hms_mock_v12_rooms',
   CATALOG: 'hms_mock_v12_catalog',
   VOUCHERS: 'hms_mock_v12_vouchers',
@@ -44,6 +46,18 @@ class MockDatabase {
   }
   saveUsers(users: (User & { password?: string })[]) {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  }
+
+  getRoomTypes(): RoomTypeDto[] {
+    const raw = localStorage.getItem(STORAGE_KEYS.ROOM_TYPES);
+    if (!raw) {
+      this.saveRoomTypes(SEED_ROOM_TYPES);
+      return SEED_ROOM_TYPES;
+    }
+    return JSON.parse(raw);
+  }
+  saveRoomTypes(roomTypes: RoomTypeDto[]) {
+    localStorage.setItem(STORAGE_KEYS.ROOM_TYPES, JSON.stringify(roomTypes));
   }
 
   getRooms(): Room[] {
@@ -110,6 +124,7 @@ class MockDatabase {
 
   reset() {
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(SEED_USERS));
+    localStorage.setItem(STORAGE_KEYS.ROOM_TYPES, JSON.stringify(SEED_ROOM_TYPES));
     localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(SEED_ROOMS));
     localStorage.setItem(STORAGE_KEYS.CATALOG, JSON.stringify(SEED_CATALOG_ITEMS));
     localStorage.setItem(STORAGE_KEYS.VOUCHERS, JSON.stringify(SEED_VOUCHERS));

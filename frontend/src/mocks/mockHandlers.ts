@@ -2,7 +2,7 @@ import { mockDb } from './mockDb';
 import { AuthError, ConflictError, DISABLED_MESSAGE, LOCK_MINUTES, lockedMessage } from '../api/authError';
 import { normalizePassword } from '../utils/passwordPolicy';
 import { User, LoginCredentials, AuthResponse, Role } from '../types/rbac.types';
-import { Room, RoomStatus, RoomType, CleaningTask } from '../types/room.types';
+import { Room, RoomStatus, RoomType, RoomTypeDto, RoomPayload, RoomTypePayload, CleaningTask } from '../types/room.types';
 import { Reservation, AvailabilityQuery, BookingType } from '../types/reservation.types';
 import { Invoice, InvoiceItem, PaymentRecord, PaymentMethod } from '../types/billing.types';
 import { SystemConfig, Holiday, ServiceCatalogItem, Voucher } from '../types/systemConfig.types';
@@ -14,6 +14,31 @@ import {
   calculateLateCheckOutFee,
 } from '../utils/dateValidation';
 import { calculateFullInvoice } from '../utils/invoiceCalculator';
+
+interface MockHttpError extends Error {
+  status: number;
+  response: { status: number };
+}
+
+function createMockHttpError(status: number, message: string): MockHttpError {
+  const err = new Error(message) as MockHttpError;
+  err.status = status;
+  err.response = { status };
+  return err;
+}
+
+function getStoredMockRole(): Role | null {
+  try {
+    const raw = localStorage.getItem('currentUser');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { role?: Role };
+    return parsed.role ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const ROOM_NUMBER_PATTERN = /^[A-Za-z0-9]{1,10}$/;
 
 export const mockHandlers = {
   // ==========================================
@@ -164,21 +189,51 @@ export const mockHandlers = {
   // [F02] Room Management (BR-65, BR-69, BR-100..104)
   // ==========================================
   getRooms: async (): Promise<Room[]> => {
-    return mockDb.getRooms();
+    const rooms = mockDb.getRooms();
+    const roomTypes = mockDb.getRoomTypes();
+    const byId = new Map(roomTypes.map((rt) => [rt.id, rt]));
+    const byName = new Map(roomTypes.map((rt) => [rt.name.toLowerCase(), rt]));
+    return rooms.map((room) => {
+      const matched =
+        (room.roomTypeId ? byId.get(room.roomTypeId) : undefined) ??
+        byName.get(room.type.toLowerCase());
+      if (!matched) return room;
+      return {
+        ...room,
+        roomTypeId: matched.id,
+        type: matched.name,
+        pricePerNight: matched.baseNightlyRate,
+        maxCapacity: matched.maxCapacity,
+      };
+    });
   },
 
-  createRoom: async (roomData: Omit<Room, 'id'>, userRole: Role = 'MANAGER'): Promise<Room> => {
+  createRoom: async (payload: RoomPayload, userRole: Role = 'MANAGER'): Promise<Room> => {
     if (userRole !== 'MANAGER' && userRole !== 'ADMIN') {
-      throw new Error('Quy tắc [BR-101]: Chỉ có MANAGER hoặc ADMIN mới có quyền tạo phòng mới.');
+      throw createMockHttpError(403, 'Chỉ Quản trị viên hoặc Quản lý mới có quyền tạo phòng mới.');
+    }
+    const roomNumber = (payload.roomNumber || '').trim();
+    if (!ROOM_NUMBER_PATTERN.test(roomNumber)) {
+      throw createMockHttpError(422, 'Số phòng phải dài từ 1 đến 10 ký tự chữ và số.');
+    }
+    const roomTypes = mockDb.getRoomTypes();
+    const roomType = roomTypes.find((rt) => rt.id === payload.roomTypeId);
+    if (!roomType) {
+      throw createMockHttpError(404, 'Không tìm thấy loại phòng được chọn.');
     }
     const rooms = mockDb.getRooms();
-    if (rooms.some((r) => r.roomNumber === roomData.roomNumber)) {
-      throw new Error(`Số phòng ${roomData.roomNumber} đã tồn tại trong hệ thống.`);
+    if (rooms.some((r) => r.roomNumber.toLowerCase() === roomNumber.toLowerCase())) {
+      throw createMockHttpError(409, `Số phòng ${roomNumber} đã tồn tại trong hệ thống.`);
     }
     const newRoom: Room = {
-      ...roomData,
-      id: `r-${roomData.roomNumber}-${Date.now()}`,
-      status: roomData.status || 'AVAILABLE',
+      id: `r-${roomNumber}-${Date.now()}`,
+      roomNumber,
+      roomTypeId: roomType.id,
+      floor: 0,
+      type: roomType.name,
+      pricePerNight: roomType.baseNightlyRate,
+      maxCapacity: roomType.maxCapacity,
+      status: 'AVAILABLE',
     };
     rooms.push(newRoom);
     mockDb.saveRooms(rooms);
@@ -187,23 +242,61 @@ export const mockHandlers = {
 
   updateRoom: async (
     roomId: string,
-    updateData: Partial<Room>,
+    payload: RoomPayload,
     userRole: Role
   ): Promise<Room> => {
-    if (updateData.status === 'CLEANING') {
-      throw new Error('Phòng chỉ chuyển sang dọn dẹp khi check-out thành công.');
+    if (userRole !== 'MANAGER' && userRole !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên hoặc Quản lý mới có quyền chỉnh sửa phòng.');
     }
-    if (updateData.pricePerNight !== undefined && userRole !== 'MANAGER' && userRole !== 'ADMIN') {
-      throw new Error('Chỉ có ADMIN hoặc MANAGER mới được quyền chỉnh sửa đơn giá phòng.');
+    const roomNumber = (payload.roomNumber || '').trim();
+    if (!ROOM_NUMBER_PATTERN.test(roomNumber)) {
+      throw createMockHttpError(422, 'Số phòng phải dài từ 1 đến 10 ký tự chữ và số.');
+    }
+    const roomTypes = mockDb.getRoomTypes();
+    const roomType = roomTypes.find((rt) => rt.id === payload.roomTypeId);
+    if (!roomType) {
+      throw createMockHttpError(404, 'Không tìm thấy loại phòng được chọn.');
     }
 
     const rooms = mockDb.getRooms();
     const index = rooms.findIndex((r) => r.id === roomId);
-    if (index === -1) throw new Error('Không tìm thấy phòng.');
+    if (index === -1) throw createMockHttpError(404, 'Không tìm thấy phòng.');
 
-    rooms[index] = { ...rooms[index], ...updateData };
+    if (rooms.some((r) => r.id !== roomId && r.roomNumber.toLowerCase() === roomNumber.toLowerCase())) {
+      throw createMockHttpError(409, `Số phòng ${roomNumber} đã tồn tại trong hệ thống.`);
+    }
+
+    rooms[index] = {
+      ...rooms[index],
+      roomNumber,
+      roomTypeId: roomType.id,
+      type: roomType.name,
+      pricePerNight: roomType.baseNightlyRate,
+      maxCapacity: roomType.maxCapacity,
+    };
     mockDb.saveRooms(rooms);
     return rooms[index];
+  },
+
+  deleteRoom: async (roomId: string, userRole: Role): Promise<void> => {
+    if (userRole !== 'MANAGER' && userRole !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên hoặc Quản lý mới có quyền xóa phòng.');
+    }
+    const rooms = mockDb.getRooms();
+    const index = rooms.findIndex((r) => r.id === roomId);
+    if (index === -1) throw createMockHttpError(404, 'Không tìm thấy phòng.');
+
+    const room = rooms[index];
+    if (room.status !== 'AVAILABLE') {
+      throw createMockHttpError(409, 'Chỉ có thể xóa phòng đang ở trạng thái Trống (AVAILABLE).');
+    }
+    const reservations = mockDb.getReservations();
+    if (reservations.some((res) => res.roomId === roomId)) {
+      throw createMockHttpError(409, 'Không thể xóa phòng đã từng có hoặc đang được gắn với đơn đặt phòng.');
+    }
+
+    rooms.splice(index, 1);
+    mockDb.saveRooms(rooms);
   },
 
   setOutOfService: async (
@@ -212,21 +305,21 @@ export const mockHandlers = {
     userRole: Role
   ): Promise<Room> => {
     if (userRole !== 'ADMIN' && userRole !== 'MANAGER') {
-      throw new Error('Quy tắc [BR-104]: Chỉ ADMIN và MANAGER mới có quyền đặt phòng bảo trì.');
+      throw createMockHttpError(403, 'Quy tắc [BR-104]: Chỉ ADMIN và MANAGER mới có quyền đặt phòng bảo trì.');
     }
 
     const trimmedReason = (reason || '').trim();
     if (!trimmedReason || trimmedReason.length > 200) {
-      throw new Error('Quy tắc [BR-104]: Bắt buộc nhập lý do bảo trì dài từ 1 đến 200 ký tự.');
+      throw createMockHttpError(422, 'Quy tắc [BR-104]: Bắt buộc nhập lý do bảo trì dài từ 1 đến 200 ký tự.');
     }
 
     const rooms = mockDb.getRooms();
     const room = rooms.find((r) => r.id === roomId);
-    if (!room) throw new Error('Phòng không tồn tại.');
+    if (!room) throw createMockHttpError(404, 'Phòng không tồn tại.');
 
     // BR-69: Chỉ từ AVAILABLE hoặc CLEANING
     if (room.status !== 'AVAILABLE' && room.status !== 'CLEANING') {
-      throw new Error(`Quy tắc [BR-69]: Không thể chuyển phòng sang OUT_OF_SERVICE khi đang ở trạng thái ${room.status}. Phải ở AVAILABLE hoặc CLEANING.`);
+      throw createMockHttpError(409, `Quy tắc [BR-69]: Không thể chuyển phòng sang OUT_OF_SERVICE khi đang ở trạng thái ${room.status}. Phải ở AVAILABLE hoặc CLEANING.`);
     }
 
     // BR-69 & BR-112: Hủy nhiệm vụ dọn phòng đang mở nếu có
@@ -246,15 +339,15 @@ export const mockHandlers = {
 
   returnToService: async (roomId: string, userRole: Role): Promise<Room> => {
     if (userRole !== 'ADMIN' && userRole !== 'MANAGER') {
-      throw new Error('Quy tắc [BR-104]: Chỉ ADMIN và MANAGER mới có quyền đưa phòng trở lại hoạt động.');
+      throw createMockHttpError(403, 'Quy tắc [BR-104]: Chỉ ADMIN và MANAGER mới có quyền đưa phòng trở lại hoạt động.');
     }
 
     const rooms = mockDb.getRooms();
     const room = rooms.find((r) => r.id === roomId);
-    if (!room) throw new Error('Phòng không tồn tại.');
+    if (!room) throw createMockHttpError(404, 'Phòng không tồn tại.');
 
     if (room.status !== 'OUT_OF_SERVICE') {
-      throw new Error('Phòng không ở trạng thái bảo trì.');
+      throw createMockHttpError(409, 'Phòng không ở trạng thái bảo trì.');
     }
 
     // BR-65: OUT_OF_SERVICE -> AVAILABLE
@@ -262,6 +355,116 @@ export const mockHandlers = {
     room.maintenanceReason = undefined;
     mockDb.saveRooms(rooms);
     return room;
+  },
+
+  getRoomTypes: async (userRole?: Role): Promise<RoomTypeDto[]> => {
+    const effectiveRole = userRole ?? getStoredMockRole();
+    if (effectiveRole === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem loại phòng và giá phòng.');
+    }
+    return mockDb.getRoomTypes();
+  },
+
+  createRoomType: async (payload: RoomTypePayload, userRole: Role): Promise<RoomTypeDto> => {
+    if (userRole !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản lý (MANAGER) mới có quyền tạo loại phòng mới.');
+    }
+    const name = (payload.name || '').trim();
+    if (!name) {
+      throw createMockHttpError(422, 'Tên loại phòng không được để trống.');
+    }
+    if (!Number.isInteger(payload.maxCapacity) || payload.maxCapacity < 1 || payload.maxCapacity > 6) {
+      throw createMockHttpError(422, 'Sức chứa tối đa phải là số nguyên từ 1 đến 6.');
+    }
+    if (!Number.isInteger(payload.baseNightlyRate) || payload.baseNightlyRate < 1 || payload.baseNightlyRate > 100000000) {
+      throw createMockHttpError(422, 'Đơn giá cơ bản phải là số nguyên từ 1 đến 100.000.000 đ.');
+    }
+
+    const roomTypes = mockDb.getRoomTypes();
+    if (roomTypes.some((rt) => rt.name.toLowerCase() === name.toLowerCase())) {
+      throw createMockHttpError(409, `Loại phòng '${name}' đã tồn tại.`);
+    }
+
+    const created: RoomTypeDto = {
+      id: `rt-${Date.now()}`,
+      name,
+      maxCapacity: payload.maxCapacity,
+      baseNightlyRate: payload.baseNightlyRate,
+    };
+    roomTypes.push(created);
+    mockDb.saveRoomTypes(roomTypes);
+    return created;
+  },
+
+  updateRoomType: async (id: string, payload: RoomTypePayload, userRole: Role): Promise<RoomTypeDto> => {
+    if (userRole !== 'ADMIN' && userRole !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên hoặc Quản lý mới có quyền sửa loại phòng.');
+    }
+    const roomTypes = mockDb.getRoomTypes();
+    const index = roomTypes.findIndex((rt) => rt.id === id);
+    if (index === -1) throw createMockHttpError(404, 'Không tìm thấy loại phòng.');
+
+    const existing = roomTypes[index];
+    if (userRole === 'ADMIN' && payload.baseNightlyRate !== existing.baseNightlyRate) {
+      throw createMockHttpError(403, 'Chỉ Quản lý (MANAGER) mới được phép thay đổi giá phòng.');
+    }
+
+    const name = (payload.name || '').trim();
+    if (!name) {
+      throw createMockHttpError(422, 'Tên loại phòng không được để trống.');
+    }
+    if (!Number.isInteger(payload.maxCapacity) || payload.maxCapacity < 1 || payload.maxCapacity > 6) {
+      throw createMockHttpError(422, 'Sức chứa tối đa phải là số nguyên từ 1 đến 6.');
+    }
+    if (!Number.isInteger(payload.baseNightlyRate) || payload.baseNightlyRate < 1 || payload.baseNightlyRate > 100000000) {
+      throw createMockHttpError(422, 'Đơn giá cơ bản phải là số nguyên từ 1 đến 100.000.000 đ.');
+    }
+    if (roomTypes.some((rt) => rt.id !== id && rt.name.toLowerCase() === name.toLowerCase())) {
+      throw createMockHttpError(409, `Loại phòng '${name}' đã tồn tại.`);
+    }
+
+    const updated: RoomTypeDto = {
+      ...existing,
+      name,
+      maxCapacity: payload.maxCapacity,
+      baseNightlyRate: payload.baseNightlyRate,
+    };
+    roomTypes[index] = updated;
+    mockDb.saveRoomTypes(roomTypes);
+
+    // Sync rooms referencing this room type
+    const rooms = mockDb.getRooms();
+    let changed = false;
+    rooms.forEach((r) => {
+      if (r.roomTypeId === id || r.type.toLowerCase() === existing.name.toLowerCase()) {
+        r.roomTypeId = id;
+        r.type = updated.name;
+        r.maxCapacity = updated.maxCapacity;
+        r.pricePerNight = updated.baseNightlyRate;
+        changed = true;
+      }
+    });
+    if (changed) mockDb.saveRooms(rooms);
+
+    return updated;
+  },
+
+  deleteRoomType: async (id: string, userRole: Role): Promise<void> => {
+    if (userRole !== 'ADMIN' && userRole !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên hoặc Quản lý mới có quyền xóa loại phòng.');
+    }
+    const roomTypes = mockDb.getRoomTypes();
+    const index = roomTypes.findIndex((rt) => rt.id === id);
+    if (index === -1) throw createMockHttpError(404, 'Không tìm thấy loại phòng.');
+
+    const existing = roomTypes[index];
+    const rooms = mockDb.getRooms();
+    if (rooms.some((r) => r.roomTypeId === id || r.type.toLowerCase() === existing.name.toLowerCase())) {
+      throw createMockHttpError(409, 'Không thể xóa loại phòng vẫn còn phòng trực thuộc.');
+    }
+
+    roomTypes.splice(index, 1);
+    mockDb.saveRoomTypes(roomTypes);
   },
 
   // ==========================================
