@@ -43,6 +43,7 @@ public class ReservationAppService implements ReservationUseCase {
     private final com.hms.domain.port.RoomRepository domainRooms;
     private final com.hms.domain.port.ReservationRepository domainReservations;
     private final IdempotentResponseMetaPort responseMeta;
+    private final ReservationCreateGate createGate;
     private final RoomAvailabilityChecker availabilityChecker = new RoomAvailabilityChecker();
     private final BillingService billingService = new BillingService();
 
@@ -53,7 +54,9 @@ public class ReservationAppService implements ReservationUseCase {
                                  com.hms.domain.port.RoomTypeRepository domainRoomTypes,
                                  com.hms.domain.port.RoomRepository domainRooms,
                                  com.hms.domain.port.ReservationRepository domainReservations,
-                                 IdempotentResponseMetaPort responseMeta) {
+                                 IdempotentResponseMetaPort responseMeta,
+                                 ReservationCreateGate createGate) {
+        this.createGate = createGate;
         this.responseMeta = responseMeta;
         this.domainRoomTypes = domainRoomTypes;
         this.domainRooms = domainRooms;
@@ -166,7 +169,7 @@ public class ReservationAppService implements ReservationUseCase {
                 c.adultCount() == null ? 1 : c.adultCount(), List.copyOf(births),
                 c.checkInDate(), checkOut, hourlyStart, hourlyHours, c.voucherCode());
 
-        com.hms.domain.model.Reservation created = reservationService.create(cmd, actorId, idempotencyKey);
+        com.hms.domain.model.Reservation created = createGate.run(() -> reservationService.create(cmd, actorId, idempotencyKey));
 
         // BR-90: replay phải trả đúng nội dung lần đầu, nên ưu tiên tên hạng phòng đã chốt cùng khóa idempotency.
         String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)

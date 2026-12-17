@@ -113,9 +113,16 @@ public class JpaIdempotencyStoreAdapter implements IdempotencyStore, IdempotentR
         return new IdempotencyCheckResult(IdempotencyOutcome.RESUME_INCOMPLETE, record);
     }
 
+    /**
+     * Ghi dữ liệu bước 2 (BR-91, OPEN-45). Tham gia giao dịch hiện tại (REQUIRED) thay vì mở REQUIRES_NEW: domain luôn
+     * gọi trong {@code TransactionRunner.runInNewTx}, nên bước 2 vẫn commit độc lập với giao dịch tạo đơn ngoài, nhưng
+     * không mở thêm kết nối thứ ba trong khi giao dịch ngoài (khóa loại phòng) và giao dịch bước 2 đang giữ 2 kết nối.
+     * Gọi ngoài mọi giao dịch (ví dụ test) vẫn chạy được vì REQUIRED tự mở giao dịch mới.
+     * Phối hợp PR #21: nếu domain đổi cách bọc giao dịch bước 2 thì giữ nguyên hợp đồng "commit độc lập" ở caller.
+     */
     @Override
     public void saveInProgressData(String key, String dataJson) {
-        requiresNew.executeWithoutResult(status -> {
+        required.executeWithoutResult(status -> {
             IdempotencyRecordEntity e = requireOwnedLease(key, "saveInProgressData");
             e.setResponseBodyJson(dataJson);
             jpa.saveAndFlush(e);

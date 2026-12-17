@@ -1,6 +1,7 @@
 package com.team12.hms.infrastructure.domainport;
 
 import com.hms.application.ReservationService;
+import com.team12.hms.application.service.ReservationCreateGate;
 import com.hms.domain.common.ClockProvider;
 import com.hms.domain.port.HolidayRepository;
 import com.hms.domain.port.IdempotencyStore;
@@ -24,6 +25,16 @@ public class DomainWiringConfig {
     @ConditionalOnMissingBean(PaymentGateway.class)
     public PaymentGateway paymentGateway() {
         return new SimulatedPaymentGateway();
+    }
+
+    /** Giới hạn request tạo đơn đồng thời theo pool Hikari (xem {@link ReservationCreateGate}). */
+    @Bean
+    public ReservationCreateGate reservationCreateGate(
+            @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.maximum-pool-size:10}") int poolSize,
+            @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.connection-timeout:30000}") long waitMillis,
+            @org.springframework.beans.factory.annotation.Value("${hms.reservation.create-max-concurrency:0}") int override) {
+        int permits = override > 0 ? override : ReservationCreateGate.safeConcurrency(poolSize);
+        return new ReservationCreateGate(permits, waitMillis);
     }
 
     @Bean

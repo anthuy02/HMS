@@ -24,7 +24,7 @@ public class JpaRoomTypeRepositoryAdapter implements RoomTypeRepository {
     /** BR-92: SELECT ... FOR UPDATE; phải gọi trong giao dịch đang hoạt động. */
     @Override
     public Optional<RoomType> findByIdForUpdate(UUID id) {
-        return jpa.findByIdForUpdate(id).map(JpaRoomTypeRepositoryAdapter::toDomain);
+        return jpa.lockById(id).map(JpaRoomTypeRepositoryAdapter::toDomain);
     }
 
     private static RoomType toDomain(RoomTypeEntity e) {
