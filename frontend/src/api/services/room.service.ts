@@ -25,6 +25,16 @@ export const roomTypesQuery = {
   },
 };
 
+/** Vai trò hiện tại đọc từ phiên đã lưu (tránh import vòng với AuthProvider); null nếu chưa có phiên. */
+function currentRole(): Role | null {
+  try {
+    const raw = localStorage.getItem('currentUser');
+    return raw ? ((JSON.parse(raw) as { role?: Role }).role ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 export const roomService = {
   getRooms: async (context?: QueryFunctionContext): Promise<Room[]> => {
     if (isMock) return mockHandlers.getRooms();
@@ -36,8 +46,8 @@ export const roomService = {
         ? await context.client.fetchQuery(roomTypesQuery)
         : await roomTypesQuery.queryFn();
     } catch (error) {
-      // HOUSEKEEPER chỉ xem trạng thái phòng; backend không cho đọc /room-types (403) nên hiển thị loại phòng mặc định.
-      if (!(isAxiosError(error) && error.response?.status === 403)) throw error;
+      // Chỉ HOUSEKEEPER (xem trạng thái phòng) được bỏ qua 403 của /room-types; vai trò khác phải thấy lỗi phân quyền.
+      if (!(isAxiosError(error) && error.response?.status === 403 && currentRole() === 'HOUSEKEEPER')) throw error;
     }
     const byId = new Map(types.map((type) => [type.id, type]));
     return rooms.map((room) => {

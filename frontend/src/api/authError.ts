@@ -30,12 +30,13 @@ export function formatVietnamTime(iso: string | Date): string {
   }).format(date);
 }
 
-export function lockedMessage(lockedUntil?: string): string {
-  const until = lockedUntil && !Number.isNaN(new Date(lockedUntil).getTime())
-    ? new Date(lockedUntil)
-    : new Date(Date.now() + LOCK_MINUTES * 60 * 1000);
-  const approx = lockedUntil ? '' : ' (dự kiến)';
-  return `Tài khoản bị khóa ${LOCK_MINUTES} phút do nhập sai mật khẩu 5 lần liên tiếp. Thời điểm mở khóa${approx}: ${formatVietnamTime(until)} (giờ Việt Nam, UTC+7).`;
+export function lockedMessage(lockedUntil?: string | null): string {
+  const until = lockedUntil ? new Date(lockedUntil) : null;
+  if (until && !Number.isNaN(until.getTime())) {
+    return `Tài khoản bị khóa ${LOCK_MINUTES} phút do nhập sai mật khẩu 5 lần liên tiếp. Thời điểm mở khóa: ${formatVietnamTime(until)} (giờ Việt Nam, UTC+7).`;
+  }
+  // Backend chưa trả lockedUntil: không tự suy ra giờ cụ thể (mỗi lần thử lại sẽ lệch).
+  return `Tài khoản bị khóa ${LOCK_MINUTES} phút kể từ lần nhập sai thứ 5. Vui lòng thử lại sau.`;
 }
 
 export const DISABLED_MESSAGE = 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên (Admin) để được hỗ trợ.';

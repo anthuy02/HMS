@@ -20,7 +20,7 @@ export const ROUTE_ROLES = {
   services: ['ADMIN', 'MANAGER', 'RECEPTIONIST'],
   serviceOrders: FRONT,
   reports: ['ADMIN', 'MANAGER'],
-  shiftReport: FRONT,
+  shiftReport: ['ADMIN', 'MANAGER', 'RECEPTIONIST'],
 } satisfies Record<string, Role[]>;
 
 export interface NavItem {

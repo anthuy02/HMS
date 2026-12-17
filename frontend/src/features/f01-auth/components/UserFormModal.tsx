@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { UserCog } from 'lucide-react';
 import { authService } from '../../../api/services/auth.service';
-import { useMockApi } from '../../../api/config';
 import { User, Role } from '../../../types/rbac.types';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect } from '../../../components/common/FormControls';
@@ -47,13 +46,10 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ existingUsers, onC
     else if (existingUsers.some((u) => u.username.toLowerCase() === name.toLowerCase())) {
       errors.username = 'Tên đăng nhập đã tồn tại (không phân biệt hoa thường).';
     }
-    // API thật (CreateUserRequest) không lưu email/SĐT nên chỉ kiểm tra khi form có các trường này.
-    if (useMockApi) {
-      const emailError = validateEmail(email.trim());
-      if (emailError) errors.email = emailError;
-      const phoneError = validatePhone(phone.trim());
-      if (phoneError) errors.phone = phoneError;
-    }
+    const emailError = validateEmail(email.trim());
+    if (emailError) errors.email = emailError;
+    const phoneError = validatePhone(phone.trim());
+    if (phoneError) errors.phone = phoneError;
     const passwordError = validatePassword(password);
     if (passwordError) errors.password = passwordError;
     return errors;
@@ -70,7 +66,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ existingUsers, onC
     setLoading(true);
     try {
       const name = username.trim();
-      await authService.createUser({ username: name, role, password, ...(useMockApi ? { email: email.trim(), phone: phone.trim() } : {}) });
+      await authService.createUser({ username: name, role, password, email: email.trim(), phone: phone.trim() });
       notify({ title: 'Đã tạo tài khoản', message: `Đã tạo tài khoản ${name}.`, type: 'success', addToCenter: true });
       onSuccess();
     } catch (err) {
@@ -124,7 +120,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ existingUsers, onC
               />
               {fieldError('username')}
             </div>
-            {useMockApi && <div>
+            <div>
               <LuxuryInput
                 id="user-email"
                 label="Email (không bắt buộc)"
@@ -136,8 +132,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ existingUsers, onC
                 {...describe('email')}
               />
               {fieldError('email')}
-            </div>}
-            {useMockApi && <div>
+            </div>
+            <div>
               <LuxuryInput
                 id="user-phone"
                 label="Số điện thoại (không bắt buộc)"
@@ -149,7 +145,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ existingUsers, onC
                 {...describe('phone')}
               />
               {fieldError('phone')}
-            </div>}
+            </div>
             <LuxurySelect
               id="user-role"
               label="Vai trò"

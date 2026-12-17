@@ -9,14 +9,15 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
     await page.goto('/users');
     await page.getByRole('button', { name: 'Thêm nhân viên' }).click();
     const modal = page.getByRole('dialog', { name: 'Thêm nhân viên mới' });
-    const role = modal.getByRole('button', { name: 'Lễ tân' });
+    const role = modal.getByRole('button', { name: 'Vai trò' });
+    await expect(role).toContainText('Lễ tân');
     await role.click();
     await page.keyboard.press('Escape');
     await expect(modal).toBeVisible();
     await expect(modal.getByRole('listbox')).toBeHidden();
     await role.click();
     await modal.getByRole('option', { name: 'Quản lý' }).click();
-    await expect(modal.getByRole('button', { name: 'Quản lý' })).toBeVisible();
+    await expect(role).toContainText('Quản lý');
   });
 
   test('Menu tự đóng khi chuyển qua chiều rộng desktop', async ({ page }) => {
@@ -51,7 +52,7 @@ test.describe('TS01: Xác thực & Phân quyền Truy cập (RBAC - BR-70 -> BR-
     // Chuyển hướng thành công và có thể vào /users
     await page.goto('/users');
     await expect(page.locator('h1')).toContainText('Quản lý nhân viên');
-    await expect(page.locator('text=admin01')).toBeVisible();
+    await expect(page.getByText('admin01', { exact: true })).toBeVisible();
 
     // ADMIN có thể vào /system-settings
     await page.goto('/system-settings');
