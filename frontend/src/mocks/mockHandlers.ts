@@ -156,6 +156,9 @@ export const mockHandlers = {
     updateData: Partial<Room>,
     userRole: Role
   ): Promise<Room> => {
+    if (updateData.status === 'CLEANING') {
+      throw new Error('Phòng chỉ chuyển sang dọn dẹp khi check-out thành công.');
+    }
     if (updateData.pricePerNight !== undefined && userRole !== 'MANAGER' && userRole !== 'ADMIN') {
       throw new Error('Chỉ có ADMIN hoặc MANAGER mới được quyền chỉnh sửa đơn giá phòng.');
     }

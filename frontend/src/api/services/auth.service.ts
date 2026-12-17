@@ -15,6 +15,11 @@ const toUser = ({ active, email, phone, createdAt, ...user }: ApiUser): User => 
 });
 
 export const authService = {
+  logout: async (token: string): Promise<void> => {
+    if (isMock) return;
+    await axiosClient.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } });
+  },
+
   login: async (credentials: LoginCredentials): Promise<AuthResponse> => {
     if (isMock) return mockHandlers.login(credentials);
     const { data } = await axiosClient.post<{ token: string; user: ApiUser }>('/auth/login', credentials);

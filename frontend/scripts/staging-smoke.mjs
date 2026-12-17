@@ -14,19 +14,21 @@ try {
 
   await page.goto('/users');
   await expect(page).toHaveURL(/\/login$/);
-  await page.locator('input[name="username"]').fill('admin01');
-  await page.locator('input[type="password"]').fill('Hotel@2026');
-
-  const loginResult = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === '/api/auth/login' && response.request().method() === 'POST');
-  await page.locator('button[type="submit"]').click();
-  const login = await loginResult;
-  assert.equal(login.status(), 200, 'Seed account must authenticate through the Nginx proxy');
+  async function signIn(username) {
+    await page.locator('input[name="username"]').fill(username);
+    await page.locator('input[type="password"]').fill('Hotel@2026');
+    const loginResult = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/auth/login' && response.request().method() === 'POST');
+    await page.locator('button[type="submit"]').click();
+    const login = await loginResult;
+    assert.equal(login.status(), 200, 'Seed account must authenticate through the Nginx proxy');
+    return login.json();
+  }
+  const { token } = await signIn('admin01');
   await expect(page).toHaveURL(/\/users$/);
   await expect(page.getByRole('heading', { name: 'Quản lý nhân viên' })).toBeVisible();
   await expect(page.getByText('admin01', { exact: true })).toBeVisible();
 
-  const { token } = await login.json();
   assert.ok(typeof token === 'string' && token.length > 0, 'Spring must issue a token');
   const headers = { Authorization: `Bearer ${token}` };
 
@@ -51,6 +53,10 @@ try {
   assert.equal(rooms.status(), 200, 'Rooms must be available through the proxy');
   const seededRoom = (await rooms.json()).find((room) => room.roomNumber === '101');
   assert.ok(seededRoom, 'Seeded room 101 must come from the API');
+  const directCleaning = await page.request.put(`/api/rooms/${seededRoom.id}`, {
+    headers, data: { status: 'CLEANING' },
+  });
+  assert.equal(directCleaning.status(), 409, 'A room cannot be moved to cleaning directly');
 
   // Exercise room creation and maintenance through the UI and the real API.
   await page.goto('/rooms');
@@ -123,7 +129,19 @@ try {
   await expect(page.getByRole('status')).toContainText('Phiên đăng nhập đã hết hạn');
   assert.equal(await page.evaluate(() => localStorage.getItem('token')), null);
   assert.equal(await page.evaluate(() => localStorage.getItem('currentUser')), null);
-  console.log('PASS: Login, HTTP 400/405, room create/maintenance, Vietnam date, permission denial and simulated session expiry.');
+  await page.unroute('**/api/rooms');
+  const { token: receptionistToken } = await signIn('letan01');
+  await page.locator('.hms-navbar').getByRole('button', { name: /Lễ tân/ }).click();
+  const logout = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/auth/logout' && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Đăng xuất' }).click();
+  assert.equal((await logout).status(), 200);
+  await expect(page).toHaveURL(/\/login$/);
+  const afterLogout = await page.request.get('/api/auth/me', {
+    headers: { Authorization: `Bearer ${receptionistToken}` },
+  });
+  assert.equal(afterLogout.status(), 401, 'Logout must revoke the token on the server');
+  console.log('PASS: Login, HTTP 400/405, room create/maintenance, Vietnam date, permission denial, simulated expiry and logout revocation.');
 } finally {
   await browser.close();
 }

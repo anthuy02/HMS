@@ -10,7 +10,7 @@ export const axiosClient = axios.create({
 
 axiosClient.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token && config.url !== '/auth/login') {
+  if (token && config.url !== '/auth/login' && !config.headers.has('Authorization')) {
     config.headers.set('Authorization', `Bearer ${token}`);
   }
   return config;
@@ -22,7 +22,7 @@ axiosClient.interceptors.response.use(
     if (axios.isAxiosError<{ message?: unknown }>(error)) {
       const token = localStorage.getItem('token');
       const sentAuthorization = error.config?.headers.get('Authorization');
-      if (error.response?.status === 401 && error.config?.url !== '/auth/login' &&
+      if (error.response?.status === 401 && error.config?.url !== '/auth/login' && error.config?.url !== '/auth/logout' &&
           (!token || sentAuthorization === `Bearer ${token}`)) {
         clearStoredSession();
         window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
