@@ -13,6 +13,10 @@ server:
     context-path: /api
 
 app:
+  idempotency:
+    # Pool phụ riêng cho idempotency_records; tổng connection tối đa = mainPool + auxPool,
+    # không dùng chung pool chính nên không thể tự deadlock khi REQUIRES_NEW lồng nhau.
+    aux-pool-size: 4
   payment:
     mock:
       allow-header-override: false
