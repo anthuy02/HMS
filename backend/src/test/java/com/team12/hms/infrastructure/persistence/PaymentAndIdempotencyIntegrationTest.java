@@ -15,6 +15,7 @@ import com.hms.domain.port.GatewayResult;
 import com.hms.domain.port.IdempotencyCheckResult;
 import com.hms.domain.port.IdempotencyOutcome;
 import com.team12.hms.infrastructure.payment.MockPaymentGatewayAdapter;
+import com.team12.hms.infrastructure.payment.PaymentGatewayTimeoutException;
 import com.team12.hms.infrastructure.persistence.adapter.JpaIdempotencyStoreAdapter;
 import com.team12.hms.infrastructure.persistence.adapter.PaymentTransactionPersistenceAdapter;
 import com.team12.hms.infrastructure.persistence.entity.IdempotencyRecordEntity;
@@ -25,6 +26,7 @@ import com.team12.hms.infrastructure.persistence.repository.PaymentTransactionRe
 import com.team12.hms.infrastructure.persistence.repository.UserRepository;
 import com.team12.hms.infrastructure.transaction.SpringTransactionRunner;
 import com.team12.hms.web.advice.GlobalExceptionHandler;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,12 +34,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -92,6 +98,12 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     private final List<String> createdKeys = new CopyOnWriteArrayList<>();
     private final List<String> createdTxIds = new CopyOnWriteArrayList<>();
     private UUID actorUserId;
@@ -129,7 +141,8 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String hash = sha256Hex("create|100000");
 
         for (String invalidKey : new String[]{null, "", "   "}) {
-            assertThatThrownBy(() -> idempotencyStore.checkAndLock(invalidKey, hash, now, now))
+            assertThatThrownBy(() -> txRunner.runInNewTx(() ->
+                    idempotencyStore.checkAndLock(invalidKey, hash, now, now)))
                     .isInstanceOf(InvalidConfigException.class)
                     .satisfies(ex -> {
                         DomainException domainEx = (DomainException) ex;
@@ -167,15 +180,16 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String hashA = sha256Hex("CREATE|STANDARD|2026-10-20|300000");
         String hashB = sha256Hex("CREATE|DELUXE|2026-10-20|500000");
 
-        IdempotencyCheckResult first = idempotencyStore.checkAndLock(key, hashA, t0, t0);
-        assertThat(first.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
         txRunner.runInNewTx(() -> {
+            IdempotencyCheckResult first = idempotencyStore.checkAndLock(key, hashA, t0, t0);
+            assertThat(first.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
             idempotencyStore.saveCompletedResponse(key, 201, "{\"status\":\"CONFIRMED\"}");
             return null;
         });
 
         Instant within24h = t0.plus(Duration.ofHours(2));
-        IdempotencyCheckResult second = idempotencyStore.checkAndLock(key, hashB, within24h, within24h);
+        IdempotencyCheckResult second = txRunner.runInNewTx(() ->
+                idempotencyStore.checkAndLock(key, hashB, within24h, within24h));
         assertThat(second.outcome()).isEqualTo(IdempotencyOutcome.PAYLOAD_CONFLICT_422);
 
         ValidationException mismatchEx = new ValidationException(
@@ -236,9 +250,9 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String hash1 = sha256Hex("STEP1|ZERO_DEPOSIT");
         String hash2 = sha256Hex("STEP2|NEW_CHARGE|450000");
 
-        IdempotencyCheckResult initial = idempotencyStore.checkAndLock(key, hash1, t0, t0);
-        assertThat(initial.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
         txRunner.runInNewTx(() -> {
+            IdempotencyCheckResult initial = idempotencyStore.checkAndLock(key, hash1, t0, t0);
+            assertThat(initial.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
             idempotencyStore.saveCompletedResponse(key, 200, "{\"attempt\":1}");
             return null;
         });
@@ -246,8 +260,9 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         // 23h59m59s -> still live (replay)
         Instant justBefore24h = t0.plus(Duration.ofHours(24)).minusSeconds(1);
         assertThat(idempotencyStore.hasLiveRecord(key, justBefore24h)).isTrue();
-        assertThat(idempotencyStore.checkAndLock(key, hash1, justBefore24h, justBefore24h).outcome())
-                .isEqualTo(IdempotencyOutcome.DUPLICATE_REPLAY);
+        IdempotencyCheckResult beforeExpiryResult = txRunner.runInNewTx(() ->
+                idempotencyStore.checkAndLock(key, hash1, justBefore24h, justBefore24h));
+        assertThat(beforeExpiryResult.outcome()).isEqualTo(IdempotencyOutcome.DUPLICATE_REPLAY);
 
         // Exactly +24h -> expired (BR-90: now >= createdAt + 24h) -> treated as NEW_REQUEST
         Instant at24h = t0.plus(Duration.ofHours(24));
@@ -299,12 +314,12 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
                 readyLatch.countDown();
                 startLatch.await();
 
-                IdempotencyCheckResult check = idempotencyStore.checkAndLock(key, requestHash, now, now);
-                switch (check.outcome()) {
-                    case NEW_REQUEST -> {
-                        winnerCount.incrementAndGet();
-                        try {
-                            txRunner.runInNewTx(() -> {
+                txRunner.runInNewTx(() -> {
+                    IdempotencyCheckResult check = idempotencyStore.checkAndLock(key, requestHash, now, now);
+                    switch (check.outcome()) {
+                        case NEW_REQUEST -> {
+                            winnerCount.incrementAndGet();
+                            try {
                                 GatewayResult result = mockPaymentGatewayAdapter.charge(txId, amount);
                                 gatewayCalls.incrementAndGet();
                                 if (!result.success()) {
@@ -317,28 +332,28 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
                                 );
                                 paymentTxAdapter.save(tx);
                                 idempotencyStore.saveCompletedResponse(key, 201, "{\"txId\":\"" + txId + "\"}");
-                                return null;
-                            });
-                        } catch (RuntimeException ex) {
-                            idempotencyStore.markIncomplete(key);
-                            throw ex;
+                            } catch (RuntimeException ex) {
+                                idempotencyStore.markIncomplete(key);
+                                throw ex;
+                            }
                         }
+                        case DUPLICATE_REPLAY -> {
+                            replayCount.incrementAndGet();
+                            assertThat(check.existingRecord().getResponseStatus()).isEqualTo(201);
+                        }
+                        case IN_PROGRESS_409 -> {
+                            inProgress409Count.incrementAndGet();
+                            ConflictException conflictEx = new ConflictException(
+                                    ErrorCode.CONCURRENT_CONFLICT,
+                                    "Yêu cầu cùng Idempotency-Key đang được xử lý"
+                            );
+                            assertThat(globalExceptionHandler.handleDomainException(conflictEx).getStatusCode())
+                                    .isEqualTo(HttpStatus.CONFLICT);
+                        }
+                        default -> throw new AssertionError("Unexpected idempotency outcome: " + check.outcome());
                     }
-                    case DUPLICATE_REPLAY -> {
-                        replayCount.incrementAndGet();
-                        assertThat(check.existingRecord().getResponseStatus()).isEqualTo(201);
-                    }
-                    case IN_PROGRESS_409 -> {
-                        inProgress409Count.incrementAndGet();
-                        ConflictException conflictEx = new ConflictException(
-                                ErrorCode.CONCURRENT_CONFLICT,
-                                "Yêu cầu cùng Idempotency-Key đang được xử lý"
-                        );
-                        assertThat(globalExceptionHandler.handleDomainException(conflictEx).getStatusCode())
-                                .isEqualTo(HttpStatus.CONFLICT);
-                    }
-                    default -> throw new AssertionError("Unexpected idempotency outcome: " + check.outcome());
-                }
+                    return null;
+                });
                 return null;
             }));
         }
@@ -366,15 +381,36 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         IdempotencyRecordEntity record = idempotencyRecordRepository.findById(key).orElseThrow();
         assertThat(record.getResponseStatus()).isEqualTo((short) 201);
 
-        // Deterministic verification of IN_PROGRESS_409 -> HTTP 409 Conflict via MockMvc
+        // Deterministic verification of IN_PROGRESS_409 -> HTTP 409 Conflict via MockMvc while holder holds outer tx lock
         String inFlightKey = newKey("idem-inflight");
         String inFlightBody = "{\"amount\":720000}";
         String inFlightHash = sha256Hex(inFlightBody);
-        assertThat(idempotencyStore.checkAndLock(inFlightKey, inFlightHash, now, now).outcome())
-                .isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+        CountDownLatch holderLocked = new CountDownLatch(1);
+        CountDownLatch releaseHolder = new CountDownLatch(1);
+        ExecutorService singleHolder = Executors.newSingleThreadExecutor();
+        Future<?> holderFuture = singleHolder.submit(() -> {
+            txRunner.runInNewTx(() -> {
+                IdempotencyCheckResult lockResult = idempotencyStore.checkAndLock(inFlightKey, inFlightHash, now, now);
+                assertThat(lockResult.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+                holderLocked.countDown();
+                try {
+                    assertThat(releaseHolder.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+                idempotencyStore.markIncomplete(inFlightKey);
+                return null;
+            });
+            return null;
+        });
+
         try {
-            assertThat(idempotencyStore.checkAndLock(inFlightKey, inFlightHash, now, now).outcome())
-                    .isEqualTo(IdempotencyOutcome.IN_PROGRESS_409);
+            assertThat(holderLocked.await(10, TimeUnit.SECONDS)).isTrue();
+            IdempotencyCheckResult concurrentCheck = txRunner.runInNewTx(() ->
+                    idempotencyStore.checkAndLock(inFlightKey, inFlightHash, now, now));
+            assertThat(concurrentCheck.outcome()).isEqualTo(IdempotencyOutcome.IN_PROGRESS_409);
+
             mockMvc.perform(post("/test/idempotency/payment")
                             .header("Idempotency-Key", inFlightKey)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -383,7 +419,10 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
                     .andExpect(jsonPath("$.status").value(409))
                     .andExpect(jsonPath("$.code").value("CONCURRENT_CONFLICT"));
         } finally {
-            idempotencyStore.markIncomplete(inFlightKey);
+            releaseHolder.countDown();
+            holderFuture.get(15, TimeUnit.SECONDS);
+            singleHolder.shutdown();
+            assertThat(singleHolder.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
     }
 
@@ -395,10 +434,11 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String successKey = newKey("idem-outer-rb-ok");
         String successTxId = trackTxId("TX-" + successKey);
         String successHash = sha256Hex("OUTER_ROLLBACK_SUCCESS");
-        idempotencyStore.checkAndLock(successKey, successHash, now, now);
         mockPaymentGatewayAdapter.forceNextSuccess();
 
         assertThatThrownBy(() -> txRunner.runInNewTx(() -> {
+            assertThat(idempotencyStore.checkAndLock(successKey, successHash, now, now).outcome())
+                    .isEqualTo(IdempotencyOutcome.NEW_REQUEST);
             PaymentTransaction committedTx = txRunner.runInNewTx(() -> {
                 GatewayResult result = mockPaymentGatewayAdapter.charge(successTxId, new BigDecimal("250000"));
                 assertThat(result.success()).isTrue();
@@ -426,10 +466,11 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         String failKey = newKey("idem-outer-rb-fail");
         String failTxId = trackTxId("TX-" + failKey);
         String failHash = sha256Hex("OUTER_ROLLBACK_FAIL");
-        idempotencyStore.checkAndLock(failKey, failHash, now, now);
         mockPaymentGatewayAdapter.forceNextFailure(MockPaymentGatewayAdapter.ERROR_PAYMENT_DECLINED);
 
         assertThatThrownBy(() -> txRunner.runInNewTx(() -> {
+            assertThat(idempotencyStore.checkAndLock(failKey, failHash, now, now).outcome())
+                    .isEqualTo(IdempotencyOutcome.NEW_REQUEST);
             PaymentTransaction failedTx = txRunner.runInNewTx(() -> {
                 GatewayResult result = mockPaymentGatewayAdapter.charge(failTxId, new BigDecimal("250000"));
                 assertThat(result.success()).isFalse();
@@ -460,6 +501,259 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
         assertThat(persistedFailure.getAmount()).isEqualByComparingTo("250000");
     }
 
+    @Test
+    void multiInstanceIndependentAdapters_enforceAdvisoryXactLockAcrossInstances() throws Exception {
+        String key = newKey("idem-multi-inst");
+        String txId = trackTxId("TX-" + key);
+        String requestHash = sha256Hex("MULTI_INSTANCE|360000");
+        BigDecimal amount = new BigDecimal("360000");
+        Instant now = Instant.parse("2026-10-15T17:00:00Z");
+
+        JpaIdempotencyStoreAdapter instanceA =
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+        JpaIdempotencyStoreAdapter instanceB =
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+        assertThat(instanceA).isNotSameAs(instanceB);
+
+        CountDownLatch aLocked = new CountDownLatch(1);
+        CountDownLatch allowACommit = new CountDownLatch(1);
+        AtomicInteger gatewayCalls = new AtomicInteger(0);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<?> futureA = executor.submit(() -> {
+            txRunner.runInNewTx(() -> {
+                IdempotencyCheckResult checkA = instanceA.checkAndLock(key, requestHash, now, now);
+                assertThat(checkA.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+                aLocked.countDown();
+                try {
+                    assertThat(allowACommit.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+                GatewayResult gw = mockPaymentGatewayAdapter.charge(txId, amount);
+                gatewayCalls.incrementAndGet();
+                assertThat(gw.success()).isTrue();
+                paymentTxAdapter.save(PaymentTransaction.create(
+                        txId, null, null, actorUserId,
+                        TransactionType.DEPOSIT_CHARGE, amount,
+                        TransactionStatus.SUCCEEDED, key, now));
+                instanceA.saveCompletedResponse(key, 201, "{\"instance\":\"A\",\"txId\":\"" + txId + "\"}");
+                return null;
+            });
+            return null;
+        });
+
+        try {
+            assertThat(aLocked.await(10, TimeUnit.SECONDS)).isTrue();
+
+            IdempotencyRecordEntity whileLocked = idempotencyRecordRepository.findById(key).orElseThrow();
+            assertThat(whileLocked.getResponseStatus()).isNull();
+
+            IdempotencyCheckResult checkB = txRunner.runInNewTx(() ->
+                    instanceB.checkAndLock(key, requestHash, now, now));
+            assertThat(checkB.outcome()).isEqualTo(IdempotencyOutcome.IN_PROGRESS_409);
+            assertThat(checkB.outcome()).isNotEqualTo(IdempotencyOutcome.RESUME_INCOMPLETE);
+        } finally {
+            allowACommit.countDown();
+            futureA.get(15, TimeUnit.SECONDS);
+            executor.shutdown();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(gatewayCalls.get()).isEqualTo(1);
+        IdempotencyRecordEntity afterCommit = idempotencyRecordRepository.findById(key).orElseThrow();
+        assertThat(afterCommit.getResponseStatus()).isEqualTo((short) 201);
+        assertThat(OBJECT_MAPPER.readTree(afterCommit.getResponseBodyJson()).get("instance").asText())
+                .isEqualTo("A");
+        PaymentTransactionEntity persistedTx = paymentTransactionRepository.findByIdempotencyKey(key).orElseThrow();
+        assertThat(persistedTx.getTransactionId()).isEqualTo(txId);
+        assertThat(persistedTx.getStatus()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void pauseAfterSaveCompletedResponseThenCommit_holdsLockUntilCommitAndReplaysAfterward() throws Exception {
+        String key = newKey("idem-pause-commit");
+        String txId = trackTxId("TX-" + key);
+        String requestHash = sha256Hex("PAUSE_COMMIT|420000");
+        BigDecimal amount = new BigDecimal("420000");
+        Instant now = Instant.parse("2026-10-15T17:30:00Z");
+        String expectedBody = "{\"txId\":\"" + txId + "\",\"status\":\"CONFIRMED\"}";
+
+        JpaIdempotencyStoreAdapter instance1 =
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+        JpaIdempotencyStoreAdapter instance2 =
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+
+        CountDownLatch afterSaveCompleted = new CountDownLatch(1);
+        CountDownLatch allowTx1Commit = new CountDownLatch(1);
+        AtomicInteger gatewayCalls = new AtomicInteger(0);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<?> tx1Future = executor.submit(() -> {
+            txRunner.runInNewTx(() -> {
+                IdempotencyCheckResult check1 = instance1.checkAndLock(key, requestHash, now, now);
+                assertThat(check1.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+
+                GatewayResult gw = mockPaymentGatewayAdapter.charge(txId, amount);
+                gatewayCalls.incrementAndGet();
+                assertThat(gw.success()).isTrue();
+                paymentTxAdapter.save(PaymentTransaction.create(
+                        txId, null, null, actorUserId,
+                        TransactionType.DEPOSIT_CHARGE, amount,
+                        TransactionStatus.SUCCEEDED, key, now));
+                instance1.saveCompletedResponse(key, 201, expectedBody);
+
+                afterSaveCompleted.countDown();
+                try {
+                    assertThat(allowTx1Commit.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+                return null;
+            });
+            return null;
+        });
+
+        try {
+            assertThat(afterSaveCompleted.await(10, TimeUnit.SECONDS)).isTrue();
+
+            IdempotencyCheckResult check2 = txRunner.runInNewTx(() ->
+                    instance2.checkAndLock(key, requestHash, now, now));
+            assertThat(check2.outcome()).isEqualTo(IdempotencyOutcome.IN_PROGRESS_409);
+            assertThat(check2.outcome()).isNotEqualTo(IdempotencyOutcome.RESUME_INCOMPLETE);
+        } finally {
+            allowTx1Commit.countDown();
+            tx1Future.get(15, TimeUnit.SECONDS);
+            executor.shutdown();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        IdempotencyCheckResult check3 = txRunner.runInNewTx(() ->
+                instance2.checkAndLock(key, requestHash, now.plusSeconds(10), now.plusSeconds(10)));
+        assertThat(check3.outcome()).isEqualTo(IdempotencyOutcome.DUPLICATE_REPLAY);
+        assertThat(check3.existingRecord().getResponseStatus()).isEqualTo(201);
+        assertThat(OBJECT_MAPPER.readTree(check3.existingRecord().getResponseBodyJson()))
+                .isEqualTo(OBJECT_MAPPER.readTree(expectedBody));
+        assertThat(gatewayCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void pauseAfterSaveCompletedResponseThenRollback_avoidsSelfDeadlockAndAllowsResumeIncomplete() throws Exception {
+        String key = newKey("idem-pause-rollback");
+        String requestHash = sha256Hex("PAUSE_ROLLBACK|500000");
+        Instant tLocked = Instant.parse("2026-10-15T18:00:00Z");
+        String step2DataJson = "{\"step\":2,\"lockedAmount\":500000}";
+
+        JpaIdempotencyStoreAdapter instance1 =
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+        JpaIdempotencyStoreAdapter instance2 =
+                new JpaIdempotencyStoreAdapter(idempotencyRecordRepository, entityManager, transactionManager);
+
+        CountDownLatch afterSaveCompleted = new CountDownLatch(1);
+        CountDownLatch allowTx1Fail = new CountDownLatch(1);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<?> tx1Future = executor.submit(() -> {
+            txRunner.runInNewTx(() -> {
+                IdempotencyCheckResult check1 = instance1.checkAndLock(key, requestHash, tLocked, tLocked);
+                assertThat(check1.outcome()).isEqualTo(IdempotencyOutcome.NEW_REQUEST);
+
+                instance1.saveInProgressData(key, step2DataJson);
+                instance1.saveCompletedResponse(key, 201, "{\"final\":true}");
+
+                afterSaveCompleted.countDown();
+                try {
+                    assertThat(allowTx1Fail.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+
+                try {
+                    throw new IllegalStateException("Simulated failure after saveCompletedResponse");
+                } catch (RuntimeException ex) {
+                    // Called inside outer tx while holding row lock on idempotency_records -> must NOT deadlock or throw
+                    instance1.markIncomplete(key);
+                    throw ex;
+                }
+            });
+            return null;
+        });
+
+        try {
+            assertThat(afterSaveCompleted.await(10, TimeUnit.SECONDS)).isTrue();
+
+            IdempotencyCheckResult check2 = txRunner.runInNewTx(() ->
+                    instance2.checkAndLock(key, requestHash, tLocked.plusSeconds(1), tLocked.plusSeconds(1)));
+            assertThat(check2.outcome()).isEqualTo(IdempotencyOutcome.IN_PROGRESS_409);
+            assertThat(check2.outcome()).isNotEqualTo(IdempotencyOutcome.RESUME_INCOMPLETE);
+        } finally {
+            allowTx1Fail.countDown();
+        }
+
+        assertThatThrownBy(() -> tx1Future.get(15, TimeUnit.SECONDS))
+                .hasCauseInstanceOf(IllegalStateException.class)
+                .hasRootCauseMessage("Simulated failure after saveCompletedResponse");
+        executor.shutdown();
+        assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+
+        Instant tRetry = tLocked.plusSeconds(5);
+        IdempotencyCheckResult check3 = txRunner.runInNewTx(() ->
+                instance2.checkAndLock(key, requestHash, tRetry, tRetry));
+        assertThat(check3.outcome()).isEqualTo(IdempotencyOutcome.RESUME_INCOMPLETE);
+        assertThat(check3.existingRecord().getLockedTimestamp()).isEqualTo(tLocked);
+        assertThat(OBJECT_MAPPER.readTree(check3.existingRecord().getResponseBodyJson()))
+                .isEqualTo(OBJECT_MAPPER.readTree(step2DataJson));
+
+        IdempotencyRecordEntity persisted = idempotencyRecordRepository.findById(key).orElseThrow();
+        assertThat(persisted.getResponseStatus()).isNull();
+        assertThat(persisted.getLockedTimestamp()).isEqualTo(tLocked);
+        assertThat(OBJECT_MAPPER.readTree(persisted.getResponseBodyJson()))
+                .isEqualTo(OBJECT_MAPPER.readTree(step2DataJson));
+    }
+
+    @Test
+    void mockGatewayHeaderOverrideProtectionAndTimeoutExceptionMapping() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(MockPaymentGatewayAdapter.HEADER_MOCK_BEHAVIOR, "DECLINED");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            // Default adapter has allowHeaderOverride = false -> ignores X-Mock-Gateway-Behavior header
+            MockPaymentGatewayAdapter defaultLockedAdapter = new MockPaymentGatewayAdapter();
+            GatewayResult lockedResult = defaultLockedAdapter.charge("TX-LOCKED-HDR", new BigDecimal("100000"));
+            assertThat(lockedResult.success()).isTrue();
+            assertThat(lockedResult.errorCode()).isNull();
+
+            // Test profile bean has app.payment.mock.allow-header-override=true -> header controls outcome
+            GatewayResult overriddenResult = mockPaymentGatewayAdapter.charge("TX-TEST-HDR", new BigDecimal("100000"));
+            assertThat(overriddenResult.success()).isFalse();
+            assertThat(overriddenResult.errorCode()).isEqualTo(MockPaymentGatewayAdapter.ERROR_PAYMENT_DECLINED);
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+
+        // TIMEOUT_EXCEPTION throws PaymentGatewayTimeoutException (not generic IllegalStateException) and maps to HTTP 504
+        mockPaymentGatewayAdapter.forceNextBehavior(MockPaymentGatewayAdapter.MockBehavior.TIMEOUT_EXCEPTION);
+        assertThatThrownBy(() -> mockPaymentGatewayAdapter.charge("TX-TIMEOUT-EX", new BigDecimal("100000")))
+                .isInstanceOf(PaymentGatewayTimeoutException.class)
+                .isNotInstanceOf(IllegalStateException.class)
+                .satisfies(ex -> {
+                    PaymentGatewayTimeoutException timeoutEx = (PaymentGatewayTimeoutException) ex;
+                    assertThat(timeoutEx.getTxId()).isEqualTo("TX-TIMEOUT-EX");
+                    assertThat(timeoutEx.getOperation()).isEqualTo("charge");
+                    assertThat(timeoutEx.getMessage()).contains("TX-TIMEOUT-EX").contains("đối soát");
+
+                    ResponseEntity<Map<String, Object>> mapped =
+                            globalExceptionHandler.handlePaymentGatewayTimeout(timeoutEx);
+                    assertThat(mapped.getStatusCode()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+                    assertThat(mapped.getBody())
+                            .containsEntry("status", 504)
+                            .containsEntry("code", "PAYMENT_GATEWAY_TIMEOUT");
+                });
+    }
+
     private String executeIdempotentDepositCharge(
             String key,
             String txId,
@@ -468,15 +762,15 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
             Instant now,
             String responseJson,
             AtomicInteger gatewayCallCount) {
-        IdempotencyCheckResult check = idempotencyStore.checkAndLock(key, requestHash, now, now);
-        if (check.outcome() == IdempotencyOutcome.DUPLICATE_REPLAY) {
-            assertThat(check.existingRecord().getResponseStatus()).isEqualTo(201);
-            return check.existingRecord().getResponseBodyJson();
-        }
-        assertThat(check.outcome()).isIn(IdempotencyOutcome.NEW_REQUEST, IdempotencyOutcome.RESUME_INCOMPLETE);
-
         try {
             return txRunner.runInNewTx(() -> {
+                IdempotencyCheckResult check = idempotencyStore.checkAndLock(key, requestHash, now, now);
+                if (check.outcome() == IdempotencyOutcome.DUPLICATE_REPLAY) {
+                    assertThat(check.existingRecord().getResponseStatus()).isEqualTo(201);
+                    return check.existingRecord().getResponseBodyJson();
+                }
+                assertThat(check.outcome()).isIn(IdempotencyOutcome.NEW_REQUEST, IdempotencyOutcome.RESUME_INCOMPLETE);
+
                 GatewayResult result = mockPaymentGatewayAdapter.charge(txId, amount);
                 gatewayCallCount.incrementAndGet();
                 TransactionStatus txStatus = result.success() ? TransactionStatus.SUCCEEDED : TransactionStatus.FAILED;
@@ -527,7 +821,8 @@ class PaymentAndIdempotencyIntegrationTest extends AbstractPersistenceIntegratio
                 @RequestBody String rawBody) {
             Instant now = Instant.parse("2026-10-15T15:00:00Z");
             String requestHash = sha256Hex(rawBody);
-            IdempotencyCheckResult check = idempotencyStore.checkAndLock(idempotencyKey, requestHash, now, now);
+            IdempotencyCheckResult check = txRunner.runInCurrentTx(() ->
+                    idempotencyStore.checkAndLock(idempotencyKey, requestHash, now, now));
             if (check.outcome() == IdempotencyOutcome.PAYLOAD_CONFLICT_422) {
                 throw new ValidationException(
                         ErrorCode.IDEMPOTENCY_PAYLOAD_MISMATCH,
