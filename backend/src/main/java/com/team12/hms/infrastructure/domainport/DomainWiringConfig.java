@@ -32,9 +32,8 @@ public class DomainWiringConfig {
     public ReservationCreateGate reservationCreateGate(
             @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.maximum-pool-size:10}") int poolSize,
             @org.springframework.beans.factory.annotation.Value("${spring.datasource.hikari.connection-timeout:30000}") long waitMillis,
-            @org.springframework.beans.factory.annotation.Value("${hms.reservation.create-max-concurrency:0}") int override) {
-        int permits = override > 0 ? override : ReservationCreateGate.safeConcurrency(poolSize);
-        return new ReservationCreateGate(permits, waitMillis);
+            @org.springframework.beans.factory.annotation.Value("${hms.reservation.create-max-concurrency:#{null}}") Integer override) {
+        return ReservationCreateGate.forPool(poolSize, waitMillis, override);
     }
 
     @Bean
