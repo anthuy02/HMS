@@ -5,6 +5,7 @@ import com.hms.domain.exception.ErrorCode;
 import com.team12.hms.application.service.AuthAppService.LoginDenied;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
+import com.team12.hms.infrastructure.payment.PaymentGatewayTimeoutException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
@@ -124,5 +125,13 @@ public class GlobalExceptionHandler {
                 ErrorCode.CONCURRENT_CONFLICT.name(),
                 ErrorCode.CONCURRENT_CONFLICT.getDefaultMessage()
         );
+    }
+
+    @ExceptionHandler(PaymentGatewayTimeoutException.class)
+    public ResponseEntity<Map<String, Object>> handlePaymentGatewayTimeout(PaymentGatewayTimeoutException ex) {
+        String message = ex.getMessage() != null
+                ? ex.getMessage()
+                : "Giao dịch qua cổng thanh toán bị timeout, cần đối soát trước khi thử lại.";
+        return error(HttpStatus.GATEWAY_TIMEOUT, "PAYMENT_GATEWAY_TIMEOUT", message);
     }
 }

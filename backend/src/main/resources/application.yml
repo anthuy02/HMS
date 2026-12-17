@@ -11,3 +11,8 @@ server:
   port: 8080
   servlet:
     context-path: /api
+
+app:
+  payment:
+    mock:
+      allow-header-override: false

@@ -3,6 +3,8 @@ package com.team12.hms.infrastructure.payment;
 import com.hms.domain.port.GatewayResult;
 import com.hms.domain.port.PaymentGateway;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -23,12 +25,14 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * <p>Thứ tự ưu tiên điều khiển trạng thái trả về:
  * <ol>
  *   <li>Hàng đợi one-shot từ phương thức programmatic ({@code forceNextFailure}, {@code forceNextBehavior}, {@code forceNextSuccess}).</li>
- *   <li>HTTP header {@code X-Mock-Gateway-Behavior} trên request hiện tại (khi {@code app.payment.mock.allow-header-override=true}).</li>
+ *   <li>HTTP header {@code X-Mock-Gateway-Behavior} trên request hiện tại (mặc định {@code false}; chỉ bật khi {@code app.payment.mock.allow-header-override=true} ở profile {@code dev}/{@code test}).</li>
  *   <li>Cấu hình mặc định qua property {@code app.payment.mock.*} hoặc {@code setDefaultBehavior(...)}.</li>
  * </ol>
  */
 @Component
 public class MockPaymentGatewayAdapter implements PaymentGateway {
+
+    private static final Logger log = LoggerFactory.getLogger(MockPaymentGatewayAdapter.class);
 
     public static final String HEADER_MOCK_BEHAVIOR = "X-Mock-Gateway-Behavior";
     public static final String ERROR_PAYMENT_DECLINED = "PAYMENT_DECLINED";
@@ -44,7 +48,7 @@ public class MockPaymentGatewayAdapter implements PaymentGateway {
     }
 
     private record OutcomeSpec(MockBehavior behavior, String errorCode) {
-        GatewayResult toResult(String resolvedTxId) {
+        GatewayResult toResult(String operation, String resolvedTxId) {
             return switch (behavior) {
                 case SUCCESS -> new GatewayResult(true, resolvedTxId, null);
                 case DECLINED -> new GatewayResult(false, resolvedTxId,
@@ -53,8 +57,13 @@ public class MockPaymentGatewayAdapter implements PaymentGateway {
                         hasText(errorCode) ? errorCode : ERROR_GATEWAY_TIMEOUT);
                 case GATEWAY_ERROR -> new GatewayResult(false, resolvedTxId,
                         hasText(errorCode) ? errorCode : ERROR_GATEWAY_ERROR);
-                case TIMEOUT_EXCEPTION -> throw new IllegalStateException(
-                        hasText(errorCode) ? errorCode : "Mock payment gateway timeout");
+                case TIMEOUT_EXCEPTION -> {
+                    String detail = hasText(errorCode) ? errorCode : null;
+                    String resolvedErrorCode = detail != null ? detail : ERROR_GATEWAY_TIMEOUT;
+                    log.warn("Mock payment gateway timeout exception: operation={}, txId={}, errorCode={}",
+                            operation, resolvedTxId, resolvedErrorCode);
+                    throw new PaymentGatewayTimeoutException(resolvedTxId, operation, resolvedErrorCode, detail);
+                }
             };
         }
     }
@@ -69,7 +78,7 @@ public class MockPaymentGatewayAdapter implements PaymentGateway {
     private volatile String defaultErrorCode;
 
     public MockPaymentGatewayAdapter() {
-        this("SUCCESS", "", 0L, true);
+        this("SUCCESS", "", 0L, false);
     }
 
     @Autowired
@@ -77,7 +86,7 @@ public class MockPaymentGatewayAdapter implements PaymentGateway {
             @Value("${app.payment.mock.behavior:SUCCESS}") String configuredBehavior,
             @Value("${app.payment.mock.error-code:}") String configuredErrorCode,
             @Value("${app.payment.mock.delay-ms:0}") long delayMs,
-            @Value("${app.payment.mock.allow-header-override:true}") boolean allowHeaderOverride) {
+            @Value("${app.payment.mock.allow-header-override:false}") boolean allowHeaderOverride) {
         OutcomeSpec parsed = parseSpec(configuredBehavior, configuredErrorCode);
         this.configuredBehavior = parsed.behavior();
         this.configuredErrorCode = parsed.errorCode();
@@ -89,12 +98,12 @@ public class MockPaymentGatewayAdapter implements PaymentGateway {
 
     @Override
     public GatewayResult charge(String txId, BigDecimal amount) {
-        return execute(txId);
+        return execute("charge", txId);
     }
 
     @Override
     public GatewayResult refund(String txId, BigDecimal amount) {
-        return execute(txId);
+        return execute("refund", txId);
     }
 
     /** Overload tiện ích cho test/caller nội bộ muốn chỉ định trực tiếp thành công hoặc thất bại. */
@@ -177,23 +186,36 @@ public class MockPaymentGatewayAdapter implements PaymentGateway {
         this.defaultErrorCode = this.configuredErrorCode;
     }
 
-    private GatewayResult execute(String txId) {
+    private GatewayResult execute(String operation, String txId) {
         simulateDelayIfConfigured();
         String resolvedTxId = resolveTxId(txId);
 
         OutcomeSpec next = nextOutcomes.poll();
         if (next != null) {
-            return next.toResult(resolvedTxId);
+            return next.toResult(operation, resolvedTxId);
         }
 
         if (allowHeaderOverride) {
             Optional<OutcomeSpec> headerOutcome = resolveHeaderOutcome();
             if (headerOutcome.isPresent()) {
-                return headerOutcome.get().toResult(resolvedTxId);
+                return headerOutcome.get().toResult(operation, resolvedTxId);
             }
+        } else {
+            logIgnoredHeaderIfPresent(operation, resolvedTxId);
         }
 
-        return new OutcomeSpec(defaultBehavior, defaultErrorCode).toResult(resolvedTxId);
+        return new OutcomeSpec(defaultBehavior, defaultErrorCode).toResult(operation, resolvedTxId);
+    }
+
+    private void logIgnoredHeaderIfPresent(String operation, String resolvedTxId) {
+        RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
+        if (attrs instanceof ServletRequestAttributes servletAttrs) {
+            String headerValue = servletAttrs.getRequest().getHeader(HEADER_MOCK_BEHAVIOR);
+            if (hasText(headerValue)) {
+                log.warn("Bỏ qua header {} vì app.payment.mock.allow-header-override=false (operation={}, txId={})",
+                        HEADER_MOCK_BEHAVIOR, operation, resolvedTxId);
+            }
+        }
     }
 
     private Optional<OutcomeSpec> resolveHeaderOutcome() {
