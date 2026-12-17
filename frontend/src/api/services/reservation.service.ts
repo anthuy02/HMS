@@ -57,9 +57,7 @@ export const reservationService = {
 
   cancelReservation: async (id: string, idempotencyKey?: string) => {
     if (isMock) return mockHandlers.cancelReservation(id);
-    const { data } = await axiosClient.post<{ refundPercent: number; refundAmount: number }>(
-      `/reservations/${id}/cancel`, null, { headers: getIdempotencyHeaders(idempotencyKey) });
-    return { ...data, refundPercentLabel: `${data.refundPercent}%` };
+    throw new Error('Hủy đơn chưa khả dụng trên hệ thống. Vui lòng liên hệ quản lý.');
   },
 
   updateGuestProfile: async (id: string, guestInfo: { fullName: string; phone: string; email?: string }): Promise<Reservation> => {

@@ -3,6 +3,7 @@ import { useMockApi } from '../../../api/config';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { User, Tag, Receipt, PlusCircle, CheckCircle2, Save } from 'lucide-react';
 import { Modal, ModalSection } from '../../../components/common/Modal';
+import { ConfirmModal } from '../../../components/common/ConfirmModal';
 import { LuxuryInput, LuxurySelect, QuantityStepper } from '../../../components/common/FormControls';
 import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
@@ -216,9 +217,11 @@ export const BookingForm: React.FC<BookingFormProps> = ({
   const pendingCreate = useRef<{ payload: string; key: string; uncertain: boolean } | null>(null);
   const completedPayload = useRef<string | null>(null);
   const [createdCount, setCreatedCount] = useState(0);
+  const [confirmClose, setConfirmClose] = useState(false);
   const handleClose = () => {
-    if (loading || createdCount > 0 || pendingCreate.current) {
-      setErrorMsg('Đơn đặt phòng đang xử lý hoặc chưa xác định kết quả. Vui lòng tiếp tục trong cửa sổ này.');
+    if (loading) return;
+    if (createdCount > 0 || pendingCreate.current) {
+      setConfirmClose(true);
       return;
     }
     onClose();
@@ -365,7 +368,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     }
   };
 
-  return (
+  return (<>
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
@@ -706,5 +709,15 @@ export const BookingForm: React.FC<BookingFormProps> = ({
         </fieldset>
       </form>
     </Modal>
+    <ConfirmModal
+      isOpen={confirmClose}
+      title="Đóng khi đặt phòng chưa hoàn tất?"
+      message={`Đã tạo ${createdCount}/${roomQuantity} đơn.${pendingCreate.current ? ' Yêu cầu gần nhất chưa xác định kết quả. Hãy kiểm tra danh sách đơn và liên hệ quản lý trước khi đặt lại để tránh trùng.' : ' Các phòng còn lại chưa được đặt. Hãy kiểm tra danh sách đơn trước khi tạo thêm.'} Đóng cửa sổ sẽ không giữ tiến độ và mã thử lại.`}
+      confirmText="Đóng và kiểm tra đơn"
+      cancelText="Tiếp tục xử lý"
+      onConfirm={() => { setConfirmClose(false); onReservationsChanged(); onClose(); }}
+      onCancel={() => setConfirmClose(false)}
+    />
+  </>
   );
 };

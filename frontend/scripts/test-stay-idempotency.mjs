@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { createServer } from 'vite';
 
 // Test the mounted production modals while replacing only the API boundary.
@@ -46,11 +46,24 @@ try {
       }));
     };
     window.bookingClosed = 0;
+    window.cancelOnRealApi = async () => {
+      try {
+        await reservationService.cancelReservation('reservation-id', 'key');
+        return 'unexpected-success';
+      } catch (error) {
+        return error.message;
+      }
+    };
     window.renderBookingTest = (editing = false, failure = 'mock') => {
-      reservationService.createReservation = async () => {
+      window.bookingCalls = [];
+      reservationService.createReservation = async (_payload, key) => {
+        window.bookingCalls.push(key);
+        if (failure === 'partial' && window.bookingCalls.length === 1) return { id: 'created-first' };
         if (failure === 'mock') throw new Error('booking rejected');
+        if (failure === 'network') throw { isAxiosError: true, message: 'booking rejected' };
+        if (failure === 'server') throw { isAxiosError: true, message: 'booking rejected', response: { status: 500 } };
         const status = failure === 'bad-request' ? 400 : 409;
-        const code = failure === 'full' ? 'ROOM_NOT_AVAILABLE' : 'CONCURRENT_CONFLICT';
+        const code = failure === 'full' || failure === 'partial' ? 'ROOM_NOT_AVAILABLE' : failure === 'conflict-no-code' ? undefined : 'CONCURRENT_CONFLICT';
         throw { isAxiosError: true, message: 'booking rejected', response: { status, data: { code } } };
       };
       const reservation = editing ? {
@@ -82,6 +95,26 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Lưu thay đổi' }).isDisabled(), true);
     await page.evaluate(() => window.renderBookingTest(false));
     assert.equal(await page.getByRole('button', { name: 'Tạo đặt phòng' }).isDisabled(), true, 'Creating must be disabled for the real API');
+    assert.match(await page.evaluate(() => window.cancelOnRealApi()), /chưa khả dụng/);
+    const servicePage = await browser.newPage();
+    await servicePage.addInitScript(() => {
+      localStorage.setItem('token', 'test-token');
+      localStorage.setItem('currentUser', JSON.stringify({ id: 'admin', username: 'admin', fullName: 'Admin', role: 'ADMIN', isActive: true }));
+    });
+    await servicePage.route('**/api/reservations', (route) => route.fulfill({
+      status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' }, contentType: 'application/json',
+      body: JSON.stringify([{ id: 'stay-1', reservationCode: 'R1', status: 'CHECKED_IN', roomNumber: '101', roomTypeName: 'STANDARD', guestName: 'Guest', guestPhone: '0901234567' }]),
+    }));
+    await servicePage.route('**/api/service-catalog', (route) => route.fulfill({
+      status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' }, contentType: 'application/json',
+      body: JSON.stringify([{ code: 'MB01', name: 'Water', category: 'MINIBAR', unitPrice: 10000, active: true }]),
+    }));
+    await servicePage.goto(`http://127.0.0.1:${address.port}/service-orders`);
+    const serviceButton = servicePage.getByRole('button', { name: 'Thêm vào Hóa đơn Phòng' });
+    await expect(serviceButton).toBeDisabled();
+    await servicePage.getByRole('button', { name: 'Bồi thường Hư hao' }).click();
+    await expect(servicePage.getByRole('button', { name: 'Ghi nhận Khoản bồi thường vào Hóa đơn' })).toBeDisabled();
+    await servicePage.close();
     console.log('PASS: check-in and check-out are disabled for the real API.');
   } else for (const type of ['check-in', 'check-out']) {
     const buttonName = type === 'check-in' ? 'Xác nhận Check-in' : 'Xác nhận Check-out';
@@ -137,6 +170,30 @@ try {
       assert.equal(await page.evaluate(() => window.bookingClosed), index + 1, `${failure} must be closable`);
     }
     console.log('PASS: mock, HTTP 400 and room-unavailable 409 unlock the form.');
+    for (const failure of ['network', 'server', 'conflict-no-code', 'partial']) {
+      await page.evaluate((value) => window.renderBookingTest(false, value), failure);
+      await page.waitForFunction(() => document.querySelector('input[placeholder="Nguyễn Văn A"]')?.value === '');
+      await page.getByPlaceholder('Nguyễn Văn A').fill('Guest');
+      await page.getByPlaceholder('0901234567').fill('0901234567');
+      if (failure === 'partial') {
+        await page.getByRole('button', { name: '1 phòng' }).click();
+        await page.getByRole('option', { name: '2 phòng' }).click();
+      }
+      await page.getByRole('button', { name: 'Tạo đặt phòng' }).click();
+      await page.getByText('booking rejected').waitFor();
+      assert.equal(await page.getByPlaceholder('Nguyễn Văn A').isDisabled(), true);
+      if (failure !== 'partial') {
+        await page.getByRole('button', { name: 'Tạo đặt phòng' }).click();
+        await page.waitForFunction(() => window.bookingCalls.length === 2);
+        const keys = await page.evaluate(() => window.bookingCalls);
+        assert.equal(keys[0], keys[1], 'An uncertain retry must use the original key');
+      }
+      await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+      const warning = page.getByRole('dialog', { name: 'Đóng khi đặt phòng chưa hoàn tất?' });
+      await expect(warning).toContainText(failure === 'partial' ? 'Đã tạo 1/2 đơn' : 'chưa xác định kết quả');
+      await warning.getByRole('button', { name: 'Đóng và kiểm tra đơn' }).click();
+    }
+    console.log('PASS: partial and uncertain bookings require confirmation before closing.');
   }
   if (useMock) console.log('PASS: check-in and check-out preserve retry keys and use a new key for another reservation.');
 } finally {

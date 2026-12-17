@@ -4,6 +4,7 @@ import { renderQueryState } from '../../../components/common/queryState';
 import { useNavigate } from 'react-router-dom';
 import { CreditCard, DoorOpen, XCircle } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
+import { useMockApi } from '../../../api/config';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { roomService } from '../../../api/services/room.service';
 import { Reservation } from '../../../types/reservation.types';
@@ -55,7 +56,7 @@ export const ReservationListPage: React.FC = () => {
 
   // Action Handlers
   const handleCancel = async () => {
-    if (!cancelRes || cancelling) return;
+    if (!cancelRes || cancelling || !useMockApi) return;
     setCancelling(true);
     try {
       const code = cancelRes.reservation.reservationCode;
@@ -917,6 +918,7 @@ export const ReservationListPage: React.FC = () => {
                 <Button
                   variant="danger"
                   icon={<XCircle size={14} />}
+                  disabled={!useMockApi}
                   onClick={() => {
                     const target = viewDetailRes;
                     setViewDetailRes(null);
@@ -925,6 +927,9 @@ export const ReservationListPage: React.FC = () => {
                 >
                   Hủy đơn
                 </Button>
+              )}
+              {!useMockApi && viewDetailRes.status === 'CONFIRMED' && (
+                <span role="status">Hủy đơn chưa khả dụng; vui lòng liên hệ quản lý.</span>
               )}
               <Button
                 variant="primary"
