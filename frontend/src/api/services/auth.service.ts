@@ -4,7 +4,7 @@ import { mockHandlers } from '../../mocks/mockHandlers';
 import { LoginCredentials, AuthResponse, User } from '../../types/rbac.types';
 
 type ApiUser = Pick<User, 'id' | 'username' | 'fullName' | 'role'> &
-  Partial<Pick<User, 'email' | 'phone' | 'createdAt'>> & { active: boolean };
+  { email?: string | null; phone?: string | null; createdAt?: string | null; active: boolean };
 
 const toUser = ({ active, email, phone, createdAt, ...user }: ApiUser): User => ({
   ...user,
@@ -15,6 +15,11 @@ const toUser = ({ active, email, phone, createdAt, ...user }: ApiUser): User => 
 });
 
 export const authService = {
+  logout: async (token: string): Promise<void> => {
+    if (isMock) return;
+    await axiosClient.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } });
+  },
+
   login: async (credentials: LoginCredentials): Promise<AuthResponse> => {
     if (isMock) return mockHandlers.login(credentials);
     const { data } = await axiosClient.post<{ token: string; user: ApiUser }>('/auth/login', credentials);

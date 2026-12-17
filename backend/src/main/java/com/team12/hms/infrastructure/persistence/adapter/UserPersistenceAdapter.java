@@ -13,10 +13,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.time.Instant;
 
-/**
- * Bảng users v2 (SRS Table 2) không có full_name, phone, email.
- * Domain cũ cần fullName nên lấy username làm tên hiển thị; phone, email để trống.
- */
 @Component
 public class UserPersistenceAdapter implements UserPort {
 
@@ -75,7 +71,9 @@ public class UserPersistenceAdapter implements UserPort {
     private User toDomain(UserEntity e) {
         if (e == null) return null;
         Role r = Role.valueOf(e.getRole());
-        User u = new User(e.getUserId(), e.getUsername(), e.getPasswordHash(), e.getUsername(), r);
+        User u = new User(e.getUserId(), e.getUsername(), e.getPasswordHash(), e.getFullName(), r);
+        u.setEmail(e.getEmail());
+        u.setPhone(e.getPhone());
         u.setActive(e.isActive());
         u.setFailedAttempts(e.getFailedLoginAttempts());
         u.setLockedUntil(e.getLockedUntil());
@@ -89,6 +87,9 @@ public class UserPersistenceAdapter implements UserPort {
                 : new UserEntity();
         if (d.getId() != null) e.setUserId(d.getId());
         e.setUsername(d.getUsername());
+        e.setFullName(d.getFullName());
+        e.setEmail(d.getEmail());
+        e.setPhone(d.getPhone());
         if (d.getPasswordHash() != null) e.setPasswordHash(d.getPasswordHash());
         if (d.getRole() != null) e.setRole(d.getRole().name());
         e.setActive(d.isActive());

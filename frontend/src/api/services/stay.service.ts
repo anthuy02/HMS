@@ -1,5 +1,6 @@
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
+import { getIdempotencyHeaders } from '../idempotencyHelper';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Reservation } from '../../types/reservation.types';
 import { Room } from '../../types/room.types';
@@ -11,9 +12,13 @@ export interface CheckOutResult {
 }
 
 export const stayService = {
-  checkIn: async (reservationId: string, assignedRoomId?: string): Promise<{ reservation: Reservation; room: Room }> => {
+  checkIn: async (reservationId: string, assignedRoomId?: string, idempotencyKey?: string): Promise<{ reservation: Reservation; room: Room }> => {
     if (isMock) return mockHandlers.checkIn(reservationId, assignedRoomId);
-    const res = await axiosClient.post<{ reservation: Reservation; room: Room }>(`/reservations/${reservationId}/check-in`, { roomId: assignedRoomId });
+    const res = await axiosClient.post<{ reservation: Reservation; room: Room }>(
+      `/reservations/${reservationId}/check-in`,
+      { roomId: assignedRoomId },
+      { headers: getIdempotencyHeaders(idempotencyKey) }
+    );
     return res.data;
   },
 
@@ -25,13 +30,18 @@ export const stayService = {
 
   checkOut: async (
     reservationId: string,
-    actualCheckoutTime?: string
+    actualCheckoutTime?: string,
+    idempotencyKey?: string
   ): Promise<CheckOutResult> => {
     if (isMock) {
       const { invoice } = await mockHandlers.checkOut(reservationId, actualCheckoutTime);
       return { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber };
     }
-    const res = await axiosClient.post<CheckOutResult>(`/reservations/${reservationId}/check-out`, { actualCheckoutTime });
+    const res = await axiosClient.post<CheckOutResult>(
+      `/reservations/${reservationId}/check-out`,
+      { actualCheckoutTime },
+      { headers: getIdempotencyHeaders(idempotencyKey) }
+    );
     return res.data;
   },
 };

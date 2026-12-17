@@ -1,6 +1,14 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('TS02: Vòng đời Khách & Trạng thái Phòng (BR01 -> BR08, BR-65, BR-112)', () => {
+  test('Không chuyển phòng trống sang dọn dẹp từ trang Phòng', async ({ page }) => {
+    await page.goto('/rooms');
+    const availableRoom = page.locator('tr').filter({ hasText: 'Phòng 101' });
+    await availableRoom.getByTitle('Tùy chọn trạng thái phòng').click();
+    await expect(page.getByRole('button', { name: 'Đặt bảo trì' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Đổi sang dọn dẹp' })).toHaveCount(0);
+  });
+
   test('Truy cập các màn hình lễ tân và hoàn tất nhiệm vụ buồng phòng', async ({ page }) => {
     // 1. Đăng nhập với quyền Lễ tân letan01
     await page.goto('/login');
