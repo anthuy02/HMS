@@ -88,7 +88,7 @@ try {
   const directCleaning = await page.request.put(`/api/rooms/${seededRoom.id}`, {
     headers, data: { status: 'CLEANING' },
   });
-  assert.equal(directCleaning.status(), 409, 'A room cannot be moved to cleaning directly');
+  assert.equal(directCleaning.status(), 422, 'Room status cannot be set through PUT /rooms/{id} (BR-100)');
 
   // Exercise room creation and maintenance through the UI and the real API.
   await page.goto('/rooms');
@@ -111,7 +111,7 @@ try {
   await expect(maintenanceDialog.getByText('Thêm phòng thành công')).toBeVisible();
   await page.getByPlaceholder('Ví dụ: Sửa đường ống nước vệ sinh, bảo dưỡng điều hòa...').fill('Kiểm tra thiết bị');
   const maintenanceResult = page.waitForResponse((response) =>
-    new URL(response.url()).pathname === `/api/rooms/${seededRoom.id}` && response.request().method() === 'PUT');
+    new URL(response.url()).pathname === `/api/rooms/${seededRoom.id}/out-of-service` && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Xác nhận bảo trì' }).click();
   assert.equal((await maintenanceResult).status(), 200);
   await expect(row).toContainText('Bảo trì');

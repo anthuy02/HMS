@@ -1,11 +1,23 @@
 package com.team12.hms.infrastructure.persistence.repository;
 
 import com.team12.hms.infrastructure.persistence.entity.RoomTypeEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface RoomTypeRepository extends JpaRepository<RoomTypeEntity, UUID> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select rt from RoomTypeEntity rt where rt.roomTypeId = :id")
+    Optional<RoomTypeEntity> lockById(@Param("id") UUID id);
+
+    @Query("select rt from RoomTypeEntity rt where lower(trim(rt.roomTypeName)) = lower(trim(:name))")
+    Optional<RoomTypeEntity> findByTrimmedNameIgnoreCase(@Param("name") String name);
 }

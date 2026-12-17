@@ -22,4 +22,8 @@ public interface ReservationRepository extends JpaRepository<ReservationEntity, 
     long countOverlappingReservations(@Param("roomTypeId") UUID roomTypeId,
                                       @Param("checkIn") LocalDate checkIn,
                                       @Param("checkOut") LocalDate checkOut);
+
+    List<ReservationEntity> findByRoomType_RoomTypeIdAndStatusIn(UUID roomTypeId, List<String> statuses);
+    boolean existsByRoomType_RoomTypeId(UUID roomTypeId);
+    boolean existsByAssignedRoom_RoomIdAndStatusIn(UUID roomId, List<String> statuses);
 }

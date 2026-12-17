@@ -1,31 +1,26 @@
 package com.team12.hms.application.service;
 
-import com.team12.hms.application.port.out.RoomPort;
-import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
-import com.team12.hms.domain.room.Room;
-import com.team12.hms.domain.room.RoomStatus;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import com.hms.domain.exception.ValidationException;
+import com.team12.hms.application.port.out.RoomManagementPort;
+import com.team12.hms.domain.common.ClockProvider;
+import org.junit.jupiter.api.Test;
 
-import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class RoomAppServiceTest {
-    @ParameterizedTest
-    @EnumSource(RoomStatus.class)
-    void cannotSetCleaningDirectlyThroughRoomManagement(RoomStatus initialStatus) {
-        RoomPort rooms = mock(RoomPort.class);
-        Room room = new Room(UUID.randomUUID(), "101", 1, UUID.randomUUID());
-        room.setStatus(initialStatus);
-        when(rooms.findRoomById(room.getId())).thenReturn(Optional.of(room));
+    // BR-65, BR-100: trạng thái phòng không sửa trực tiếp qua PUT /rooms/{id},
+    // kể cả CLEANING (chỉ check-out mới đưa phòng sang CLEANING, BR-83).
+    @Test
+    void cannotSetStatusDirectlyThroughRoomManagement() {
+        RoomManagementPort rooms = mock(RoomManagementPort.class);
+        RoomAppService service = new RoomAppService(rooms, mock(ClockProvider.class));
 
-        assertThrows(IllegalStateTransitionException.class,
-                () -> new RoomAppService(rooms).updateRoomStatus(room.getId(), "CLEANING", null));
-        assertEquals(initialStatus, room.getStatus());
-        verify(rooms, never()).saveRoom(any());
+        assertThrows(ValidationException.class,
+                () -> service.updateRoom(UUID.randomUUID(), "101", UUID.randomUUID(), true));
+        verifyNoInteractions(rooms);
     }
 }

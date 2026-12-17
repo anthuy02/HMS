@@ -1,10 +1,16 @@
 package com.team12.hms.web.advice;
 
 import com.hms.domain.exception.DomainException;
+import com.hms.domain.exception.ErrorCode;
 import com.team12.hms.application.service.AuthAppService.LoginDenied;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
-import org.springframework.dao.OptimisticLockingFailureException;
+import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.OptimisticLockException;
+import jakarta.persistence.PessimisticLockException;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,11 +19,19 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Set<String> DUPLICATE_UNIQUE_INDEXES = Set.of(
+            "ux_room_number_ci",
+            "ux_room_type_name_ci"
+    );
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleUnreadableBody() {
@@ -93,8 +107,48 @@ public class GlobalExceptionHandler {
         ));
     }
 
-    @ExceptionHandler(OptimisticLockingFailureException.class)
+    @ExceptionHandler({
+            ConcurrencyFailureException.class,
+            OptimisticLockException.class,
+            PessimisticLockException.class,
+            LockTimeoutException.class
+    })
     public ResponseEntity<Map<String, Object>> handleConcurrentUpdate() {
-        return handleConflict(new IllegalStateTransitionException("Dữ liệu vừa được cập nhật. Vui lòng tải lại và thử lại."));
+        return error(HttpStatus.CONFLICT, ErrorCode.CONCURRENT_CONFLICT.name(),
+                "Dữ liệu vừa được cập nhật. Vui lòng tải lại và thử lại.");
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        if (isDuplicateUniqueConstraint(ex)) {
+            return error(HttpStatus.CONFLICT, ErrorCode.DUPLICATE_ENTITY.name(),
+                    "Dữ liệu bị trùng lặp.");
+        }
+        throw ex;
+    }
+
+    private static boolean isDuplicateUniqueConstraint(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof ConstraintViolationException cve) {
+                String constraint = cve.getConstraintName();
+                if (constraint != null && DUPLICATE_UNIQUE_INDEXES.contains(constraint.toLowerCase(Locale.ROOT))) {
+                    return true;
+                }
+            }
+            if (current instanceof SQLException sqlEx && "23505".equals(sqlEx.getSQLState())) {
+                String msg = sqlEx.getMessage();
+                if (msg != null) {
+                    String lower = msg.toLowerCase(Locale.ROOT);
+                    for (String indexName : DUPLICATE_UNIQUE_INDEXES) {
+                        if (lower.contains("\"" + indexName + "\"")) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }
