@@ -1,411 +1,259 @@
-import React, { useState, useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus, Lock, Unlock } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { KeyRound, UserCog, UserPlus } from 'lucide-react';
 import { authService } from '../../../api/services/auth.service';
-import { User, Role } from '../../../types/rbac.types';
-import { UserFormModal } from '../components/UserFormModal';
+import { isConflict } from '../../../api/authError';
+import { User } from '../../../types/rbac.types';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { useNotification } from '../../../app/providers/NotificationProvider';
 import { Button } from '../../../components/common/Button';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
-import { SearchInput, Pagination } from '../../../components/common/FormControls';
-import { useNotification } from '../../../app/providers/NotificationProvider';
-import { useMockApi } from '../../../api/config';
+import { LuxurySelect, Pagination, SearchInput } from '../../../components/common/FormControls';
+import { renderQueryState } from '../../../components/common/queryState';
+import { ROLE_LABELS } from '../../../utils/rbac';
+import { UserFormModal } from '../components/UserFormModal';
+import { ChangeRoleModal, ResetPasswordModal } from '../components/UserActionModals';
+import './UserManagementPage.css';
+
+const PAGE_SIZE = 10;
+
+type ModalState =
+  | { type: 'create' }
+  | { type: 'role'; user: User }
+  | { type: 'password'; user: User }
+  | { type: 'toggle'; user: User }
+  | null;
 
 export const UserManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const { user: currentLoggedUser } = useAuth();
+  const { user: me } = useAuth();
   const { notify } = useNotification();
-  const [toggleTarget, setToggleTarget] = useState<User | null>(null);
-
-  // Search & Pagination
+  const [modal, setModal] = useState<ModalState>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Modals
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const usersQuery = useQuery({ queryKey: ['users'], queryFn: authService.getUsers });
+  const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data]);
+  const activeAdminCount = users.filter((u) => u.role === 'ADMIN' && u.isActive).length;
 
-  const { data: dbUsers = [], isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['users'],
-    queryFn: authService.getUsers,
-  });
+  const reload = () => queryClient.invalidateQueries({ queryKey: ['users'] });
 
-  const allUsers = dbUsers;
-
-  // Search filter
-  const filteredUsers = useMemo(() => {
-    return allUsers.filter((u) => {
-      const q = searchTerm.toLowerCase().trim();
-      if (!q) return true;
-      const roleStr =
-        u.role === 'ADMIN'
-          ? 'quản trị admin'
-          : u.role === 'MANAGER'
-          ? 'quản lý manager'
-          : u.role === 'RECEPTIONIST'
-          ? 'lễ tân receptionist'
-          : 'nhân viên buồng phòng housekeeper';
-      return (
-        u.fullName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.phone && u.phone.includes(q)) ||
-        roleStr.includes(q)
-      );
-    });
-  }, [allUsers, searchTerm]);
-
-  // Pagination (5 items per page matching Figma)
-  const pageSize = 5;
-  const totalPages = Math.ceil(filteredUsers.length / pageSize) || 1;
-  const pagedUsers = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredUsers.slice(start, start + pageSize);
-  }, [filteredUsers, currentPage]);
-
-  const handleOpenCreateModal = () => {
-    setEditingUser(null);
-    setIsModalOpen(true);
+  const handleConflict = (message: string) => {
+    notify({ title: 'Dữ liệu đã thay đổi', message: `${message} Danh sách đã được tải lại.`, type: 'error' });
+    setModal(null);
+    void reload();
   };
 
-  const handleOpenEditModal = (u: User) => {
-    setEditingUser(u);
-    setIsModalOpen(true);
-  };
-
-  const handleToggleActive = (targetUser: User) => {
-    setToggleTarget(targetUser);
-  };
-
-  const handleConfirmToggleActive = async () => {
-    if (!toggleTarget) return;
-    try {
-      await authService.toggleUserActive(toggleTarget.id, currentLoggedUser?.id || '');
-      queryClient.invalidateQueries({ queryKey: ['users'] });
+  const toggleMutation = useMutation({
+    mutationFn: (target: User) => authService.toggleUserActive(target.id, me?.id ?? ''),
+    onSuccess: (_data, target) => {
       notify({
-        title: toggleTarget.isActive ? 'Đã khóa tài khoản' : 'Đã kích hoạt tài khoản',
-        message: `Tài khoản ${toggleTarget.fullName} đã được cập nhật trạng thái.`,
-        type: toggleTarget.isActive ? 'warning' : 'success',
+        title: target.isActive ? 'Đã vô hiệu hóa tài khoản' : 'Đã kích hoạt lại tài khoản',
+        message: `Tài khoản ${target.username} đã được cập nhật trạng thái.`,
+        type: target.isActive ? 'warning' : 'success',
         addToCenter: true,
       });
-      setToggleTarget(null);
-    } catch (err: any) {
-      notify({ title: 'Lỗi cập nhật trạng thái', message: err.message || 'Không thể cập nhật tài khoản.', type: 'error' });
-      setToggleTarget(null);
-    }
+      setModal(null);
+      void reload();
+    },
+    onError: (err) => {
+      if (isConflict(err)) handleConflict(err.message);
+      else {
+        notify({ title: 'Lỗi cập nhật trạng thái', message: err.message || 'Không thể cập nhật tài khoản.', type: 'error' });
+        setModal(null);
+      }
+    },
+  });
+
+  const filteredUsers = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim();
+    return users.filter((u) => {
+      if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
+      if (statusFilter === 'ACTIVE' && !u.isActive) return false;
+      if (statusFilter === 'INACTIVE' && u.isActive) return false;
+      if (!q) return true;
+      return [u.username, u.fullName, u.email, u.phone].some((value) => value?.toLowerCase().includes(q));
+    });
+  }, [users, searchTerm, roleFilter, statusFilter]);
+
+  const totalPages = Math.ceil(filteredUsers.length / PAGE_SIZE) || 1;
+  const page = Math.min(currentPage, totalPages);
+  const pagedUsers = filteredUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  /** BR-94: khóa đổi vai trò/vô hiệu hóa với chính mình và với ADMIN hoạt động cuối cùng. */
+  const protectionReason = (u: User): string | null => {
+    if (u.role !== 'ADMIN') return null;
+    if (u.id === me?.id) return 'Không thể đổi vai trò hoặc vô hiệu hóa chính tài khoản ADMIN đang đăng nhập (BR-94).';
+    if (u.isActive && activeAdminCount <= 1) return 'Đây là ADMIN đang hoạt động cuối cùng; hệ thống phải luôn còn ít nhất 1 ADMIN (BR-94).';
+    return null;
   };
 
-  const formatRoleLabel = (role: Role) => {
-    switch (role) {
-      case 'ADMIN':
-        return 'Quản trị';
-      case 'MANAGER':
-        return 'Quản lý';
-      case 'RECEPTIONIST':
-        return 'Lễ tân';
-      case 'HOUSEKEEPER':
-        return 'Nhân viên';
-      default:
-        return role;
-    }
+  const resetFilters = (apply: () => void) => {
+    apply();
+    setCurrentPage(1);
   };
+
+  const state = renderQueryState(usersQuery);
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      {/* Title & Add Button */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
-        <div>
-          <h1
-            style={{
-              fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
-              fontSize: '32px',
-              fontWeight: 700,
-              color: '#482e24',
-              lineHeight: 1.15,
-              margin: '0 0 6px 0',
-              letterSpacing: '-0.3px',
-            }}
-          >
+      <div className="hms-users-header">
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontFamily: '"Tinos", "Times New Roman", Georgia, serif', fontSize: '32px', fontWeight: 700, color: '#482e24', lineHeight: 1.15, margin: '0 0 6px', letterSpacing: '-0.3px' }}>
             Quản lý nhân viên
           </h1>
-          <p
-            style={{
-              fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-              fontSize: '13.5px',
-              color: '#73675e',
-              margin: 0,
-            }}
-          >
-            Quản lý danh sách nhân viên, phân quyền và kiểm soát tài khoản hệ thống.
+          <p style={{ fontSize: '13.5px', color: '#73675e', margin: 0 }}>
+            Tạo tài khoản, phân quyền và kiểm soát trạng thái đăng nhập của nhân viên. Tài khoản không bị xóa, chỉ vô hiệu hóa.
           </p>
         </div>
-
-        <Button variant="primary" icon={<UserPlus size={16} />} onClick={handleOpenCreateModal}>
+        <Button variant="primary" icon={<UserPlus size={16} />} onClick={() => setModal({ type: 'create' })}>
           Thêm nhân viên
         </Button>
       </div>
 
-      {/* Synchronized Search Bar */}
-      <div className="hms-fade-up" style={{ marginBottom: '20px' }}>
+      <div className="hms-users-toolbar">
         <SearchInput
           value={searchTerm}
-          onChange={(val) => {
-            setSearchTerm(val);
-            setCurrentPage(1);
-          }}
-          placeholder="Tìm kiếm tên, email, vai trò..."
+          onChange={(val) => resetFilters(() => setSearchTerm(val))}
+          placeholder="Tìm theo tên đăng nhập, email, SĐT..."
+        />
+        <LuxurySelect
+          id="user-filter-role"
+          label="Vai trò"
+          value={roleFilter}
+          onChange={(e) => resetFilters(() => setRoleFilter(e.target.value))}
+          options={[{ value: 'ALL', label: 'Tất cả vai trò' }, ...Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))]}
+          containerStyle={{ minWidth: '170px' }}
+        />
+        <LuxurySelect
+          id="user-filter-status"
+          label="Trạng thái"
+          value={statusFilter}
+          onChange={(e) => resetFilters(() => setStatusFilter(e.target.value))}
+          options={[
+            { value: 'ALL', label: 'Tất cả trạng thái' },
+            { value: 'ACTIVE', label: 'Hoạt động' },
+            { value: 'INACTIVE', label: 'Vô hiệu hóa' },
+          ]}
+          containerStyle={{ minWidth: '170px' }}
         />
       </div>
 
-      {/* Main Table Card */}
-      <div
-        className="hms-fade-up"
-        style={{
-          animationDelay: '80ms',
-          backgroundColor: '#ffffff',
-          borderRadius: '16px',
-          boxShadow: '0 4px 20px rgba(72, 46, 36, 0.04)',
-          border: '1px solid #ebd9c8',
-          overflow: 'hidden',
-        }}
-      >
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#ede6da' }}>
-              <th
-                style={{
-                  padding: '14px 24px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '24%',
-                }}
-              >
-                HỌ TÊN
-              </th>
-              <th
-                style={{
-                  padding: '14px 20px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '26%',
-                }}
-              >
-                EMAIL
-              </th>
-              <th
-                style={{
-                  padding: '14px 20px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '18%',
-                }}
-              >
-                VAI TRÒ
-              </th>
-              <th
-                style={{
-                  padding: '14px 20px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  width: '20%',
-                }}
-              >
-                TRẠNG THÁI
-              </th>
-              <th
-                style={{
-                  padding: '14px 24px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  color: '#6d5b52',
-                  letterSpacing: '0.5px',
-                  textAlign: 'right',
-                  width: '12%',
-                }}
-              >
-                THAO TÁC
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
+      <div className="hms-users-card">
+        {state ? (
+          <div style={{ padding: '24px', textAlign: 'center' }}>{state}</div>
+        ) : pagedUsers.length === 0 ? (
+          <p role="status" style={{ padding: '40px', textAlign: 'center', color: '#8c7e74', margin: 0 }}>
+            {users.length ? 'Không tìm thấy tài khoản phù hợp với bộ lọc.' : 'Chưa có tài khoản nhân viên.'}
+          </p>
+        ) : (
+          <table className="hms-users-table">
+            <thead>
               <tr>
-                <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
-                  Đang tải danh sách nhân viên...
-                </td>
+                <th scope="col">Tên đăng nhập</th>
+                <th scope="col">Vai trò</th>
+                <th scope="col">Email / SĐT</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Thao tác</th>
               </tr>
-            ) : isError ? (
-              <tr>
-                <td colSpan={5} style={{ padding: '24px', textAlign: 'center' }}>
-                  <p role="alert">{error.message}</p>
-                  <Button variant="secondary" onClick={() => void refetch()}>Thử lại</Button>
-                </td>
-              </tr>
-            ) : pagedUsers.length === 0 ? (
-              <tr>
-                <td colSpan={5} style={{ padding: '40px', textAlign: 'center', color: '#8c7e74' }}>
-                  {allUsers.length ? 'Không tìm thấy nhân viên phù hợp với từ khóa.' : 'Chưa có nhân viên.'}
-                </td>
-              </tr>
-            ) : (
-              pagedUsers.map((emp) => {
+            </thead>
+            <tbody>
+              {pagedUsers.map((u) => {
+                const reason = protectionReason(u);
+                const noteId = `user-lock-${u.id}`;
                 return (
-                  <tr
-                    key={emp.id}
-                    style={{
-                      borderBottom: '1px solid #f2ece3',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
-                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#ffffff')}
-                  >
-                    {/* Full Name */}
-                    <td style={{ padding: '16px 24px', fontSize: '14.5px', fontWeight: 600, color: '#362118' }}>
-                      {emp.fullName}
+                  <tr key={u.id}>
+                    <td data-label="Tài khoản">
+                      <div>
+                        <strong>{u.username}</strong>
+                        {u.fullName && u.fullName !== u.username && <div style={{ fontSize: '12px', color: '#73675e' }}>{u.fullName}</div>}
+                      </div>
                     </td>
-
-                    {/* Email */}
-                    <td style={{ padding: '16px 20px', fontSize: '13.5px', color: '#64748b' }}>
-                      {emp.email}
+                    <td data-label="Vai trò"><span style={{ color: '#1d4ed8', fontWeight: 600 }}>{ROLE_LABELS[u.role]}</span></td>
+                    <td data-label="Liên hệ">
+                      <div style={{ color: '#64748b' }}>
+                        {u.email || u.phone ? <>{u.email && <div>{u.email}</div>}{u.phone && <div>{u.phone}</div>}</> : '—'}
+                      </div>
                     </td>
-
-                    {/* Role */}
-                    <td style={{ padding: '16px 20px', fontSize: '13.5px', color: '#1d4ed8', fontWeight: 600 }}>
-                      {formatRoleLabel(emp.role)}
+                    <td data-label="Trạng thái">
+                      <span className="hms-users-badge" style={u.isActive ? { background: '#dcfce7', color: '#15803d' } : { background: '#fee2e2', color: '#ba1a1a' }}>
+                        {u.isActive ? 'Hoạt động' : 'Vô hiệu hóa'}
+                      </span>
                     </td>
-
-                    {/* Status */}
-                    <td style={{ padding: '16px 20px' }}>
-                      {emp.isActive ? (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            padding: '4px 14px',
-                            backgroundColor: '#dcfce7',
-                            color: '#15803d',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Đang hoạt động
-                        </span>
-                      ) : (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            padding: '4px 14px',
-                            backgroundColor: '#fee2e2',
-                            color: '#ba1a1a',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Tạm khóa
-                        </span>
-                      )}
-                    </td>
-
-                    {/* Actions */}
-                    <td style={{ padding: '16px 24px', textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
-                        {/* Edit Button */}
-                        <button
-                          onClick={() => handleOpenEditModal(emp)}
-                          title={useMockApi ? 'Chỉnh sửa thông tin nhân viên' : 'Chỉnh sửa vai trò nhân viên'}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: '#6d5b52',
-                            cursor: 'pointer',
-                            padding: '6px',
-                            borderRadius: '4px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#ede5d8')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                        >
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                          </svg>
-                        </button>
-
-                        {/* Lock / Unlock Account Button */}
-                        <button
-                          onClick={() => handleToggleActive(emp)}
-                          title={emp.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            color: emp.isActive ? '#ba1a1a' : '#15803d',
-                            cursor: 'pointer',
-                            padding: '6px',
-                            borderRadius: '4px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = emp.isActive ? '#fef2f2' : '#f0fdf4')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                        >
-                          {emp.isActive ? <Lock size={15} /> : <Unlock size={15} />}
-                        </button>
+                    <td data-label="Thao tác">
+                      <div className="hms-users-actions">
+                        <Button size="sm" variant="outline" icon={<UserCog size={14} />} disabled={Boolean(reason)} title={reason ?? undefined}
+                          aria-describedby={reason ? noteId : undefined} aria-label={`Đổi vai trò ${u.username}`}
+                          onClick={() => setModal({ type: 'role', user: u })}>
+                          Đổi vai trò
+                        </Button>
+                        <Button size="sm" variant="outline" icon={<KeyRound size={14} />} aria-label={`Đặt lại mật khẩu ${u.username}`}
+                          onClick={() => setModal({ type: 'password', user: u })}>
+                          Đặt lại MK
+                        </Button>
+                        <Button size="sm" variant={u.isActive ? 'danger' : 'secondary'} disabled={Boolean(reason) && u.isActive} title={u.isActive ? reason ?? undefined : undefined}
+                          aria-describedby={reason && u.isActive ? noteId : undefined}
+                          aria-label={`${u.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'} ${u.username}`}
+                          onClick={() => setModal({ type: 'toggle', user: u })}>
+                          {u.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
+                        </Button>
+                        {reason && <p id={noteId} className="hms-users-lock-note">{reason}</p>}
                       </div>
                     </td>
                   </tr>
                 );
-              })
-            )}
-          </tbody>
-        </table>
+              })}
+            </tbody>
+          </table>
+        )}
 
-        {/* Synchronized Pagination Footer */}
-        <Pagination
-          currentPage={Math.min(currentPage, totalPages)}
-          totalItems={filteredUsers.length}
-          pageSize={pageSize}
-          itemLabel="nhân viên"
-          onPageChange={setCurrentPage}
-        />
+        {!state && (
+          <Pagination currentPage={page} totalItems={filteredUsers.length} pageSize={PAGE_SIZE} itemLabel="tài khoản" onPageChange={setCurrentPage} />
+        )}
       </div>
 
-      {/* User Create / Edit Modal */}
-      <UserFormModal
-        isOpen={isModalOpen}
-        userToEdit={editingUser}
-        onClose={() => {
-          setIsModalOpen(false);
-          setEditingUser(null);
-        }}
-        onSuccess={() => {
-          setIsModalOpen(false);
-          setEditingUser(null);
-          queryClient.invalidateQueries({ queryKey: ['users'] });
-        }}
-      />
-
-      {/* Confirm Toggle User Active Modal */}
+      {modal?.type === 'create' && (
+        <UserFormModal
+          existingUsers={users}
+          onClose={() => setModal(null)}
+          onSuccess={() => {
+            setModal(null);
+            void reload();
+          }}
+        />
+      )}
+      {modal?.type === 'role' && (
+        <ChangeRoleModal
+          target={modal.user}
+          currentAdminId={me?.id ?? ''}
+          onClose={() => setModal(null)}
+          onSuccess={() => {
+            setModal(null);
+            void reload();
+          }}
+          onConflict={handleConflict}
+        />
+      )}
+      {modal?.type === 'password' && (
+        <ResetPasswordModal target={modal.user} onClose={() => setModal(null)} onSuccess={() => setModal(null)} />
+      )}
       <ConfirmModal
-        isOpen={Boolean(toggleTarget)}
-        title={toggleTarget?.isActive ? `Khóa tài khoản ${toggleTarget?.fullName}` : `Kích hoạt lại ${toggleTarget?.fullName}`}
-        message={`Bạn có chắc chắn muốn ${toggleTarget?.isActive ? 'khóa' : 'kích hoạt lại'} tài khoản ${toggleTarget?.fullName || ''}?`}
-        confirmText={toggleTarget?.isActive ? 'Xác nhận khóa' : 'Kích hoạt lại'}
-        isDangerous={Boolean(toggleTarget?.isActive)}
-        onConfirm={handleConfirmToggleActive}
-        onCancel={() => setToggleTarget(null)}
+        isOpen={modal?.type === 'toggle'}
+        title={modal?.type === 'toggle' && modal.user.isActive ? 'Vô hiệu hóa tài khoản' : 'Kích hoạt lại tài khoản'}
+        message={
+          modal?.type === 'toggle'
+            ? modal.user.isActive
+              ? `Vô hiệu hóa ${modal.user.username}? Người này sẽ không thể đăng nhập cho đến khi được kích hoạt lại.`
+              : `Kích hoạt lại tài khoản ${modal.user.username}?`
+            : ''
+        }
+        confirmText={modal?.type === 'toggle' && modal.user.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
+        isDangerous={modal?.type === 'toggle' && modal.user.isActive}
+        isLoading={toggleMutation.isPending}
+        onConfirm={() => modal?.type === 'toggle' && toggleMutation.mutate(modal.user)}
+        onCancel={() => setModal(null)}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Bell, CheckCheck, Trash2, Settings, LogOut, ChevronDown, Crown } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { useNotification, NotificationType } from '../../app/providers/NotificationProvider';
@@ -38,6 +38,7 @@ function getNotifAccent(type: NotificationType): { border: string; badgeBg: stri
 
 export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton }) => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { user, role, logout, switchRole } = useAuth();
   const { notifications, unreadCount, markAsRead, markAllAsRead, clearRead, notify } = useNotification();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -81,7 +82,7 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
       }}
     >
       {menuButton}
-      {isHousekeeper && (
+      {isHousekeeper && pathname.startsWith('/housekeeping') && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <div style={{
             width: '36px', height: '36px', borderRadius: '9px', backgroundColor: '#482e24',
@@ -540,7 +541,7 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
                   type="button"
                   onClick={() => {
                     setDropdownOpen(false);
-                    logout();
+                    void logout();
                   }}
                   style={{
                     width: '100%',

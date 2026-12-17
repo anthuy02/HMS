@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { Role } from '../../types/rbac.types';
+import { ForbiddenView } from './ForbiddenView';
 
 interface ProtectedRouteProps {
   children: React.ReactElement;
@@ -9,16 +10,16 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-  const { isAuthenticated, user, hasRole, sessionExpired } = useAuth();
+  const { isAuthenticated, hasRole, sessionExpired, manualLogout } = useAuth();
   const location = useLocation();
 
+  // BR-77: kiểm tra đăng nhập (401 -> /login) trước, vai trò (403) sau.
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location, sessionExpired }} replace />;
+    return <Navigate to="/login" state={{ from: manualLogout ? undefined : location, sessionExpired }} replace />;
   }
 
-  // Chặn trái quyền và điều hướng sang màn hình 403 Forbidden (TC_AUTH_04, BR08)
   if (allowedRoles && !hasRole(allowedRoles)) {
-    return <Navigate to="/403" state={{ deniedUrl: location.pathname, currentRole: user?.role }} replace />;
+    return <ForbiddenView deniedUrl={location.pathname} />;
   }
 
   return children;

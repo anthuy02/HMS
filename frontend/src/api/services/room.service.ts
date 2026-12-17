@@ -1,5 +1,5 @@
-import { isAxiosError } from 'axios';
 import type { QueryFunctionContext } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
@@ -30,19 +30,38 @@ export const roomTypesQuery = {
   },
 };
 
+/** Vai trò hiện tại đọc từ phiên đã lưu (tránh import vòng với AuthProvider); null nếu chưa có phiên. */
+function currentRole(): Role | null {
+  try {
+    const raw = localStorage.getItem('currentUser');
+    return raw ? ((JSON.parse(raw) as { role?: Role }).role ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tải loại phòng để ghép giá và sức chứa vào danh sách phòng.
+ * BR-79, PL-01: chỉ HOUSEKEEPER (xem trạng thái phòng, không xem giá) được bỏ qua 403 của /room-types;
+ * vai trò khác nhận 403 thì ném lỗi để trang hiện lỗi, không thay bằng giá trị mặc định.
+ */
+async function loadRoomTypes(context?: QueryFunctionContext): Promise<RoomTypeDto[]> {
+  try {
+    return context ? await context.client.fetchQuery(roomTypesQuery) : await roomTypesQuery.queryFn();
+  } catch (err: unknown) {
+    if (isForbiddenError(err) && currentRole() === 'HOUSEKEEPER') return [];
+    throw err;
+  }
+}
+
 export const roomService = {
   getRooms: async (context?: QueryFunctionContext): Promise<Room[]> => {
-    if (isMock) return mockHandlers.getRooms();
-    const { data: rooms } = await axiosClient.get<RoomResponse[]>('/rooms');
+    // Mock và API thật đi chung một đường ghép loại phòng.
+    const rooms: RoomResponse[] = isMock
+      ? (await mockHandlers.getRooms()).map((room) => ({ ...room, roomTypeId: room.roomTypeId ?? '' }))
+      : (await axiosClient.get<RoomResponse[]>('/rooms')).data;
     if (rooms.length === 0) return [];
-    let types: RoomTypeDto[] = [];
-    try {
-      types = context
-        ? await context.client.fetchQuery(roomTypesQuery)
-        : await roomTypesQuery.queryFn();
-    } catch (err: unknown) {
-      if (!isForbiddenError(err)) throw err;
-    }
+    const types = await loadRoomTypes(context);
     const byId = new Map(types.map((type) => [type.id, type]));
     return rooms.map((room) => {
       const details = byId.get(room.roomTypeId);

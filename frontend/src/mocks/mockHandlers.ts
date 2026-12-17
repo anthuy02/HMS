@@ -1,4 +1,6 @@
 import { mockDb } from './mockDb';
+import { AuthError, ConflictError, DISABLED_MESSAGE, LOCK_MINUTES, lockedMessage } from '../api/authError';
+import { normalizePassword } from '../utils/passwordPolicy';
 import { User, LoginCredentials, AuthResponse, Role } from '../types/rbac.types';
 import { Room, RoomStatus, RoomType, RoomTypeDto, RoomPayload, RoomTypePayload, CleaningTask } from '../types/room.types';
 import { Reservation, AvailabilityQuery, BookingType } from '../types/reservation.types';
@@ -45,40 +47,40 @@ export const mockHandlers = {
   login: async (credentials: LoginCredentials): Promise<AuthResponse> => {
     const users = mockDb.getUsers();
     const identifier = (credentials.username || credentials.email || '').toLowerCase().trim();
+    const password = normalizePassword(credentials.password);
     const user = users.find(
       (u) => u.username.toLowerCase() === identifier || u.email.toLowerCase() === identifier
     );
 
     if (!user) {
-      throw new Error('Tài khoản hoặc email không tồn tại.');
+      throw new AuthError('INVALID_CREDENTIALS', 'Tên đăng nhập hoặc mật khẩu không chính xác.');
     }
 
     if (!user.isActive) {
-      throw new Error('Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ Admin (BR-93).');
+      throw new AuthError('ACCOUNT_DISABLED', DISABLED_MESSAGE);
     }
 
     // Kiểm tra khóa tài khoản 15 phút (BR-71)
     if (user.lockedUntil) {
-      const lockTime = new Date(user.lockedUntil).getTime();
-      if (Date.now() < lockTime) {
-        const remainingMinutes = Math.ceil((lockTime - Date.now()) / (1000 * 60));
-        throw new Error(`Tài khoản tạm thời bị khóa do sai mật khẩu 5 lần. Vui lòng thử lại sau ${remainingMinutes} phút (BR-71).`);
-      } else {
-        // Hết thời gian khóa -> mở khóa và reset bộ đếm
-        user.lockedUntil = null;
-        user.failedLoginAttempts = 0;
+      if (Date.now() < new Date(user.lockedUntil).getTime()) {
+        throw new AuthError('ACCOUNT_LOCKED', lockedMessage(user.lockedUntil), user.lockedUntil);
       }
+      user.lockedUntil = null;
+      user.failedLoginAttempts = 0;
     }
 
-    if (user.password !== credentials.password) {
+    if (user.password !== password) {
       user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
       if (user.failedLoginAttempts >= 5) {
-        user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        user.lockedUntil = new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString();
         mockDb.saveUsers(users);
-        throw new Error('Nhập sai mật khẩu 5 lần liên tiếp. Tài khoản đã bị khóa trong 15 phút (BR-71).');
+        throw new AuthError('ACCOUNT_LOCKED', lockedMessage(user.lockedUntil), user.lockedUntil);
       }
       mockDb.saveUsers(users);
-      throw new Error(`Mật khẩu không chính xác. Bạn còn ${5 - user.failedLoginAttempts} lần thử.`);
+      throw new AuthError(
+        'INVALID_CREDENTIALS',
+        `Tên đăng nhập hoặc mật khẩu không chính xác. Bạn còn ${5 - user.failedLoginAttempts} lần thử.`
+      );
     }
 
     // Đăng nhập thành công -> reset bộ đếm
@@ -87,16 +89,17 @@ export const mockHandlers = {
     mockDb.saveUsers(users);
 
     const token = `mock-token-${user.id}-${Date.now()}`;
-    const { password, ...safeUser } = user;
-    localStorage.setItem('token', token);
-    localStorage.setItem('currentUser', JSON.stringify(safeUser));
-
+    const { password: _password, ...safeUser } = user;
+    void _password;
     return { token, user: safeUser as User };
   },
 
   getUsers: async (): Promise<User[]> => {
     const users = mockDb.getUsers();
-    return users.map(({ password, ...u }) => u as User);
+    return users.map(({ password, ...u }) => {
+      void password;
+      return u as User;
+    });
   },
 
   createUser: async (
@@ -109,7 +112,7 @@ export const mockHandlers = {
 
     const users = mockDb.getUsers();
     if (users.some((u) => u.username.toLowerCase() === userData.username.toLowerCase())) {
-      throw new Error(`Username '${userData.username}' đã tồn tại (BR-93).`);
+      throw new Error(`Tên đăng nhập '${userData.username}' đã tồn tại (BR-93).`);
     }
 
     const newUser: User & { password?: string } = {
@@ -124,6 +127,7 @@ export const mockHandlers = {
     mockDb.saveUsers(users);
 
     const { password, ...safe } = newUser;
+    void password;
     return safe as User;
   },
 
@@ -132,23 +136,53 @@ export const mockHandlers = {
     const user = users.find((u) => u.id === userId);
     if (!user) throw new Error('Người dùng không tồn tại.');
 
-    // BR-94: Bảo vệ Admin không được tự vô hiệu hóa chính mình
-    if (user.id === currentAdminId) {
-      throw new Error('Quy tắc [BR-94]: Administrator không được tự vô hiệu hóa tài khoản của chính mình.');
-    }
-
-    // BR-94: Luôn còn ít nhất 1 Admin hoạt động
-    if (user.role === 'ADMIN' && user.isActive) {
-      const activeAdmins = users.filter((u) => u.role === 'ADMIN' && u.isActive);
-      if (activeAdmins.length <= 1) {
-        throw new Error('Quy tắc [BR-94]: Hệ thống phải duy trì ít nhất 01 tài khoản ADMIN đang hoạt động.');
+    if (user.isActive && user.role === 'ADMIN') {
+      // BR-94: Admin không được tự vô hiệu hóa chính mình
+      if (user.id === currentAdminId) {
+        throw new ConflictError('Quy tắc [BR-94]: Admin không được tự vô hiệu hóa tài khoản của chính mình.');
+      }
+      // BR-94: Luôn còn ít nhất 1 Admin hoạt động
+      if (users.filter((u) => u.role === 'ADMIN' && u.isActive).length <= 1) {
+        throw new ConflictError('Quy tắc [BR-94]: Hệ thống phải duy trì ít nhất 01 tài khoản ADMIN đang hoạt động.');
       }
     }
 
     user.isActive = !user.isActive;
     mockDb.saveUsers(users);
     const { password, ...safe } = user;
+    void password;
     return safe as User;
+  },
+
+  updateUserRole: async (userId: string, role: Role, currentAdminId: string): Promise<User> => {
+    const users = mockDb.getUsers();
+    const user = users.find((u) => u.id === userId);
+    if (!user) throw new Error('Người dùng không tồn tại.');
+
+    if (user.role === 'ADMIN' && role !== 'ADMIN') {
+      if (user.id === currentAdminId) {
+        throw new ConflictError('Quy tắc [BR-94]: Admin không được tự đổi vai trò của chính mình.');
+      }
+      if (user.isActive && users.filter((u) => u.role === 'ADMIN' && u.isActive).length <= 1) {
+        throw new ConflictError('Quy tắc [BR-94]: Hệ thống phải duy trì ít nhất 01 tài khoản ADMIN đang hoạt động.');
+      }
+    }
+
+    user.role = role;
+    mockDb.saveUsers(users);
+    const { password, ...safe } = user;
+    void password;
+    return safe as User;
+  },
+
+  resetUserPassword: async (userId: string, password: string): Promise<void> => {
+    const users = mockDb.getUsers();
+    const user = users.find((u) => u.id === userId);
+    if (!user) throw new Error('Người dùng không tồn tại.');
+    user.password = normalizePassword(password);
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    mockDb.saveUsers(users);
   },
 
   // ==========================================

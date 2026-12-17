@@ -8,3 +8,8 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+
+app:
+  payment:
+    mock:
+      allow-header-override: true

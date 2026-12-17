@@ -157,10 +157,15 @@ export const RoomCatalogPage: React.FC = () => {
   // Pagination (9 items per page)
   const pageSize = 9;
   const totalPages = Math.ceil(filteredRooms.length / pageSize) || 1;
+  // Khi số phòng giảm (xóa, lọc), trang đang xem có thể vượt quá số trang: dùng trang cuối còn dữ liệu.
+  const safePage = Math.min(currentPage, totalPages);
+  useEffect(() => {
+    if (currentPage !== safePage) setCurrentPage(safePage);
+  }, [currentPage, safePage]);
   const pagedRooms = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safePage - 1) * pageSize;
     return filteredRooms.slice(start, start + pageSize);
-  }, [filteredRooms, currentPage]);
+  }, [filteredRooms, safePage]);
 
   const tableColSpan =
     3 + (permissions.canViewPrices ? 1 : 0) + (permissions.canManageRooms ? 1 : 0);
@@ -872,7 +877,7 @@ export const RoomCatalogPage: React.FC = () => {
               </table>
 
               <Pagination
-                currentPage={Math.min(currentPage, totalPages)}
+                currentPage={safePage}
                 totalItems={filteredRooms.length}
                 pageSize={pageSize}
                 itemLabel="phòng"

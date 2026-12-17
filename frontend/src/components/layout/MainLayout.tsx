@@ -1,18 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { Menu } from 'lucide-react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../../app/providers/AuthProvider';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
 import './MainLayout.css';
 
 export const MainLayout: React.FC = () => {
-  const { role } = useAuth();
   const location = useLocation();
-  const { pathname } = location;
   const mobileMenu = useRef<HTMLDialogElement>(null);
-  const isHousekeeper = role === 'HOUSEKEEPER';
-  const redirectToHousekeeping = isHousekeeper && pathname.replace(/\/$/, '') !== '/housekeeping';
 
   useEffect(() => {
     mobileMenu.current?.close();
@@ -39,8 +34,8 @@ export const MainLayout: React.FC = () => {
       }}
     >
       {/* 1. Independent Fixed Sidebar (Position Fixed, 100vh, never stretches with content) */}
-      {!isHousekeeper && <div className="hms-desktop-sidebar"><Sidebar /></div>}
-      {!isHousekeeper && (
+      <div className="hms-desktop-sidebar"><Sidebar /></div>
+      {(
         <dialog ref={mobileMenu} className="hms-mobile-menu" aria-label="Menu điều hướng">
           <button type="button" className="hms-mobile-menu-close" onClick={() => mobileMenu.current?.close()}>
             Đóng menu
@@ -51,7 +46,7 @@ export const MainLayout: React.FC = () => {
 
       {/* 2. Main Content Wrapper: Offset by Sidebar width, fixed 100vh with internal scroll */}
       <div
-        className={isHousekeeper ? 'hms-workspace hms-workspace-full' : 'hms-workspace'}
+        className="hms-workspace"
         style={{
           height: '100vh',
           display: 'flex',
@@ -60,7 +55,7 @@ export const MainLayout: React.FC = () => {
           backgroundColor: '#f8f5ec',
         }}
       >
-        <Navbar menuButton={!isHousekeeper && (
+        <Navbar menuButton={(
           <button type="button" className="hms-mobile-menu-trigger" aria-label="Mở menu điều hướng"
             onClick={() => mobileMenu.current?.showModal()}>
             <Menu size={22} aria-hidden="true" />
@@ -77,7 +72,7 @@ export const MainLayout: React.FC = () => {
             color: '#482e24',
           }}
         >
-          {redirectToHousekeeping ? <Navigate to="/housekeeping" replace /> : <Outlet />}
+          <Outlet />
         </main>
       </div>
     </div>

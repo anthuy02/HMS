@@ -2,6 +2,15 @@ import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useMockApi } from '../../../api/config';
+import { AuthError } from '../../../api/authError';
+import { clearReturnTo, readReturnTo } from '../../../api/session';
+import { validatePassword } from '../../../utils/passwordPolicy';
+import { resolvePostLoginPath } from '../../../utils/rbac';
+
+interface LoginLocationState {
+  from?: { pathname: string; search?: string; hash?: string };
+  sessionExpired?: boolean;
+}
 
 export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState(useMockApi ? 'admin01' : '');
@@ -12,19 +21,30 @@ export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const state = location.state as { from?: { pathname: string; search: string; hash: string }; sessionExpired?: boolean } | null;
-  const from = state?.from ?? '/overview';
+  const state = location.state as LoginLocationState | null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError('');
+    // BR-70: chỉ kiểm tra độ dài sau chuẩn hóa NFC; không trim, không log mật khẩu.
+    const passwordError = validatePassword(password);
+    if (!username.trim()) {
+      setError('Vui lòng nhập tên đăng nhập.');
+      return;
+    }
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
     setLoading(true);
     try {
-      await login({ username, password });
-      navigate(from, { replace: true });
-    } catch (err: any) {
-      setError(err.message || 'Đăng nhập thất bại.');
-    } finally {
+      const user = await login({ username: username.trim(), password });
+      const requested = state?.from ? state.from.pathname + (state.from.search ?? '') : readReturnTo();
+      clearReturnTo();
+      navigate(resolvePostLoginPath(user.role, requested), { replace: true });
+    } catch (err) {
+      setError(err instanceof AuthError || err instanceof Error ? err.message : 'Đăng nhập thất bại.');
       setLoading(false);
     }
   };
@@ -105,6 +125,7 @@ export const LoginPage: React.FC = () => {
 
         {error && (
           <div
+            role="alert"
             style={{
               padding: '12px 16px',
               backgroundColor: '#fef2f2',
@@ -120,13 +141,18 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        {state?.sessionExpired && <p role="status">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</p>}
+        {state?.sessionExpired && (
+          <p role="status" style={{ margin: '0 0 16px', padding: '10px 14px', borderRadius: '8px', backgroundColor: '#fff7e6', border: '1px solid #f5d9a8', color: '#7a5200', fontSize: '13px' }}>
+            Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.
+          </p>
+        )}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
+            <label htmlFor="login-username" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
               Tên đăng nhập
             </label>
             <input
+              id="login-username"
               name="username"
               type="text"
               autoComplete="username"
@@ -149,11 +175,14 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
+            <label htmlFor="login-password" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
               Mật khẩu
             </label>
             <input
+              id="login-password"
+              name="password"
               type="password"
+              autoComplete="current-password"
               placeholder="Nhập mật khẩu"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

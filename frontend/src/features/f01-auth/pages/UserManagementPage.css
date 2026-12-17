@@ -1,0 +1,124 @@
+.hms-users-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.hms-users-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+  align-items: flex-end;
+}
+
+.hms-users-toolbar > * {
+  min-width: 0;
+}
+
+.hms-users-card {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(72, 46, 36, 0.04);
+  border: 1px solid #ebd9c8;
+  overflow: hidden;
+}
+
+.hms-users-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.hms-users-table th {
+  padding: 14px 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6d5b52;
+  letter-spacing: 0.5px;
+  background: #ede6da;
+  text-transform: uppercase;
+}
+
+.hms-users-table td {
+  padding: 14px 16px;
+  font-size: 13.5px;
+  color: #362118;
+  border-bottom: 1px solid #f2ece3;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.hms-users-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hms-users-lock-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  color: #8a5a00;
+  line-height: 1.4;
+}
+
+.hms-users-badge {
+  display: inline-flex;
+  padding: 3px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .hms-users-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .hms-users-table,
+  .hms-users-table tbody,
+  .hms-users-table tr,
+  .hms-users-table td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .hms-users-table tr {
+    padding: 8px 0;
+    border-bottom: 8px solid #f8f5ec;
+  }
+
+  .hms-users-table td {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    padding: 6px 14px;
+    border: 0;
+  }
+
+  .hms-users-table td::before {
+    content: attr(data-label);
+    flex: 0 0 88px;
+    font-weight: 700;
+    font-size: 12px;
+    color: #6d5b52;
+  }
+
+  .hms-users-table td > * {
+    min-width: 0;
+    text-align: right;
+  }
+
+  .hms-users-table .hms-users-actions {
+    justify-content: flex-end;
+  }
+}

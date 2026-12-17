@@ -203,16 +203,24 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await expect(page.locator('tr').filter({ hasText: 'Phòng 101' })).toContainText('600.000');
   });
 
-  test('TS05-UI-09: Nhân viên dọn phòng vào /rooms bị chuyển sang /housekeeping và không thấy giá, loại phòng hay nút thao tác phòng', async ({ page }) => {
+  test('TS05-UI-09: Nhân viên dọn phòng vào /rooms thấy trạng thái phòng, không thấy giá, loại phòng hay nút thao tác', async ({ page }) => {
     await loginAs(page, 'donphong01');
     await page.goto('/rooms');
 
-    // MainLayout (FE-01) chuyển HOUSEKEEPER về /housekeeping (BR-79, PL-01)
-    await expect(page).toHaveURL(/\/housekeeping$/);
+    // BR-79, PL-01: HOUSEKEEPER được xem trạng thái phòng; /room-types trả 403 nên loại và giá không hiện
+    await expect(page).toHaveURL(/\/rooms$/);
+    await expect(page.getByRole('heading', { name: 'Quản lý phòng', exact: true })).toBeVisible();
+    const row = page.locator('tr').filter({ hasText: 'Phòng 101' });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('Trống');
+    await expect(row).toContainText('Chưa xác định');
+    await expect(row).not.toContainText('600.000');
+
     await expect(page.locator('th', { hasText: 'GIÁ (VNĐ/ĐÊM)' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Thêm phòng' })).toHaveCount(0);
-    await expect(page.getByTitle('Tùy chọn trạng thái phòng')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Loại phòng', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Thêm phòng' })).toHaveCount(0);
+    await expect(page.getByTitle('Chỉnh sửa thông tin phòng')).toHaveCount(0);
+    await expect(page.getByTitle('Tùy chọn trạng thái phòng')).toHaveCount(0);
   });
 
   test('TS05-UI-10: Admin sửa loại phòng có ô giá bị khóa, sửa sức chứa được, không có nút Thêm loại phòng', async ({ page }) => {
@@ -326,5 +334,37 @@ test.describe('TS05: Quản lý Phòng, Loại phòng & Bảo trì (F02 - BR-65,
     await expect(page.getByRole('heading', { name: /Chưa phân tầng \(1 phòng\)/ })).toBeVisible();
 
     await expect(page.getByRole('article')).toHaveCount(7);
+  });
+  test('TS05-UI-14: Xóa phòng duy nhất của trang cuối thì bảng quay về trang còn dữ liệu', async ({ page }) => {
+    await loginAs(page, 'quanly01');
+    await page.goto('/rooms');
+
+    // 6 phòng mẫu + 4 phòng mới = 10 phòng, trang 2 (9 phòng/trang) chỉ có phòng P4
+    for (const roomNumber of ['P1', 'P2', 'P3', 'P4']) {
+      await page.getByRole('button', { name: 'Thêm phòng' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Thêm phòng mới', exact: true });
+      await dialog.getByPlaceholder('Ví dụ: 104, 203...').fill(roomNumber);
+      await dialog.getByRole('button', { name: 'Tạo phòng mới', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    await page.getByRole('button', { name: '2', exact: true }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    const lastRow = page.locator('tr').filter({ hasText: 'Phòng P4' });
+    await expect(lastRow).toBeVisible();
+
+    await lastRow.getByTitle('Tùy chọn trạng thái phòng').click();
+    const deleteRoomBtn = page.getByRole('button', { name: 'Xóa phòng', exact: true });
+    await expect(deleteRoomBtn).toBeVisible();
+    await deleteRoomBtn.click();
+    const confirmDialog = page.getByRole('dialog', { name: 'Xóa Phòng P4', exact: true });
+    await confirmDialog.getByRole('button', { name: 'Xóa phòng', exact: true }).click();
+    await expect(confirmDialog).toBeHidden();
+
+    // Còn 9 phòng: bảng hiện trang 1 đủ 9 dòng, không trống
+    await expect(page.locator('tbody tr')).toHaveCount(9);
+    await expect(page.locator('tr').filter({ hasText: 'Phòng 101' })).toBeVisible();
+    await expect(page.getByText('Không tìm thấy phòng phù hợp')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '2', exact: true })).toHaveCount(0);
   });
 });

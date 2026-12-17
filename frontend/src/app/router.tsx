@@ -1,7 +1,9 @@
 import React from 'react';
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { createBrowserRouter } from 'react-router-dom';
 import { MainLayout } from '../components/layout/MainLayout';
 import { ProtectedRoute } from '../components/guards/ProtectedRoute';
+import { RoleHome } from '../components/guards/RoleHome';
+import { ROUTE_ROLES } from '../utils/rbac';
 
 // F01
 import { LoginPage } from '../features/f01-auth/pages/LoginPage';
@@ -51,17 +53,21 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
-        element: <OverviewPage />,
+        element: <RoleHome />,
       },
       {
         path: 'overview',
-        element: <OverviewPage />,
+        element: (
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.overview}>
+            <OverviewPage />
+          </ProtectedRoute>
+        ),
       },
       // [F01] User Management (Chỉ ADMIN - AUTH_01, BR-93)
       {
         path: 'users',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.users}>
             <UserManagementPage />
           </ProtectedRoute>
         ),
@@ -70,7 +76,7 @@ export const router = createBrowserRouter([
       {
         path: 'system-settings',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.systemSettings}>
             <SystemSettingsPage />
           </ProtectedRoute>
         ),
@@ -79,7 +85,7 @@ export const router = createBrowserRouter([
       {
         path: 'rooms',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.rooms}>
             <RoomCatalogPage />
           </ProtectedRoute>
         ),
@@ -88,7 +94,7 @@ export const router = createBrowserRouter([
       {
         path: 'reservations',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.reservations}>
             <ReservationListPage />
           </ProtectedRoute>
         ),
@@ -97,7 +103,7 @@ export const router = createBrowserRouter([
       {
         path: 'front-desk',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.frontDesk}>
             <FrontDeskOperationPage />
           </ProtectedRoute>
         ),
@@ -106,7 +112,7 @@ export const router = createBrowserRouter([
       {
         path: 'billing',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.billing}>
             <BillingLedgerPage />
           </ProtectedRoute>
         ),
@@ -114,7 +120,7 @@ export const router = createBrowserRouter([
       {
         path: 'billing/:invoiceId',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.billing}>
             <InvoiceDetailPage />
           </ProtectedRoute>
         ),
@@ -123,7 +129,7 @@ export const router = createBrowserRouter([
       {
         path: 'housekeeping',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST', 'HOUSEKEEPER']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.housekeeping}>
             <HousekeepingBoardPage />
           </ProtectedRoute>
         ),
@@ -131,7 +137,7 @@ export const router = createBrowserRouter([
       {
         path: 'services',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.services}>
             <ServiceCatalogPage />
           </ProtectedRoute>
         ),
@@ -139,7 +145,7 @@ export const router = createBrowserRouter([
       {
         path: 'service-orders',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.serviceOrders}>
             <RoomServiceOrderPage />
           </ProtectedRoute>
         ),
@@ -148,7 +154,7 @@ export const router = createBrowserRouter([
       {
         path: 'reports',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.reports}>
             <ExecutiveDashboardPage />
           </ProtectedRoute>
         ),
@@ -156,7 +162,7 @@ export const router = createBrowserRouter([
       {
         path: 'reports/shift',
         element: (
-          <ProtectedRoute allowedRoles={['ADMIN', 'MANAGER', 'RECEPTIONIST']}>
+          <ProtectedRoute allowedRoles={ROUTE_ROLES.shiftReport}>
             <ShiftAllocationBoard />
           </ProtectedRoute>
         ),
@@ -165,6 +171,6 @@ export const router = createBrowserRouter([
   },
   {
     path: '*',
-    element: <Navigate to="/rooms" replace />,
+    element: <RoleHome />,
   },
 ]);

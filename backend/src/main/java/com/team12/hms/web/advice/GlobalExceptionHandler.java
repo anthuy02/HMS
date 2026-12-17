@@ -5,15 +5,18 @@ import com.hms.domain.exception.ErrorCode;
 import com.team12.hms.application.service.AuthAppService.LoginDenied;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
 import com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException;
+import com.team12.hms.infrastructure.payment.PaymentGatewayTimeoutException;
 import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.persistence.PessimisticLockException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -41,6 +44,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PARAMETER", "Tham số không đúng định dạng: " + ex.getName());
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<Map<String, Object>> handleMissingRequestHeader(MissingRequestHeaderException ex) {
+        if ("Idempotency-Key".equalsIgnoreCase(ex.getHeaderName())) {
+            return error(
+                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.MISSING_IDEMPOTENCY_KEY.name(),
+                    ErrorCode.MISSING_IDEMPOTENCY_KEY.getDefaultMessage()
+            );
+        }
+        return error(
+                HttpStatus.BAD_REQUEST,
+                "MISSING_REQUEST_HEADER",
+                "Thiếu HTTP header bắt buộc: " + ex.getHeaderName()
+        );
     }
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -150,5 +169,22 @@ public class GlobalExceptionHandler {
             current = current.getCause();
         }
         return false;
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleLockFailure() {
+        return error(
+                HttpStatus.CONFLICT,
+                ErrorCode.CONCURRENT_CONFLICT.name(),
+                ErrorCode.CONCURRENT_CONFLICT.getDefaultMessage()
+        );
+    }
+
+    @ExceptionHandler(PaymentGatewayTimeoutException.class)
+    public ResponseEntity<Map<String, Object>> handlePaymentGatewayTimeout(PaymentGatewayTimeoutException ex) {
+        String message = ex.getMessage() != null
+                ? ex.getMessage()
+                : "Giao dịch qua cổng thanh toán bị timeout, cần đối soát trước khi thử lại.";
+        return error(HttpStatus.GATEWAY_TIMEOUT, "PAYMENT_GATEWAY_TIMEOUT", message);
     }
 }
