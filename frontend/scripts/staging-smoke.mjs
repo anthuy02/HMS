@@ -45,18 +45,18 @@ try {
   assert.equal(userData.phone, null);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Quản lý nhân viên' })).toBeVisible();
-  const search = page.getByPlaceholder('Tìm kiếm tên, email, vai trò...');
+  const search = page.getByPlaceholder('Tìm theo tên đăng nhập, email, SĐT...');
   await search.fill(usernameWithoutContact);
   const userRow = page.locator('tr').filter({ hasText: usernameWithoutContact });
   await expect(userRow).toBeVisible();
-  await userRow.getByTitle('Chỉnh sửa vai trò nhân viên').click();
-  const userDialog = page.getByRole('dialog', { name: 'Chỉnh sửa vai trò nhân viên' });
+  await userRow.getByRole('button', { name: `Đổi vai trò ${usernameWithoutContact}` }).click();
+  const userDialog = page.getByRole('dialog', { name: 'Đổi vai trò' });
   await expect(userDialog).toBeVisible();
-  await userDialog.getByRole('button', { name: 'Lễ tân' }).click();
+  await userDialog.getByRole('button', { name: 'Vai trò mới' }).click();
   await userDialog.getByRole('option', { name: 'Quản lý' }).click();
   const roleUpdate = page.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/auth/users/${userData.id}` && response.request().method() === 'PUT');
-  await userDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await userDialog.getByRole('button', { name: 'Lưu vai trò' }).click();
   const roleResponse = await roleUpdate;
   assert.equal(roleResponse.status(), 200);
   const updatedUser = await roleResponse.json();
