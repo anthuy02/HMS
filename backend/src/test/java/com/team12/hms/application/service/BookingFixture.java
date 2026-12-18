@@ -30,6 +30,7 @@ import com.hms.domain.port.RoomTypeRepository;
 import com.hms.domain.port.SystemConfigRepository;
 import com.hms.domain.port.TransactionRunner;
 import com.hms.domain.port.VoucherRepository;
+import com.team12.hms.application.port.out.IdempotentResponseMetaPort;
 import com.team12.hms.application.port.out.ReservationPort;
 import com.team12.hms.application.port.out.RoomPort;
 
@@ -83,6 +84,10 @@ final class BookingFixture {
     final ReservationAppService app;
 
     BookingFixture() {
+        this(ReservationCreateGate.unlimited(), key -> Optional.empty());
+    }
+
+    BookingFixture(ReservationCreateGate createGate, IdempotentResponseMetaPort responseMeta) {
         roomTypes.add(RoomType.create(standardId, "STANDARD", new BigDecimal("600000"), 2));
         roomTypes.add(RoomType.create(suiteId, "SUITE", new BigDecimal("1800000"), 4));
         roomTypes.add(RoomType.create(oddRateId, "ODD", new BigDecimal("333335"), 2));
@@ -111,7 +116,7 @@ final class BookingFixture {
         when(roomPort.findRoomTypeById(oddRateId)).thenReturn(Optional.of(
                 new com.team12.hms.domain.room.RoomType(oddRateId, "ODD", 2, new BigDecimal("333335"))));
         app = new ReservationAppService(mock(ReservationPort.class), roomPort, legacyClock, domain, roomTypes, rooms, reservations,
-                k -> Optional.empty(), com.team12.hms.application.service.ReservationCreateGate.unlimited(),
+                responseMeta, createGate,
                 new com.team12.hms.infrastructure.domainport.ReservationTxRunner(tx));
     }
 

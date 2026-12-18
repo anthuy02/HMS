@@ -172,21 +172,23 @@ public class ReservationAppService implements ReservationUseCase {
                 c.adultCount() == null ? 1 : c.adultCount(), List.copyOf(births),
                 c.checkInDate(), checkOut, hourlyStart, hourlyHours, c.voucherCode());
 
-        // Adapter idempotency của PR #21 yêu cầu checkAndLock chạy trong giao dịch ngoài (advisory lock gắn với giao dịch
-        // này). Tên hạng phòng của phản hồi (BR-90) đã được chốt cùng lúc đánh dấu hoàn tất (RoomNameFreezingIdempotencyStore),
-        // nên đọc lại từ bản ghi idempotency; chỉ dùng tên hiện tại nếu bản ghi cũ chưa có.
-        com.hms.domain.model.Reservation created = createGate.run(() -> transactionRunner.runCreate(
-                () -> reservationService.create(cmd, actorId, idempotencyKey)));
-        String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)
-                .or(() -> roomPort.findRoomTypeById(created.getRoomTypeId())
-                        .map(com.team12.hms.domain.room.RoomType::getName))
-                .orElse(null);
-        int nights = created.getBookingType() == BookingType.NIGHTLY
-                ? (int) ChronoUnit.DAYS.between(created.getCheckInDate(), created.getCheckOutDate()) : 0;
-        int hours = created.getHourlyDurationHours() == null ? 0 : created.getHourlyDurationHours();
-        BigDecimal roomCharge = billingService.calcRoomCharge(
-                created.getBookingType(), nights, hours, created.getSnapshot().nightlyRate());
-        return new ReservationDetail(created, roomTypeName, roomCharge);
+        return createGate.run(() -> {
+            com.hms.domain.model.Reservation created = transactionRunner.runCreate(
+                    () -> reservationService.create(cmd, actorId, idempotencyKey));
+
+            // BR-90: Đọc tên hạng phòng đã chốt sau khi commit. Giữ cổng đến hết truy vấn này để
+            // lượt tạo đơn kế tiếp không lấy cả hai kết nối khi lượt hiện tại đang dựng phản hồi.
+            String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)
+                    .or(() -> roomPort.findRoomTypeById(created.getRoomTypeId())
+                            .map(com.team12.hms.domain.room.RoomType::getName))
+                    .orElse(null);
+            int nights = created.getBookingType() == BookingType.NIGHTLY
+                    ? (int) ChronoUnit.DAYS.between(created.getCheckInDate(), created.getCheckOutDate()) : 0;
+            int hours = created.getHourlyDurationHours() == null ? 0 : created.getHourlyDurationHours();
+            BigDecimal roomCharge = billingService.calcRoomCharge(
+                    created.getBookingType(), nights, hours, created.getSnapshot().nightlyRate());
+            return new ReservationDetail(created, roomTypeName, roomCharge);
+        });
     }
 
     @Override

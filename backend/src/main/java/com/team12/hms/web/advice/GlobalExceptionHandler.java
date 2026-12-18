@@ -35,6 +35,10 @@ public class GlobalExceptionHandler {
             "ux_room_number_ci",
             "ux_room_type_name_ci"
     );
+    private static final Set<String> ROOM_OCCUPANCY_CONSTRAINTS = Set.of(
+            "ex_res_room_no_overlap",
+            "ux_res_one_checked_in_per_room"
+    );
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleUnreadableBody() {
@@ -139,27 +143,32 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        if (isDuplicateUniqueConstraint(ex)) {
+        if (violatesConstraint(ex, ROOM_OCCUPANCY_CONSTRAINTS, Set.of("23505", "23P01"))) {
+            return error(HttpStatus.CONFLICT, ErrorCode.CONCURRENT_CONFLICT.name(),
+                    "Phòng đã được dùng cho một đơn đặt khác trong khoảng thời gian này.");
+        }
+        if (violatesConstraint(ex, DUPLICATE_UNIQUE_INDEXES, Set.of("23505"))) {
             return error(HttpStatus.CONFLICT, ErrorCode.DUPLICATE_ENTITY.name(),
                     "Dữ liệu bị trùng lặp.");
         }
         throw ex;
     }
 
-    private static boolean isDuplicateUniqueConstraint(Throwable ex) {
+    private static boolean violatesConstraint(Throwable ex, Set<String> names, Set<String> sqlStates) {
         Throwable current = ex;
         while (current != null) {
             if (current instanceof ConstraintViolationException cve) {
                 String constraint = cve.getConstraintName();
-                if (constraint != null && DUPLICATE_UNIQUE_INDEXES.contains(constraint.toLowerCase(Locale.ROOT))) {
+                if (constraint != null && names.contains(constraint.toLowerCase(Locale.ROOT))) {
                     return true;
                 }
             }
-            if (current instanceof SQLException sqlEx && "23505".equals(sqlEx.getSQLState())) {
+            if (current instanceof SQLException sqlEx && sqlEx.getSQLState() != null
+                    && sqlStates.contains(sqlEx.getSQLState())) {
                 String msg = sqlEx.getMessage();
                 if (msg != null) {
                     String lower = msg.toLowerCase(Locale.ROOT);
-                    for (String indexName : DUPLICATE_UNIQUE_INDEXES) {
+                    for (String indexName : names) {
                         if (lower.contains("\"" + indexName + "\"")) {
                             return true;
                         }
