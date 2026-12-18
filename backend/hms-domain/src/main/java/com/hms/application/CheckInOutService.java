@@ -101,13 +101,8 @@ public class CheckInOutService {
 
         Instant now = clockProvider.now();
         ZoneId zone = clockProvider.getBusinessZone();
-        String requestHash = IdempotencyGuard.sha256Hex("CHECK_IN|" + reservationId + "|" + roomId);
-        IdempotencyGuard.OperationContext opCtx = new IdempotencyGuard.OperationContext(
-            reservationId, false, Set.of()
-        );
-
         // P7P-F12: Gọi guard NGOÀI try để lỗi 400 / 422 / 409 và DUPLICATE_REPLAY không chạm markIncomplete
-        IdempotencyGuard.Decision decision = idempotencyGuard.begin(idempotencyKey, requestHash, now, opCtx);
+        IdempotencyGuard.Decision decision = idempotencyGuard.beginCheckIn(idempotencyKey, reservationId, roomId, now);
         if (decision.isReplay()) {
             return IdempotencyPayloadCodec.decodeReservation(decision.existingRecord().getResponseBodyJson());
         }
@@ -121,24 +116,7 @@ public class CheckInOutService {
                 Room room = roomRepo.findById(roomId)
                     .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy phòng"));
 
-                // BR-81, OPEN-33, TODO(OPEN-40): Phòng đã xóa mềm hoặc khác loại với đơn bị từ chối HTTP 409
-                if (room.isDeleted() || !room.getRoomTypeId().equals(res.getRoomTypeId())) {
-                    throw new ConflictException(
-                        ErrorCode.INVALID_OPERATION_STATE,
-                        "Phòng đã bị xóa hoặc không cùng loại phòng với đơn đặt"
-                    );
-                }
-                // BR-81, BR-10: Phòng RESERVED nhưng giữ cho đơn khác bị từ chối HTTP 409
-                if (room.getStatus() == RoomStatus.RESERVED && !roomId.equals(res.getAssignedRoomId())) {
-                    throw new ConflictException(
-                        ErrorCode.INVALID_OPERATION_STATE,
-                        "Phòng đang được giữ trước cho đơn đặt phòng khác"
-                    );
-                }
-
-                res.checkIn(roomId, lockedNow, zone, cancellationPolicy);
-                // BR-65, BR-81, BR-10: Phòng chưa sẵn sàng (CLEANING/OCCUPIED/OUT_OF_SERVICE) tự bị từ chối tại đây
-                room.transitionTo(RoomStatus.OCCUPIED, null);
+                res.checkInTo(room, lockedNow, zone, cancellationPolicy);
 
                 roomRepo.saveWithVersion(room);
                 Reservation saved = reservationRepo.saveWithVersion(res);

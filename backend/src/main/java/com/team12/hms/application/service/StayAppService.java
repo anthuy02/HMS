@@ -16,7 +16,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,31 +39,6 @@ public class StayAppService implements StayUseCase {
         this.invoicePort = invoicePort;
         this.cleaningTaskPort = cleaningTaskPort;
         this.clockProvider = clockProvider;
-    }
-
-    @Override
-    @Transactional
-    public Reservation checkIn(UUID resId, UUID roomId) {
-        Reservation res = reservationPort.findById(resId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn đặt phòng."));
-
-        Room room = (roomId != null)
-                ? roomPort.findRoomById(roomId).orElseThrow(() -> new IllegalArgumentException("Phòng không tồn tại."))
-                : (res.getRoomId() != null ? roomPort.findRoomById(res.getRoomId()).orElse(null) : null);
-
-        if (room == null) {
-            throw new IllegalArgumentException("Chưa chỉ định phòng cụ thể để Check-in.");
-        }
-
-        // BR-80, BR-81: Chuyển phòng sang OCCUPIED & đơn sang CHECKED_IN
-        room.setStatus(RoomStatus.OCCUPIED);
-        roomPort.saveRoom(room);
-
-        res.setRoomId(room.getId());
-        res.setRoomNumber(room.getRoomNumber());
-        res.setStatus("CHECKED_IN");
-        res.setActualCheckInTime(clockProvider.now());
-        return reservationPort.save(res);
     }
 
     @Override

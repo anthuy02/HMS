@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hms.domain.exception.ErrorCode;
-import com.hms.domain.exception.InvalidConfigException;
 import com.hms.domain.exception.ValidationException;
 import com.hms.domain.model.BookingType;
 import com.hms.domain.model.PricingSnapshot;
@@ -36,8 +35,6 @@ import java.util.stream.Collectors;
 @RequestMapping("/reservations")
 public class ReservationController {
     /** OpenAPI khai báo Idempotency-Key format uuid (36 ký tự, nằm trong giới hạn 61 của transaction_id "TX-"+key). */
-    private static final java.util.regex.Pattern UUID_KEY =
-            java.util.regex.Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
     private final ReservationUseCase reservationUseCase;
     private final ObjectMapper objectMapper;
@@ -71,13 +68,7 @@ public class ReservationController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody(required = false) String body) {
 
-        if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new InvalidConfigException(ErrorCode.MISSING_IDEMPOTENCY_KEY, "Thiếu Idempotency-Key bắt buộc");
-        }
-        if (!UUID_KEY.matcher(idempotencyKey).matches()) {
-            throw new InvalidConfigException(ErrorCode.MISSING_IDEMPOTENCY_KEY,
-                    "Idempotency-Key phải là UUID (OpenAPI: format uuid)");
-        }
+        IdempotencyKeyHeader.requireUuid(idempotencyKey);
         CreateReservationCommand command = parseCreateRequest(body);
         ReservationDetail created = reservationUseCase.createReservation(command, currentActorId(), idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(toCreatedDto(created));

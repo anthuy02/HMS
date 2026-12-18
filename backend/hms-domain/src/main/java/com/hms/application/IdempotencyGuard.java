@@ -30,7 +30,7 @@ import java.util.UUID;
  * Helper điều phối kiểm tra Idempotency-Key, chống tái sử dụng key gắn giao dịch tiền (OPEN-50, P9P-F01, P9P-F06),
  * kiểm thao tác tiền dở dang (OPEN-49, P9P-F07) và băm SHA-256 chuỗi chuẩn hóa (BR-90, BR-91).
  */
-final class IdempotencyGuard {
+public final class IdempotencyGuard {
 
     private static final String NULL_TOKEN = "<null>";
     private static final String SHA_256_ALGORITHM = "SHA-256";
@@ -38,12 +38,12 @@ final class IdempotencyGuard {
     private final IdempotencyStore idempotencyStore;
     private final PaymentTransactionRepository paymentTxRepo;
 
-    IdempotencyGuard(IdempotencyStore idempotencyStore, PaymentTransactionRepository paymentTxRepo) {
+    public IdempotencyGuard(IdempotencyStore idempotencyStore, PaymentTransactionRepository paymentTxRepo) {
         this.idempotencyStore = Objects.requireNonNull(idempotencyStore, "IdempotencyStore không được null");
         this.paymentTxRepo = Objects.requireNonNull(paymentTxRepo, "PaymentTransactionRepository không được null");
     }
 
-    record Decision(boolean isReplay, Instant lockedTimestamp, IdempotencyRecord existingRecord) {
+    public record Decision(boolean isReplay, Instant lockedTimestamp, IdempotencyRecord existingRecord) {
     }
 
     record OperationContext(
@@ -51,6 +51,11 @@ final class IdempotencyGuard {
         boolean allowNullReservationId,
         Set<TransactionType> allowedTransactionTypes
     ) {
+    }
+
+    public Decision beginCheckIn(String key, UUID reservationId, UUID requestedRoomId, Instant now) {
+        String requestHash = sha256Hex("CHECK_IN|" + reservationId + "|" + requestedRoomId);
+        return begin(key, requestHash, now, new OperationContext(reservationId, false, Set.of()));
     }
 
     Decision begin(String idempotencyKey, String requestHash, Instant now, OperationContext opCtx) {

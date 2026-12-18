@@ -147,20 +147,25 @@ public final class Reservation {
         );
     }
 
+    @Requirement({"BR-65", "BR-81"})
+    public void checkInTo(Room room, Instant now, ZoneId zone, CancellationPolicy policy) {
+        if (room.isDeleted() || !room.getRoomTypeId().equals(roomTypeId)) {
+            throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE,
+                "Phòng đã bị xóa hoặc không cùng loại phòng với đơn đặt");
+        }
+        if (room.getStatus() == RoomStatus.RESERVED && !room.getId().equals(assignedRoomId)) {
+            throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE,
+                "Phòng đang được giữ trước cho đơn đặt phòng khác");
+        }
+        checkIn(room.getId(), now, zone, policy);
+        room.transitionTo(RoomStatus.OCCUPIED, null);
+    }
+
     @Requirement({"BR-24", "BR-66", "BR-80", "BR-81"})
     public void checkIn(UUID roomId, Instant now, ZoneId zone, CancellationPolicy policy) {
         Objects.requireNonNull(roomId, "Mã phòng không được null");
-        Objects.requireNonNull(now, "Thời điểm check-in không được null");
-        Objects.requireNonNull(zone, "Múi giờ không được null");
-        Objects.requireNonNull(policy, "CancellationPolicy không được null");
-
-        // Bước 1: Kiểm tra trạng thái CONFIRMED -> CHECKED_IN (BR-66, BR-80)
-        validateTransition(ReservationStatus.CHECKED_IN);
-        // Bước 2: Kiểm tra cửa sổ check-in và chưa tới mốc no-show (BR-80, BR-24, TODO(OPEN-19), TODO(OPEN-20))
-        if (!policy.isEligibleForCheckIn(this, now, zone)) {
-            throw new IllegalStateTransitionException("Thời điểm hiện tại ngoài cửa sổ check-in hợp lệ");
-        }
-        // Bước 3: Đơn đã gán trước chỉ được check-in đúng phòng đã gán (BR-81, TODO(OPEN-19))
+        validateCheckInWindow(now, zone, policy);
+        // BR-81: Đơn đã gán trước chỉ được check-in vào chính phòng đó.
         if (this.assignedRoomId != null && !this.assignedRoomId.equals(roomId)) {
             throw new ConflictException(
                 ErrorCode.INVALID_OPERATION_STATE,
@@ -170,6 +175,17 @@ public final class Reservation {
         this.status = ReservationStatus.CHECKED_IN;
         this.assignedRoomId = roomId;
         this.actualCheckInTime = now;
+    }
+
+    public void validateCheckInWindow(Instant now, ZoneId zone, CancellationPolicy policy) {
+        Objects.requireNonNull(now, "Thời điểm check-in không được null");
+        Objects.requireNonNull(zone, "Múi giờ không được null");
+        Objects.requireNonNull(policy, "CancellationPolicy không được null");
+
+        validateTransition(ReservationStatus.CHECKED_IN);
+        if (!policy.isEligibleForCheckIn(this, now, zone)) {
+            throw new IllegalStateTransitionException("Thời điểm hiện tại ngoài cửa sổ check-in hợp lệ");
+        }
     }
 
     @Requirement({"BR-66", "BR-83"})
