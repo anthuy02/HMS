@@ -2,9 +2,14 @@ import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { getIdempotencyHeaders } from '../idempotencyHelper';
 import { mockHandlers } from '../../mocks/mockHandlers';
-import { Reservation } from '../../types/reservation.types';
-import { Room } from '../../types/room.types';
 import { Invoice } from '../../types/billing.types';
+
+export interface CheckInResult {
+  roomId: string;
+  roomNumber: string;
+}
+
+export type InterimBalance = Pick<Invoice, 'totalAmount' | 'depositPaid' | 'amountDue'>;
 
 export interface CheckOutResult {
   invoiceId?: string;
@@ -12,20 +17,27 @@ export interface CheckOutResult {
 }
 
 export const stayService = {
-  checkIn: async (reservationId: string, assignedRoomId?: string, idempotencyKey?: string): Promise<{ reservation: Reservation; room: Room }> => {
-    if (isMock) return mockHandlers.checkIn(reservationId, assignedRoomId);
-    const res = await axiosClient.post<{ reservation: Reservation; room: Room }>(
+  checkIn: async (reservationId: string, roomId: string, idempotencyKey: string): Promise<CheckInResult> => {
+    if (isMock) {
+      const { room } = await mockHandlers.checkIn(reservationId, roomId);
+      return { roomId: room.id, roomNumber: room.roomNumber };
+    }
+    const res = await axiosClient.post<CheckInResult>(
       `/reservations/${reservationId}/check-in`,
-      { roomId: assignedRoomId },
+      { roomId },
       { headers: getIdempotencyHeaders(idempotencyKey) }
     );
     return res.data;
   },
 
-  getInterimBalance: async (reservationId: string): Promise<Invoice> => {
+  getInterimBalance: async (reservationId: string): Promise<InterimBalance | null> => {
     if (isMock) return mockHandlers.getInterimBalance(reservationId);
-    const res = await axiosClient.get<Invoice>(`/reservations/${reservationId}/interim-balance`);
-    return res.data;
+    const { data } = await axiosClient.get<InterimBalance | null>(`/reservations/${reservationId}/interim-balance`);
+    // Bản xem trước theo BR-87 cần đủ tổng tiền, cọc và số dư từ máy chủ.
+    if (!data || !Number.isFinite(data.totalAmount) || !Number.isFinite(data.depositPaid) || !Number.isFinite(data.amountDue)) {
+      return null;
+    }
+    return data;
   },
 
   checkOut: async (
