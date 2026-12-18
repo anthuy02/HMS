@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Một request tạo đơn giữ nhiều kết nối cùng lúc: giao dịch ngoài (advisory lock idempotency) cộng giao dịch REQUIRES_NEW giữ khóa loại phòng cộng giao dịch của
+ * Một request tạo đơn giữ 2 kết nối cùng lúc: giao dịch ngoài (advisory lock idempotency + khóa loại phòng) cộng giao dịch REQUIRES_NEW của
  * bước 2 hoặc bước thu cọc. Nếu số request đồng thời bằng hoặc vượt kích thước pool thì mọi thread có thể giữ kết nối
  * thứ nhất và cùng chờ kết nối thứ hai (hold-and-wait). Lớp này chạy trên PostgreSQL thật với pool rất nhỏ và
  * connection-timeout ngắn để bắt lỗi đó; các lớp con chọn kích thước pool.
@@ -97,9 +97,9 @@ abstract class SmallPoolReservationIntegrationBase {
                 .andReturn().getResponse().getStatus();
     }
 
-    /** Một request duy nhất chạy được trên pool nhỏ nhất được hỗ trợ (3 kết nối). */
+    /** Một request duy nhất chạy được trên pool nhỏ nhất được hỗ trợ (2 kết nối). */
     @Test
-    void singleCreateNeedsAtMostThreeConnections() throws Exception {
+    void singleCreateNeedsAtMostTwoConnections() throws Exception {
         assertThat(createOn(extraTypes.get(0), LocalDate.now(ZONE).plusDays(40))).isEqualTo(201);
         assertThat(reservations.findAll().stream()
                 .filter(r -> r.getRoomType().getRoomTypeId().equals(extraTypes.get(0))).count()).isEqualTo(1);

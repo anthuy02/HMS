@@ -11,15 +11,14 @@ import java.util.function.Supplier;
  * Giới hạn số request tạo đơn chạy đồng thời để chúng không thể làm cạn pool kết nối.
  *
  * <p>Mỗi request tạo đơn giữ tối đa {@value #CONNECTIONS_PER_REQUEST} kết nối của pool chính cùng lúc: giao dịch ngoài
- * (giữ advisory lock idempotency của PR #21), giao dịch REQUIRES_NEW giữ khóa loại phòng, và thêm một giao dịch
+ * (giữ advisory lock idempotency của PR #21 và khóa loại phòng, xem {@code ReservationTxRunner}) và một giao dịch
  * REQUIRES_NEW của bước 2 hoặc bước thu cọc (BR-91). Việc ghi {@code idempotency_records} đi qua pool phụ của PR #21
- * nên không tính vào pool chính. Nếu số request đồng thời {@code >= poolSize / 3} thì mọi thread có thể giữ vài kết nối
- * rồi cùng chờ kết nối tiếp theo (hold-and-wait). Với tối đa {@code poolSize / 3} request đồng thời luôn có request lấy đủ
- * kết nối. Request vượt giới hạn xếp hàng trước khi chạm CSDL; chờ quá thời hạn thì trả 409 để client retry an toàn
- * với cùng Idempotency-Key.
+ * nên không tính vào pool chính. Với tối đa {@code poolSize / 2} request đồng thời luôn có request lấy đủ kết nối (không
+ * hold-and-wait giữa các request tạo đơn). Request vượt giới hạn xếp hàng trước khi chạm CSDL; chờ quá thời hạn thì trả 409
+ * để client retry an toàn với cùng Idempotency-Key.
  *
- * <p>Giới hạn: chỉ bảo vệ luồng tạo đơn; thao tác khác dùng chung pool (ví dụ cập nhật loại phòng) có thể chiếm
- * kết nối trong lúc chờ khóa loại phòng (xem báo cáo PR #19).
+ * <p>Thao tác khác dùng chung pool (ví dụ cập nhật loại phòng) không qua cổng này; chúng bị chặn bởi
+ * {@code lock_timeout} nhỏ hơn connection-timeout (xem {@code LockTimeoutSupport}) nên không giữ kết nối quá lâu khi chờ khóa.
  */
 public class ReservationCreateGate {
     private final Semaphore permits;
@@ -35,8 +34,8 @@ public class ReservationCreateGate {
         return new ReservationCreateGate(Integer.MAX_VALUE / 2, 0);
     }
 
-    /** Kết nối pool chính một request tạo đơn giữ cùng lúc: giao dịch ngoài (advisory lock) + khóa loại phòng + bước 2/thu cọc. */
-    public static final int CONNECTIONS_PER_REQUEST = 3;
+    /** Kết nối pool chính một request tạo đơn giữ cùng lúc: giao dịch ngoài (advisory lock + khóa loại phòng) + giao dịch bước 2 hoặc thu cọc. */
+    public static final int CONNECTIONS_PER_REQUEST = 2;
 
     /** Pool nhỏ hơn mức này không thể phục vụ ngay cả 1 request. */
     public static final int MIN_POOL_SIZE = CONNECTIONS_PER_REQUEST;

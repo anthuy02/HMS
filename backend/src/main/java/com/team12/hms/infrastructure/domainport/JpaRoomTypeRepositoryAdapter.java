@@ -12,8 +12,15 @@ import java.util.UUID;
 public class JpaRoomTypeRepositoryAdapter implements RoomTypeRepository {
     private final com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository jpa;
 
-    public JpaRoomTypeRepositoryAdapter(com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository jpa) {
+    private final jakarta.persistence.EntityManager em;
+    private final com.team12.hms.infrastructure.persistence.LockTimeoutSupport lockTimeout;
+
+    public JpaRoomTypeRepositoryAdapter(com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository jpa,
+                                        jakarta.persistence.EntityManager em,
+                                        com.team12.hms.infrastructure.persistence.LockTimeoutSupport lockTimeout) {
         this.jpa = jpa;
+        this.em = em;
+        this.lockTimeout = lockTimeout;
     }
 
     @Override
@@ -24,6 +31,7 @@ public class JpaRoomTypeRepositoryAdapter implements RoomTypeRepository {
     /** BR-92: SELECT ... FOR UPDATE; phải gọi trong giao dịch đang hoạt động. */
     @Override
     public Optional<RoomType> findByIdForUpdate(UUID id) {
+        lockTimeout.apply(em);
         return jpa.lockById(id).map(JpaRoomTypeRepositoryAdapter::toDomain);
     }
 

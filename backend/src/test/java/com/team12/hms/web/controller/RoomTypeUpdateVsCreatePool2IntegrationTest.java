@@ -6,6 +6,7 @@ import com.team12.hms.infrastructure.persistence.entity.RoomEntity;
 import com.team12.hms.infrastructure.persistence.entity.RoomTypeEntity;
 import com.team12.hms.infrastructure.persistence.repository.RoomRepository;
 import com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -15,7 +16,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -31,31 +36,29 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * Kịch bản review PR #19 (mục A) trên PostgreSQL thật, pool Hikari = 3 (tối thiểu được hỗ trợ), connection-timeout 3s:
- * request A tạo đơn giữ giao dịch ngoài (kết nối 1) và khóa loại phòng (kết nối 2); request B là
- * {@code PUT /room-types/{id}} (MANAGER) lấy kết nối 3 rồi chờ khóa loại phòng; A cần kết nối 3 cho bước 2/thu cọc.
+ * Kịch bản review PR #19 (mục A) trên PostgreSQL thật với pool Hikari = 2 (nhỏ nhất được hỗ trợ), connection-timeout 3s.
+ * Request A tạo đơn giữ giao dịch ngoài (kết nối 1: advisory lock + khóa loại phòng). Request B là
+ * {@code PUT /room-types/{id}} (MANAGER) lấy kết nối 2 rồi chờ khóa loại phòng. A cần kết nối 2 cho bước 2/thu cọc.
  *
- * <p>Kết quả đo được với adapter PR #21: pool phụ của idempotency KHÔNG giúp được vì bước 2/thu cọc vẫn mở giao dịch
- * REQUIRES_NEW trên pool chính, nên A hết thời gian chờ kết nối (lỗi tạm thời, tự hết, không phải deadlock vĩnh viễn)
- * và B hoàn tất sau đó. Test này mô tả hành vi mong muốn (A tạo đơn thành công) nên đang tắt cho đến khi chốt hướng sửa
- * (đưa RoomAppService qua cổng giới hạn, bỏ giữ kết nối ở bước 2, hoặc tách pool); bật lại bằng cách bỏ @Disabled.
+ * <p>Trước khi sửa: B giữ kết nối 2 vô thời hạn nên A hết thời gian chờ kết nối (500). Sau khi sửa: B chờ khóa tối đa
+ * {@code lock_timeout} (= connection-timeout / 2) rồi nhả kết nối và nhận 409 CONCURRENT_CONFLICT; A lấy được kết nối
+ * và tạo đơn thành công. Đồng bộ bằng latch và đọc {@code pg_stat_activity}, không dùng sleep.
  */
-@org.junit.jupiter.api.Disabled("Giới hạn đã biết (PR #19, mục A): PUT /room-types đồng thời có thể làm tạo đơn hết thời gian chờ"
-        + " kết nối ở pool nhỏ. Cần chốt cách sửa cùng PR #21 trước khi bật.")
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:tc:postgresql:17-alpine:///hms_roomtype_vs_create",
-        "spring.datasource.hikari.maximum-pool-size=3",
-        "spring.datasource.hikari.minimum-idle=3",
+        "spring.datasource.hikari.maximum-pool-size=2",
+        "spring.datasource.hikari.minimum-idle=2",
         "spring.datasource.hikari.connection-timeout=3000"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class RoomTypeUpdateVsCreatePool3IntegrationTest {
+class RoomTypeUpdateVsCreatePool2IntegrationTest {
     private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoomTypeRepository roomTypes;
     @Autowired RoomRepository rooms;
+    @Autowired DataSource dataSource;
     @SpyBean JpaReferenceDataAdapters.Holidays holidays;
 
     private String login(String username) throws Exception {
@@ -64,12 +67,24 @@ class RoomTypeUpdateVsCreatePool3IntegrationTest {
         return "Bearer " + json.readTree(r.getResponse().getContentAsByteArray()).get("token").asText();
     }
 
+    /** Số phiên đang chờ một khóa (đọc qua kết nối riêng ngoài pool để không tranh kết nối của pool nhỏ). */
+    private int sessionsWaitingOnLock() throws Exception {
+        HikariDataSource hikari = dataSource.unwrap(HikariDataSource.class);
+        try (Connection c = DriverManager.getConnection(hikari.getJdbcUrl(), hikari.getUsername(), hikari.getPassword());
+             ResultSet rs = c.createStatement().executeQuery(
+                     "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()")) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
     @Test
-    void createSurvivesRoomTypeUpdateThatWaitsOnTheSameRoomTypeLock() throws Exception {
+    void roomTypeUpdateWaitingOnTheLockDoesNotStarveTheCreateThatHoldsIt() throws Exception {
         String receptionist = login("letan01");
         String manager = login("quanly01");
         RoomTypeEntity t = new RoomTypeEntity();
-        t.setRoomTypeName("CONTENDED-" + UUID.randomUUID().toString().substring(0, 8));
+        String name = "CONTENDED-" + UUID.randomUUID().toString().substring(0, 8);
+        t.setRoomTypeName(name);
         t.setBaseNightlyRate(new BigDecimal("500000"));
         t.setMaxCapacity((short) 2);
         t = roomTypes.saveAndFlush(t);
@@ -85,7 +100,7 @@ class RoomTypeUpdateVsCreatePool3IntegrationTest {
         org.mockito.Mockito.doAnswer(inv -> {
             if (armed.compareAndSet(true, false)) {
                 holdingLock.countDown();
-                release.await(15, TimeUnit.SECONDS);
+                release.await(20, TimeUnit.SECONDS);
             }
             return inv.callRealMethod();
         }).when(holidays).findAll();
@@ -115,20 +130,26 @@ class RoomTypeUpdateVsCreatePool3IntegrationTest {
             try {
                 return mvc.perform(put("/room-types/" + typeId).contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", manager)
-                        .content(json.writeValueAsString(Map.of("name", t0(typeId), "maxCapacity", 2,
+                        .content(json.writeValueAsString(Map.of("name", name, "maxCapacity", 2,
                                 "baseNightlyRate", 500000)))).andReturn().getResponse().getStatus();
             } catch (Exception e) {
                 return -1;
             }
         });
-        Thread.sleep(1000); // B đã lấy kết nối thứ 3 và đang chờ khóa loại phòng
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (sessionsWaitingOnLock() < 1 && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertThat(sessionsWaitingOnLock()).as("B đã giữ kết nối thứ 2 và đang chờ khóa loại phòng").isGreaterThanOrEqualTo(1);
         release.countDown();
 
         assertThat(create.get(30, TimeUnit.SECONDS)).as("tạo đơn không được hết thời gian chờ kết nối").isEqualTo(201);
-        assertThat(update.get(30, TimeUnit.SECONDS)).isEqualTo(200);
-    }
+        assertThat(update.get(30, TimeUnit.SECONDS)).as("B bỏ chờ khóa => 409 CONCURRENT_CONFLICT").isEqualTo(409);
 
-    private String t0(UUID id) {
-        return roomTypes.findById(id).orElseThrow().getRoomTypeName();
+        // Sau khi A xong, cập nhật loại phòng chạy bình thường.
+        assertThat(mvc.perform(put("/room-types/" + typeId).contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", manager)
+                .content(json.writeValueAsString(Map.of("name", name, "maxCapacity", 2, "baseNightlyRate", 500000))))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
     }
 }

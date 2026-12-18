@@ -44,7 +44,7 @@ public class ReservationAppService implements ReservationUseCase {
     private final com.hms.domain.port.ReservationRepository domainReservations;
     private final IdempotentResponseMetaPort responseMeta;
     private final ReservationCreateGate createGate;
-    private final com.hms.domain.port.TransactionRunner transactionRunner;
+    private final com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner;
     private final RoomAvailabilityChecker availabilityChecker = new RoomAvailabilityChecker();
     private final BillingService billingService = new BillingService();
 
@@ -57,7 +57,7 @@ public class ReservationAppService implements ReservationUseCase {
                                  com.hms.domain.port.ReservationRepository domainReservations,
                                  IdempotentResponseMetaPort responseMeta,
                                  ReservationCreateGate createGate,
-                                 com.hms.domain.port.TransactionRunner transactionRunner) {
+                                 com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner) {
         this.transactionRunner = transactionRunner;
         this.createGate = createGate;
         this.responseMeta = responseMeta;
@@ -172,22 +172,15 @@ public class ReservationAppService implements ReservationUseCase {
                 c.adultCount() == null ? 1 : c.adultCount(), List.copyOf(births),
                 c.checkInDate(), checkOut, hourlyStart, hourlyHours, c.voucherCode());
 
-        // Adapter idempotency của PR #21 yêu cầu checkAndLock chạy trong giao dịch ngoài đang hoạt động: advisory lock
-        // pg_try_advisory_xact_lock gắn với giao dịch này và chỉ nhả khi nó COMMIT hoặc ROLLBACK. Domain service mở các
-        // giao dịch REQUIRES_NEW riêng cho bước khóa loại phòng, bước 2 và bước thu cọc (BR-91) bên trong giao dịch này.
-        // Chốt tên hạng phòng cho replay (BR-90) cũng làm trong giao dịch này, khi advisory lock vẫn còn được giữ.
-        CreatedWithName result = createGate.run(() -> transactionRunner.runInCurrentTx(() -> {
-            com.hms.domain.model.Reservation r = reservationService.create(cmd, actorId, idempotencyKey);
-            String name = responseMeta.frozenRoomTypeName(idempotencyKey).orElse(null);
-            if (name == null) {
-                name = roomPort.findRoomTypeById(r.getRoomTypeId())
-                        .map(com.team12.hms.domain.room.RoomType::getName).orElse(null);
-                responseMeta.freezeRoomTypeName(idempotencyKey, name);
-            }
-            return new CreatedWithName(r, name);
-        }));
-        com.hms.domain.model.Reservation created = result.reservation();
-        String roomTypeName = result.roomTypeName();
+        // Adapter idempotency của PR #21 yêu cầu checkAndLock chạy trong giao dịch ngoài (advisory lock gắn với giao dịch
+        // này). Tên hạng phòng của phản hồi (BR-90) đã được chốt cùng lúc đánh dấu hoàn tất (RoomNameFreezingIdempotencyStore),
+        // nên đọc lại từ bản ghi idempotency; chỉ dùng tên hiện tại nếu bản ghi cũ chưa có.
+        com.hms.domain.model.Reservation created = createGate.run(() -> transactionRunner.runCreate(
+                () -> reservationService.create(cmd, actorId, idempotencyKey)));
+        String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)
+                .or(() -> roomPort.findRoomTypeById(created.getRoomTypeId())
+                        .map(com.team12.hms.domain.room.RoomType::getName))
+                .orElse(null);
         int nights = created.getBookingType() == BookingType.NIGHTLY
                 ? (int) ChronoUnit.DAYS.between(created.getCheckInDate(), created.getCheckOutDate()) : 0;
         int hours = created.getHourlyDurationHours() == null ? 0 : created.getHourlyDurationHours();
@@ -195,8 +188,6 @@ public class ReservationAppService implements ReservationUseCase {
                 created.getBookingType(), nights, hours, created.getSnapshot().nightlyRate());
         return new ReservationDetail(created, roomTypeName, roomCharge);
     }
-
-    private record CreatedWithName(com.hms.domain.model.Reservation reservation, String roomTypeName) {}
 
     @Override
     @Transactional

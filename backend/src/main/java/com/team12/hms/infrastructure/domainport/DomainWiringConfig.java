@@ -11,7 +11,6 @@ import com.hms.domain.port.ReservationRepository;
 import com.hms.domain.port.RoomRepository;
 import com.hms.domain.port.RoomTypeRepository;
 import com.hms.domain.port.SystemConfigRepository;
-import com.hms.domain.port.TransactionRunner;
 import com.hms.domain.port.VoucherRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,8 +37,10 @@ public class DomainWiringConfig {
             ReservationRepository reservations, RoomTypeRepository roomTypes, RoomRepository rooms,
             HolidayRepository holidays, SystemConfigRepository configs, VoucherRepository vouchers,
             PaymentTransactionRepository payments, PaymentGateway gateway, IdempotencyStore idempotency,
-            ClockProvider clock, TransactionRunner tx) {
+            ClockProvider clock, ReservationTxRunner txRunner) {
+        // Chốt roomTypeName cùng giao dịch đánh dấu hoàn tất (BR-90) và gộp giao dịch giữ khóa vào giao dịch ngoài.
         return new ReservationService(reservations, roomTypes, rooms, holidays, configs, vouchers,
-                payments, gateway, idempotency, clock, tx);
+                payments, gateway, new RoomNameFreezingIdempotencyStore(idempotency, roomTypes), clock,
+                txRunner.forDomain());
     }
 }
