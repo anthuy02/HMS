@@ -142,6 +142,15 @@ class PricingConfigApiIntegrationTest {
             sale10.setValidFrom(LocalDate.of(2026, 1, 1));
             sale10.setValidTo(LocalDate.of(2026, 12, 31));
             voucherRepository.save(sale10);
+
+            VoucherEntity off300k = voucherRepository.findById("OFF300K").orElseThrow();
+            off300k.setType("FIXED");
+            off300k.setValue(new BigDecimal("300000.00"));
+            off300k.setMaxDiscount(null);
+            off300k.setMinNights((short) 1);
+            off300k.setValidFrom(LocalDate.of(2026, 1, 1));
+            off300k.setValidTo(LocalDate.of(2026, 12, 31));
+            voucherRepository.save(off300k);
         });
     }
 
@@ -823,6 +832,60 @@ class PricingConfigApiIntegrationTest {
                 .andExpect(jsonPath("$.value").value(15));
         mvc.perform(get("/vouchers/NOPE").header("Authorization", adminToken))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("TS04-BR44-06: Giá trị voucher ở biên và vượt giới hạn lưu trữ CSDL trả 400 INVALID_CONFIG")
+    void ts04_br44_06_storageOverflowReturns400() throws Exception {
+        // POST FIXED value = 99.999.999 -> 201
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"FIXMAXOK\",\"type\":\"FIXED\",\"value\":99999999,\"minNights\":1,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("FIXMAXOK"));
+        assertThat(voucherRepository.existsById("FIXMAXOK")).isTrue();
+
+        // POST FIXED value = 100.000.000 -> 400, không có dòng voucher mã đó
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"FIXOVER\",\"type\":\"FIXED\",\"value\":100000000,\"minNights\":1,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CONFIG"));
+        assertThat(voucherRepository.existsById("FIXOVER")).isFalse();
+
+        // POST PERCENT value = 10, maxDiscount = 999.999.999.999.999 -> 201
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"CAPMAXOK\",\"type\":\"PERCENT\",\"value\":10,\"maxDiscount\":999999999999999,\"minNights\":1,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("CAPMAXOK"));
+        assertThat(voucherRepository.existsById("CAPMAXOK")).isTrue();
+
+        // POST PERCENT value = 10, maxDiscount = 1.000.000.000.000.000 -> 400, không có dòng voucher mã đó
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"CAPOVER\",\"type\":\"PERCENT\",\"value\":10,\"maxDiscount\":1000000000000000,\"minNights\":1,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CONFIG"));
+        assertThat(voucherRepository.existsById("CAPOVER")).isFalse();
+
+        // PUT OFF300K (seed, FIXED 300.000) với value = 100.000.000 -> 400, giữ value = 300.000
+        mvc.perform(put("/vouchers/OFF300K").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"FIXED\",\"value\":100000000,\"minNights\":1,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CONFIG"));
+        assertThat(voucherRepository.findById("OFF300K").orElseThrow().getValue())
+                .isEqualByComparingTo("300000.00");
+
+        // PUT SALE10 (seed, PERCENT) với maxDiscount = 1.000.000.000.000.000 -> 400, giữ max_discount = 200.000
+        mvc.perform(put("/vouchers/SALE10").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"PERCENT\",\"value\":10,\"maxDiscount\":1000000000000000,\"minNights\":2,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CONFIG"));
+        assertThat(voucherRepository.findById("SALE10").orElseThrow().getMaxDiscount())
+                .isEqualByComparingTo("200000");
     }
 
     @Test

@@ -1021,7 +1021,7 @@ paths:
                 validTo: { type: string, format: date }
       responses:
         '201': { description: Tạo voucher thành công (code đã trim) }
-        '400': { description: Cấu hình voucher sai hoặc mã trùng (OPEN-35) }
+        '400': { description: 'Cấu hình voucher sai, mã trùng (OPEN-35), hoặc vượt giới hạn lưu trữ (FIXED value < 100.000.000; maxDiscount < 10^15)' }
         '401': { description: Thiếu hoặc sai token }
         '403': { description: Chỉ MANAGER được tạo }
 
@@ -1064,7 +1064,7 @@ paths:
                 validTo: { type: string, format: date }
       responses:
         '200': { description: Cập nhật voucher thành công }
-        '400': { description: Cấu hình voucher sai hoặc code trong body khác đường dẫn }
+        '400': { description: 'Cấu hình voucher sai, code trong body khác đường dẫn, hoặc vượt giới hạn lưu trữ (FIXED value < 100.000.000; maxDiscount < 10^15)' }
         '401': { description: Thiếu hoặc sai token }
         '403': { description: Chỉ MANAGER được sửa }
         '404': { description: Không tìm thấy voucher }

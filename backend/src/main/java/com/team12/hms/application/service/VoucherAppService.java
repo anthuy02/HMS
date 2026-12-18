@@ -56,7 +56,7 @@ public class VoucherAppService implements VoucherUseCase {
             if (isDuplicateKey(ex)) {
                 throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Mã voucher đã tồn tại: " + voucher.getCode());
             }
-            throw ex;
+            throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Giá trị voucher vượt giới hạn lưu trữ cho phép");
         }
     }
 
@@ -72,7 +72,11 @@ public class VoucherAppService implements VoucherUseCase {
         }
 
         Voucher updated = buildAndValidate(pathCode, type, value, maxDiscount, minNights, validFrom, validTo);
-        return voucherPort.update(updated);
+        try {
+            return voucherPort.update(updated);
+        } catch (DataIntegrityViolationException ex) {
+            throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Giá trị voucher vượt giới hạn lưu trữ cho phép");
+        }
     }
 
     private static Voucher buildAndValidate(String code, String type, BigDecimal value, BigDecimal maxDiscount,
