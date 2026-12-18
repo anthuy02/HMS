@@ -12,6 +12,7 @@ public interface ReservationUseCase {
     List<Reservation> getAllReservations();
     Optional<Reservation> getById(UUID id);
     Map<String, Object> checkAvailability(UUID roomTypeId, LocalDate checkIn, LocalDate checkOut);
-    Reservation createReservation(Map<String, Object> data);
+    /** BR-90, BR-91: tạo đơn, kiểm tồn, thu cọc qua cổng thanh toán, lưu idempotency. */
+    ReservationDetail createReservation(CreateReservationCommand command, UUID actorId, String idempotencyKey);
     Map<String, Object> cancelReservation(UUID id);
 }

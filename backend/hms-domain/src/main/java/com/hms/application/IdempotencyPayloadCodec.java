@@ -410,12 +410,16 @@ final class IdempotencyPayloadCodec {
 
     private static Map<String, String> parseFlatJson(String json) {
         Map<String, String> map = new HashMap<>();
-        String body = json.substring(1, json.length() - 1);
+        // PostgreSQL JSONB chuẩn hóa khoảng trắng (`"k": "v", "k2": null`) và đổi thứ tự khóa khi đọc lại bản ghi,
+        // nên parser phải chịu được khoảng trắng quanh dấu phân cách.
+        String body = json.trim();
+        body = body.substring(1, body.length() - 1);
         String[] pairs = body.split(",");
         for (String pair : pairs) {
             int colon = pair.indexOf(':');
-            String key = pair.substring(1, colon - 1);
-            String rawVal = pair.substring(colon + 1);
+            String quotedKey = pair.substring(0, colon).trim();
+            String key = quotedKey.substring(1, quotedKey.length() - 1);
+            String rawVal = pair.substring(colon + 1).trim();
             if ("null".equals(rawVal)) {
                 map.put(key, null);
             } else {

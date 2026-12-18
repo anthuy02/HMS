@@ -7,4 +7,5 @@ import com.team12.hms.infrastructure.persistence.entity.ReservationHolidayNightI
 
 @Repository
 public interface ReservationHolidayNightRepository extends JpaRepository<ReservationHolidayNightEntity, ReservationHolidayNightId> {
+    java.util.List<ReservationHolidayNightEntity> findByReservationId(java.util.UUID reservationId);
 }

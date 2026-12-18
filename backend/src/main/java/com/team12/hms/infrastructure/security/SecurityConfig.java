@@ -37,7 +37,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+            .cors(org.springframework.security.config.Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .exceptionHandling(errors -> errors
@@ -82,11 +82,20 @@ public class SecurityConfig {
     }
 
     @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
+    public CorsConfigurationSource corsConfigurationSource(
+            @org.springframework.beans.factory.annotation.Value("${hms.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173}") List<String> allowedOrigins) {
+        // allowCredentials(true) không được đi cùng origin "*": chỉ liệt kê đúng domain frontend dev/staging/production
+        // qua HMS_CORS_ALLOWED_ORIGINS (hms.cors.allowed-origins), phân tách bằng dấu phẩy.
+        List<String> origins = allowedOrigins.stream().map(String::trim).filter(o -> !o.isEmpty()).toList();
+        if (origins.contains("*")) {
+            throw new IllegalStateException("hms.cors.allowed-origins không được chứa \"*\" khi bật credentials");
+        }
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("*"));
+        config.setAllowedOrigins(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("*"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "Accept"));
+        config.setExposedHeaders(List.of("Idempotency-Replayed"));
+        config.setMaxAge(3600L);
         config.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

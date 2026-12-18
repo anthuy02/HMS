@@ -1,20 +1,33 @@
 package com.team12.hms.application.service;
 
+import com.hms.application.CreateReservationCmd;
+import com.hms.application.ReservationService;
+import com.hms.domain.common.BusinessZone;
+import com.hms.domain.common.TimeInterval;
+import com.hms.domain.exception.EntityNotFoundException;
+import com.hms.domain.exception.ErrorCode;
+import com.hms.domain.exception.ValidationException;
+import com.hms.domain.model.BookingType;
 import com.hms.domain.model.GuestInfo;
+import com.hms.domain.service.BillingService;
+import com.hms.domain.service.RoomAvailabilityChecker;
+import com.team12.hms.application.port.in.CreateReservationCommand;
+import com.team12.hms.application.port.in.ReservationDetail;
 import com.team12.hms.application.port.in.ReservationUseCase;
+import com.team12.hms.application.port.out.IdempotentResponseMetaPort;
 import com.team12.hms.application.port.out.ReservationPort;
 import com.team12.hms.application.port.out.RoomPort;
 import com.team12.hms.domain.common.ClockProvider;
 import com.team12.hms.domain.reservation.CancellationPolicy;
 import com.team12.hms.domain.reservation.Reservation;
-import com.team12.hms.domain.room.RoomType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -25,13 +38,36 @@ public class ReservationAppService implements ReservationUseCase {
     private final ReservationPort reservationPort;
     private final RoomPort roomPort;
     private final ClockProvider clockProvider;
+    private final ReservationService reservationService;
+    private final com.hms.domain.port.RoomTypeRepository domainRoomTypes;
+    private final com.hms.domain.port.RoomRepository domainRooms;
+    private final com.hms.domain.port.ReservationRepository domainReservations;
+    private final IdempotentResponseMetaPort responseMeta;
+    private final ReservationCreateGate createGate;
+    private final com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner;
+    private final RoomAvailabilityChecker availabilityChecker = new RoomAvailabilityChecker();
+    private final BillingService billingService = new BillingService();
 
     public ReservationAppService(ReservationPort reservationPort,
                                  RoomPort roomPort,
-                                 ClockProvider clockProvider) {
+                                 ClockProvider clockProvider,
+                                 ReservationService reservationService,
+                                 com.hms.domain.port.RoomTypeRepository domainRoomTypes,
+                                 com.hms.domain.port.RoomRepository domainRooms,
+                                 com.hms.domain.port.ReservationRepository domainReservations,
+                                 IdempotentResponseMetaPort responseMeta,
+                                 ReservationCreateGate createGate,
+                                 com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner) {
+        this.transactionRunner = transactionRunner;
+        this.createGate = createGate;
+        this.responseMeta = responseMeta;
+        this.domainRoomTypes = domainRoomTypes;
+        this.domainRooms = domainRooms;
+        this.domainReservations = domainReservations;
         this.reservationPort = reservationPort;
         this.roomPort = roomPort;
         this.clockProvider = clockProvider;
+        this.reservationService = reservationService;
     }
 
     @Override
@@ -44,76 +80,113 @@ public class ReservationAppService implements ReservationUseCase {
         return reservationPort.findById(id);
     }
 
+    /**
+     * BR-60, BR-61, BR-63: số suất còn lại của một loại phòng trên khoảng [checkIn 14:00, checkOut 12:00).
+     * Nhu cầu là số phòng bị chiếm đồng thời lớn nhất tại bất kỳ thời điểm nào trong khoảng, không phải tổng
+     * số đơn giao khoảng: hai đơn 10-11 và 12-13 nối tiếp nhau chỉ chiếm 1 phòng tại mọi thời điểm.
+     */
     @Override
     public Map<String, Object> checkAvailability(UUID roomTypeId, LocalDate checkIn, LocalDate checkOut) {
-        final LocalDate effCheckIn = checkIn != null ? checkIn : clockProvider.today();
-        final LocalDate effCheckOut = checkOut != null ? checkOut : effCheckIn.plusDays(1);
-
-        long totalEligibleRooms;
-        long bookedRooms;
-
-        if (roomTypeId != null) {
-            totalEligibleRooms = roomPort.countAvailableRoomsByTypeId(roomTypeId);
-            bookedRooms = reservationPort.countOverlappingReservations(roomTypeId, effCheckIn, effCheckOut);
-        } else {
-            totalEligibleRooms = roomPort.findAllRooms().stream()
-                    .filter(r -> !"OUT_OF_SERVICE".equalsIgnoreCase(r.getStatus().name()))
-                    .count();
-            bookedRooms = reservationPort.findAll().stream()
-                    .filter(r -> ("CONFIRMED".equals(r.getStatus()) || "CHECKED_IN".equals(r.getStatus()))
-                            && r.getCheckInDate().isBefore(effCheckOut)
-                            && r.getCheckOutDate().isAfter(effCheckIn))
-                    .count();
+        if (roomTypeId == null) {
+            throw new ValidationException(ErrorCode.INVALID_ROOM_TYPE_DATA, "Thiếu mã loại phòng");
         }
+        if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+            throw new ValidationException(ErrorCode.INVALID_STAY_DATES,
+                    "Cần ngày nhận phòng và ngày trả phòng sau ngày nhận phòng");
+        }
+        domainRoomTypes.findById(roomTypeId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy loại phòng"));
 
-        long availableCount = Math.max(0, totalEligibleRooms - bookedRooms);
-        return Map.of(
-            "roomTypeId", roomTypeId != null ? roomTypeId.toString() : "ALL",
-            "checkInDate", effCheckIn.toString(),
-            "checkOutDate", effCheckOut.toString(),
-            "totalRooms", totalEligibleRooms,
-            "bookedRooms", bookedRooms,
-            "availableCount", availableCount,
-            "status", availableCount > 0 ? "AVAILABLE" : "FULL"
-        );
+        ZoneId zone = BusinessZone.ZONE;
+        TimeInterval requested = com.hms.domain.model.Reservation.occupancyIntervalOf(
+                BookingType.NIGHTLY, checkIn, checkOut, null, null, zone);
+        int supply = domainRooms.countActiveSupplyByType(roomTypeId);
+        List<TimeInterval> occupied = new ArrayList<>();
+        for (com.hms.domain.model.Reservation r : domainReservations.findActiveByRoomTypeInPeriod(roomTypeId, requested)) {
+            occupied.add(r.getOccupancyInterval(zone));
+        }
+        int available = Math.max(0, availabilityChecker.countAvailable(supply, occupied, requested));
+        int peakOccupied = Math.min(supply, supply - available);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("roomTypeId", roomTypeId.toString());
+        result.put("checkIn", checkIn.toString());
+        result.put("checkOut", checkOut.toString());
+        result.put("totalRooms", (long) supply);
+        result.put("bookedRooms", (long) peakOccupied);
+        result.put("availableCount", (long) available);
+        result.put("status", available > 0 ? "AVAILABLE" : "FULL");
+        return result;
     }
 
+    /**
+     * UC-07: tạo đơn đặt phòng. Không gắn {@code @Transactional} ở đây: {@link ReservationService} tự quản lý
+     * các giao dịch (checkAndLock, giao dịch ngoài giữ khóa loại phòng, giao dịch lồng thu cọc) theo BR-91.
+     */
     @Override
-    @Transactional
-    public Reservation createReservation(Map<String, Object> data) {
-        GuestInfo guest = new GuestInfo(
-                (String) data.get("guestName"),
-                (String) data.get("guestPhone"),
-                (String) data.get("guestEmail"));
-        UUID typeId = UUID.fromString((String) data.get("roomTypeId"));
-        RoomType roomType = roomPort.findRoomTypeById(typeId)
-                .orElseThrow(() -> new IllegalArgumentException("Loại phòng không tồn tại."));
+    public ReservationDetail createReservation(CreateReservationCommand c, UUID actorId, String idempotencyKey) {
+        Objects.requireNonNull(c, "Lệnh tạo đơn không được null");
+        Objects.requireNonNull(actorId, "Mã người thực hiện không được null");
 
-        String bookingType = (String) data.getOrDefault("bookingType", "NIGHTLY");
-        LocalDate checkIn = LocalDate.parse((String) data.get("checkInDate"));
-        LocalDate checkOut = LocalDate.parse((String) data.get("checkOutDate"));
+        // BR-09: GuestInfo tự chuẩn hóa (trim tên, email rỗng -> null) và ném 422 INVALID_GUEST_INFO.
+        GuestInfo guest = new GuestInfo(c.guestName(), c.guestPhone(), c.guestEmail());
+        if (c.roomTypeId() == null) {
+            throw new ValidationException(ErrorCode.INVALID_ROOM_TYPE_DATA, "Thiếu mã loại phòng");
+        }
+        if (c.bookingType() == null) {
+            throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Thiếu loại đặt phòng (NIGHTLY hoặc HOURLY)");
+        }
+        if (c.checkInDate() == null) {
+            throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Thiếu ngày nhận phòng");
+        }
+        final LocalDate checkOut;
+        final LocalTime hourlyStart;
+        final int hourlyHours;
+        if (c.bookingType() == BookingType.NIGHTLY) {
+            if (c.checkOutDate() == null) {
+                throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Thiếu ngày trả phòng");
+            }
+            checkOut = c.checkOutDate();
+            hourlyStart = null;
+            hourlyHours = 0;
+        } else {
+            // BR-04: thuê giờ trong cùng một ngày.
+            if (c.checkOutDate() != null && !c.checkOutDate().equals(c.checkInDate())) {
+                throw new ValidationException(ErrorCode.INVALID_STAY_DATES,
+                        "Đơn theo giờ phải có ngày trả phòng trùng ngày nhận phòng");
+            }
+            if (c.hourlyStartTime() == null || c.hourlyDurationHours() == null) {
+                throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Thiếu giờ bắt đầu hoặc số giờ thuê");
+            }
+            checkOut = c.checkInDate();
+            hourlyStart = c.hourlyStartTime();
+            hourlyHours = c.hourlyDurationHours();
+        }
+        List<LocalDate> births = c.childBirthDates() == null ? List.of() : c.childBirthDates();
+        if (births.stream().anyMatch(Objects::isNull)) {
+            throw new ValidationException(ErrorCode.INVALID_GUEST_INFO, "Ngày sinh trẻ em không hợp lệ");
+        }
 
-        long nights = Math.max(1, ChronoUnit.DAYS.between(checkIn, checkOut));
-        BigDecimal totalPrice = roomType.getBaseNightlyRate().multiply(BigDecimal.valueOf(nights));
-        BigDecimal depositRequired = totalPrice.multiply(new BigDecimal("0.30")).setScale(0, RoundingMode.HALF_UP);
+        CreateReservationCmd cmd = new CreateReservationCmd(
+                c.bookingType(), c.roomTypeId(), guest, Boolean.TRUE.equals(c.vipGuest()),
+                c.adultCount() == null ? 1 : c.adultCount(), List.copyOf(births),
+                c.checkInDate(), checkOut, hourlyStart, hourlyHours, c.voucherCode());
 
-        Reservation res = new Reservation();
-        res.setReservationCode("DP" + (10000 + new Random().nextInt(90000)));
-        res.setBookingType(bookingType);
-        res.setGuestName(guest.guestName());
-        res.setGuestPhone(guest.guestPhone());
-        res.setGuestEmail(guest.guestEmail());
-        res.setRoomTypeId(roomType.getId());
-        res.setRoomTypeName(roomType.getName());
-        res.setCheckInDate(checkIn);
-        res.setCheckOutDate(checkOut);
-        res.setStatus("CONFIRMED");
-        res.setSnapNightlyRate(roomType.getBaseNightlyRate());
-        res.setTotalPrice(totalPrice);
-        res.setDepositRequired(depositRequired);
-        res.setDepositPaid(depositRequired); // Đã thu cọc
-
-        return reservationPort.save(res);
+        // Adapter idempotency của PR #21 yêu cầu checkAndLock chạy trong giao dịch ngoài (advisory lock gắn với giao dịch
+        // này). Tên hạng phòng của phản hồi (BR-90) đã được chốt cùng lúc đánh dấu hoàn tất (RoomNameFreezingIdempotencyStore),
+        // nên đọc lại từ bản ghi idempotency; chỉ dùng tên hiện tại nếu bản ghi cũ chưa có.
+        com.hms.domain.model.Reservation created = createGate.run(() -> transactionRunner.runCreate(
+                () -> reservationService.create(cmd, actorId, idempotencyKey)));
+        String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)
+                .or(() -> roomPort.findRoomTypeById(created.getRoomTypeId())
+                        .map(com.team12.hms.domain.room.RoomType::getName))
+                .orElse(null);
+        int nights = created.getBookingType() == BookingType.NIGHTLY
+                ? (int) ChronoUnit.DAYS.between(created.getCheckInDate(), created.getCheckOutDate()) : 0;
+        int hours = created.getHourlyDurationHours() == null ? 0 : created.getHourlyDurationHours();
+        BigDecimal roomCharge = billingService.calcRoomCharge(
+                created.getBookingType(), nights, hours, created.getSnapshot().nightlyRate());
+        return new ReservationDetail(created, roomTypeName, roomCharge);
     }
 
     @Override

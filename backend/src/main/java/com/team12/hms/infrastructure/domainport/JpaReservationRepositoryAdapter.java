@@ -1,0 +1,166 @@
+package com.team12.hms.infrastructure.domainport;
+
+import com.hms.domain.common.BusinessZone;
+import com.hms.domain.common.TimeInterval;
+import com.hms.domain.model.BookingType;
+import com.hms.domain.model.GuestInfo;
+import com.hms.domain.model.PricingSnapshot;
+import com.hms.domain.model.Reservation;
+import com.hms.domain.model.ReservationStatus;
+import com.hms.domain.model.VoucherType;
+import com.hms.domain.port.ReservationRepository;
+import com.team12.hms.infrastructure.persistence.entity.ReservationEntity;
+import com.team12.hms.infrastructure.persistence.entity.ReservationHolidayNightEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
+import java.time.MonthDay;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Adapter lưu trữ đơn đặt phòng v2 cho {@code ReservationService} (BR-55, BR-61, BR-63, BR-92).
+ * Snapshot giá lưu ở các cột {@code snap_*} và bảng {@code reservation_holiday_nights}.
+ */
+@Component
+public class JpaReservationRepositoryAdapter implements ReservationRepository {
+    private final com.team12.hms.infrastructure.persistence.repository.ReservationRepository jpa;
+    private final com.team12.hms.infrastructure.persistence.repository.ReservationHolidayNightRepository nightsJpa;
+    private final com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository roomTypeJpa;
+    private final com.team12.hms.infrastructure.persistence.repository.RoomRepository roomJpa;
+
+    public JpaReservationRepositoryAdapter(
+            com.team12.hms.infrastructure.persistence.repository.ReservationRepository jpa,
+            com.team12.hms.infrastructure.persistence.repository.ReservationHolidayNightRepository nightsJpa,
+            com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository roomTypeJpa,
+            com.team12.hms.infrastructure.persistence.repository.RoomRepository roomJpa) {
+        this.jpa = jpa;
+        this.nightsJpa = nightsJpa;
+        this.roomTypeJpa = roomTypeJpa;
+        this.roomJpa = roomJpa;
+    }
+
+    @Override
+    public Optional<Reservation> findById(UUID id) {
+        return jpa.findById(id).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<Reservation> findByIdForUpdate(UUID id) {
+        return jpa.findByIdForUpdate(id).map(this::toDomain);
+    }
+
+    /** BR-61, BR-63: chỉ CONFIRMED / CHECKED_IN có khoảng chiếm phòng giao với {@code period}. */
+    @Override
+    public List<Reservation> findActiveByRoomTypeInPeriod(UUID roomTypeId, TimeInterval period) {
+        LocalDate from = LocalDate.ofInstant(period.start(), BusinessZone.ZONE);
+        LocalDate to = LocalDate.ofInstant(period.end(), BusinessZone.ZONE);
+        List<Reservation> result = new ArrayList<>();
+        for (ReservationEntity e : jpa.findActiveByRoomTypeAndDateWindow(roomTypeId, from, to)) {
+            Reservation r = toDomain(e);
+            if (r.getOccupancyInterval(BusinessZone.ZONE).overlaps(period)) {
+                result.add(r);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Reservation saveWithVersion(Reservation res) {
+        Optional<ReservationEntity> existing = jpa.findById(res.getId());
+        boolean isNew = existing.isEmpty();
+        ReservationEntity e = existing.orElseGet(ReservationEntity::new);
+        if (!isNew && e.getVersion() != res.getVersion()) {
+            throw new ObjectOptimisticLockingFailureException(ReservationEntity.class, res.getId());
+        }
+        apply(e, res, isNew);
+        ReservationEntity saved = jpa.saveAndFlush(e);
+        if (isNew) {
+            for (MonthDay md : res.getSnapshot().holidayDatesInStay()) {
+                nightsJpa.save(new ReservationHolidayNightEntity(res.getId(),
+                        String.format("%02d-%02d", md.getMonthValue(), md.getDayOfMonth())));
+            }
+            nightsJpa.flush();
+        }
+        return withVersion(res, saved.getVersion());
+    }
+
+    private void apply(ReservationEntity e, Reservation r, boolean isNew) {
+        PricingSnapshot s = r.getSnapshot();
+        if (isNew) {
+            e.setReservationId(r.getId());
+            e.setBookingType(r.getBookingType().name());
+            e.setRoomType(roomTypeJpa.getReferenceById(r.getRoomTypeId()));
+            e.setCreatedByUserId(r.getCreatedByUserId());
+            e.setCreatedAt(r.getCreatedAt());
+            e.setVipGuest(r.isVipGuest());
+            e.setAdultCount((short) r.getAdultCount());
+            e.setChild6to11Count((short) r.getChild6To11Count());
+            e.setChildUnder6Count((short) r.getChildUnder6Count());
+            e.setHourlyStartTime(r.getHourlyStartTime());
+            e.setHourlyDurationHours(r.getHourlyDurationHours() == null ? null : r.getHourlyDurationHours().shortValue());
+            e.setSnapNightlyRate(s.nightlyRate());
+            e.setSnapVoucherCode(s.appliedVoucherCode());
+            e.setSnapVoucherType(s.voucherType() == null ? null : s.voucherType().name());
+            e.setSnapVoucherValue(s.voucherValue());
+            e.setSnapVoucherMaxDiscount(s.voucherMaxDiscount());
+            e.setSnapDepositRatePercent(s.depositRatePercent());
+            e.setSnapServiceFeeRatePercent(s.serviceFeeRatePercent());
+            e.setSnapVatRatePercent(s.vatRatePercent());
+        }
+        e.setAssignedRoom(r.getAssignedRoomId() == null ? null : roomJpa.getReferenceById(r.getAssignedRoomId()));
+        e.setStatus(r.getStatus().name());
+        e.setGuestName(r.getGuest().guestName());
+        e.setGuestPhone(r.getGuest().guestPhone());
+        e.setGuestEmail(r.getGuest().guestEmail());
+        e.setCheckInDate(r.getCheckInDate());
+        e.setCheckOutDate(r.getCheckOutDate());
+        e.setDepositRequired(r.getDepositRequired());
+        e.setDepositPaid(r.getDepositPaid());
+        e.setDepositForfeited(r.isDepositForfeited());
+        e.setCancelledAt(r.getCancelledAt());
+        e.setNoShowAt(r.getNoShowAt());
+        e.setActualCheckInTime(r.getActualCheckInTime());
+        e.setActualCheckOutTime(r.getActualCheckOutTime());
+    }
+
+    private Reservation toDomain(ReservationEntity e) {
+        Set<MonthDay> holidays = new HashSet<>();
+        for (ReservationHolidayNightEntity n : nightsJpa.findByReservationId(e.getReservationId())) {
+            holidays.add(MonthDay.of(Integer.parseInt(n.getMonthDay().substring(0, 2)),
+                    Integer.parseInt(n.getMonthDay().substring(3, 5))));
+        }
+        VoucherType voucherType = e.getSnapVoucherType() == null ? null : VoucherType.valueOf(e.getSnapVoucherType());
+        // Bảng reservations không lưu minNights / hiệu lực của voucher: chỉ giữ phần đã snapshot (BR-55).
+        PricingSnapshot snapshot = new PricingSnapshot(
+                e.getSnapNightlyRate(), holidays, e.getSnapVoucherCode(), voucherType,
+                e.getSnapVoucherValue(), e.getSnapVoucherMaxDiscount(), null, null, null,
+                e.getSnapDepositRatePercent(), e.getSnapServiceFeeRatePercent(), e.getSnapVatRatePercent());
+        return Reservation.reconstitute(
+                e.getReservationId(), BookingType.valueOf(e.getBookingType()), e.getRoomType().getRoomTypeId(),
+                e.getAssignedRoom() == null ? null : e.getAssignedRoom().getRoomId(), e.getCreatedByUserId(),
+                ReservationStatus.valueOf(e.getStatus()),
+                new GuestInfo(e.getGuestName(), e.getGuestPhone(), e.getGuestEmail()), e.isVipGuest(),
+                e.getAdultCount(), e.getChild6to11Count(), e.getChildUnder6Count(),
+                e.getCheckInDate(), e.getCheckOutDate(), e.getHourlyStartTime(),
+                e.getHourlyDurationHours() == null ? null : e.getHourlyDurationHours().intValue(),
+                e.getDepositRequired(), e.getDepositPaid(), e.isDepositForfeited(), snapshot,
+                e.getCreatedAt(), e.getCancelledAt(), e.getNoShowAt(),
+                e.getActualCheckInTime(), e.getActualCheckOutTime(), e.getVersion());
+    }
+
+    private static Reservation withVersion(Reservation r, long version) {
+        return Reservation.reconstitute(
+                r.getId(), r.getBookingType(), r.getRoomTypeId(), r.getAssignedRoomId(), r.getCreatedByUserId(),
+                r.getStatus(), r.getGuest(), r.isVipGuest(), r.getAdultCount(), r.getChild6To11Count(),
+                r.getChildUnder6Count(), r.getCheckInDate(), r.getCheckOutDate(), r.getHourlyStartTime(),
+                r.getHourlyDurationHours(), r.getDepositRequired(), r.getDepositPaid(), r.isDepositForfeited(),
+                r.getSnapshot(), r.getCreatedAt(), r.getCancelledAt(), r.getNoShowAt(),
+                r.getActualCheckInTime(), r.getActualCheckOutTime(), version);
+    }
+}

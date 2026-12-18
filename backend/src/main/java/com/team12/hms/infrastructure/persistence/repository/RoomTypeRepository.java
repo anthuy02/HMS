@@ -14,6 +14,7 @@ import java.util.UUID;
 @Repository
 public interface RoomTypeRepository extends JpaRepository<RoomTypeEntity, UUID> {
 
+    /** BR-92, BR-91: khóa bi quan theo loại phòng (SELECT ... FOR UPDATE) trước khi kiểm tồn; dùng chung với RoomManagement. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select rt from RoomTypeEntity rt where rt.roomTypeId = :id")
     Optional<RoomTypeEntity> lockById(@Param("id") UUID id);

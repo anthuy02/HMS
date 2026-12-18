@@ -71,6 +71,45 @@ components:
             role: { $ref: '#/components/schemas/UserRole' }
             active: { type: boolean }
 
+    CreateReservationRequest:
+      type: object
+      required: [roomTypeId, bookingType, guestName, guestPhone, checkInDate]
+      properties:
+        roomTypeId: { type: string, format: uuid }
+        bookingType: { type: string, enum: [NIGHTLY, HOURLY] }
+        guestName: { type: string, minLength: 1, maxLength: 100 }
+        guestPhone: { type: string, pattern: '^[0-9]{9,11}$' }
+        guestEmail: { type: string, maxLength: 100, nullable: true }
+        vipGuest: { type: boolean, default: false }
+        adultCount: { type: integer, minimum: 1, default: 1 }
+        childBirthDates: { type: array, items: { type: string, format: date }, default: [] }
+        checkInDate: { type: string, format: date }
+        checkOutDate: { type: string, format: date, description: NIGHTLY bắt buộc; HOURLY bỏ qua hoặc bằng checkInDate }
+        hourlyStartTime: { type: string, example: '09:00', description: Chỉ HOURLY, 06:00 đến 22:00 }
+        hourlyDurationHours: { type: integer, minimum: 1, maximum: 10, description: Chỉ HOURLY }
+        voucherCode: { type: string, nullable: true }
+    CreatedReservation:
+      type: object
+      description: Snapshot bất biến của đơn vừa tạo
+      properties:
+        id: { type: string, format: uuid }
+        reservationCode: { type: string }
+        status: { type: string, example: CONFIRMED }
+        roomTypeId: { type: string, format: uuid }
+        roomTypeName: { type: string }
+        bookingType: { type: string, enum: [NIGHTLY, HOURLY] }
+        totalPrice: { type: number }
+        depositRequired: { type: number, description: Tính trên tiền phòng trước giảm giá, làm tròn HALF_UP 1 VNĐ }
+    AvailabilityResponse:
+      type: object
+      properties:
+        roomTypeId: { type: string, format: uuid }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        totalRooms: { type: integer }
+        bookedRooms: { type: integer, description: Số phòng bị chiếm đồng thời lớn nhất }
+        availableCount: { type: integer }
+        status: { type: string, enum: [AVAILABLE, FULL] }
     RoomStatusEnum:
       type: string
       enum: [AVAILABLE, RESERVED, OCCUPIED, CLEANING, OUT_OF_SERVICE]
@@ -513,19 +552,44 @@ paths:
           description: Danh sách đơn đặt
     post:
       summary: Tạo đơn đặt phòng NIGHTLY / HOURLY kèm thu cọc [F03 - BR-03, BR-04, BR-20]
+      description: >
+        Thứ tự xử lý: 401 (thiếu hoặc sai Bearer) -> 403 (chỉ RECEPTIONIST và MANAGER) ->
+        Idempotency-Key (thiếu hoặc dài hơn 61 ký tự trả 400; cùng khóa cùng nội dung trả lại kết quả cũ trong 24 giờ;
+        cùng khóa khác nội dung trả 422) -> kiểm tra dữ liệu (422) -> kiểm tra tồn phòng (409).
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReservationRequest'
       responses:
         '201':
-          description: Đặt phòng thành công
+          description: Đặt phòng thành công (đã thu cọc)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedReservation'
+        '400':
+          description: Thiếu hoặc sai định dạng Idempotency-Key, hoặc thân yêu cầu không phải JSON (MISSING_IDEMPOTENCY_KEY)
+        '401':
+          description: Thiếu hoặc sai Bearer token (AUTH_UNAUTHORIZED)
+        '403':
+          description: Vai trò không được tạo đơn; chỉ RECEPTIONIST và MANAGER (FORBIDDEN_ACTION)
         '409':
-          description: Trùng lịch đặt hoặc hết phòng thuộc loại (BR-60, BR-64)
+          description: Hết phòng thuộc loại trong khoảng thời gian yêu cầu, hoặc tranh chấp khóa (ROOM_NOT_AVAILABLE, CONCURRENT_CONFLICT) (BR-60, BR-64), hoặc cùng Idempotency-Key đang được xử lý
         '422':
-          description: Thông tin khách hoặc ngày giờ không hợp lệ (BR-09, BR-62)
+          description: Thông tin khách, ngày giờ, sức chứa hoặc voucher không hợp lệ; hoặc cùng Idempotency-Key nhưng khác nội dung (BR-09, BR-62, BR-90)
+        '502':
+          description: Cổng thanh toán thất bại, không tạo đơn (PAYMENT_GATEWAY_FAILED)
 
   /reservations/check-availability:
     get:
       summary: Kiểm tra nguồn cung phòng trống theo khoảng thời gian [F03 - BR-60, BR-63]
+      description: >
+        Số phòng đang bị chiếm đồng thời lớn nhất trong [checkIn 14:00, checkOut 12:00), không phải tổng số đơn giao nhau.
+        Backend vẫn nhận checkInDate/checkOutDate như bí danh cũ của checkIn/checkOut.
       parameters:
         - name: roomTypeId
           in: query
@@ -534,14 +598,24 @@ paths:
         - name: checkIn
           in: query
           required: true
-          schema: { type: string }
+          schema: { type: string, format: date }
         - name: checkOut
           in: query
           required: true
-          schema: { type: string }
+          schema: { type: string, format: date }
       responses:
         '200':
-          description: Số lượng phòng còn trống theo từng mốc thời gian
+          description: Tình trạng tồn phòng của loại phòng trong khoảng yêu cầu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponse'
+        '401':
+          description: Thiếu hoặc sai Bearer token
+        '404':
+          description: Không tìm thấy loại phòng
+        '422':
+          description: Thiếu tham số hoặc khoảng ngày không hợp lệ
 
   /reservations/{id}/reschedule:
     put:

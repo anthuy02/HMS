@@ -33,14 +33,17 @@ public class RoomManagementPersistenceAdapter implements RoomManagementPort {
     private final ReservationRepository reservationRepository;
     private final CleaningTaskRepository cleaningTaskRepository;
     private final EntityManager entityManager;
+    private final com.team12.hms.infrastructure.persistence.LockTimeoutSupport lockTimeout;
 
     public RoomManagementPersistenceAdapter(
             RoomRepository roomRepository,
             RoomTypeRepository roomTypeRepository,
             ReservationRepository reservationRepository,
             CleaningTaskRepository cleaningTaskRepository,
-            EntityManager entityManager
+            EntityManager entityManager,
+            com.team12.hms.infrastructure.persistence.LockTimeoutSupport lockTimeout
     ) {
+        this.lockTimeout = lockTimeout;
         this.roomRepository = roomRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.reservationRepository = reservationRepository;
@@ -125,6 +128,7 @@ public class RoomManagementPersistenceAdapter implements RoomManagementPort {
 
     @Override
     public Optional<RoomType> lockRoomTypeById(UUID roomTypeId) {
+        lockTimeout.apply(entityManager);
         return roomTypeRepository.lockById(roomTypeId)
                 .map(this::toDomainRoomType);
     }
