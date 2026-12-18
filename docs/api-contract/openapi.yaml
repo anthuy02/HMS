@@ -746,10 +746,78 @@ paths:
   # ============================================================================
   /service-catalog:
     get:
-      summary: Danh mục đồ Minibar và Giặt ủi [F06 - BR-110]
+      summary: Danh mục đồ Minibar và Giặt ủi (gồm cả mục inactive, sắp theo code) [UC-03 / F06 - BR-110]
+      description: Quyền xem ADMIN, MANAGER, RECEPTIONIST.
       responses:
         '200':
-          description: Danh mục các mặt hàng dịch vụ active
+          description: Danh mục các mặt hàng dịch vụ
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [code, name, category, unitPrice, active]
+                  properties:
+                    code: { type: string, pattern: '^[A-Za-z0-9]{2,10}$' }
+                    name: { type: string, minLength: 1, maxLength: 100 }
+                    category: { type: string, enum: [MINIBAR, LAUNDRY] }
+                    unitPrice: { type: number, minimum: 1, maximum: 5000000 }
+                    active: { type: boolean }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Không có quyền }
+    post:
+      summary: Thêm mục vào danh mục dịch vụ [UC-03 - BR-110]
+      description: Chỉ ADMIN. active mặc định true nếu vắng.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, category, unitPrice]
+              properties:
+                code: { type: string, pattern: '^[A-Za-z0-9]{2,10}$' }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                category: { type: string, enum: [MINIBAR, LAUNDRY] }
+                unitPrice: { type: number, minimum: 1, maximum: 5000000 }
+                active: { type: boolean, default: true }
+      responses:
+        '201': { description: Tạo mục danh mục thành công }
+        '400': { description: Nội dung JSON sai định dạng }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ ADMIN được ghi }
+        '409': { description: Trùng mã dịch vụ (không phân biệt hoa thường) }
+        '422': { description: Sai miền giá trị (mã, tên, loại dịch vụ hoặc đơn giá) }
+
+  /service-catalog/{code}:
+    put:
+      summary: Cập nhật hoặc vô hiệu hóa mục danh mục dịch vụ [UC-03 - BR-110]
+      description: Chỉ ADMIN. Không cho phép đổi category của mục hiện có.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, unitPrice, active]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                category: { type: string, enum: [MINIBAR, LAUNDRY] }
+                unitPrice: { type: number, minimum: 1, maximum: 5000000 }
+                active: { type: boolean }
+      responses:
+        '200': { description: Cập nhật thành công }
+        '400': { description: Nội dung JSON sai định dạng }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ ADMIN được ghi }
+        '404': { description: Không tìm thấy mục danh mục }
+        '422': { description: Sai miền giá trị hoặc thay đổi category }
 
   /reservations/{id}/services:
     post:
@@ -790,21 +858,216 @@ paths:
   /config:
     get:
       summary: Lấy tham số cấu hình hệ thống (Cọc, Phí dịch vụ, VAT) [UC-03 - BR-88]
+      description: Quyền xem ADMIN, MANAGER, RECEPTIONIST.
       responses:
         '200':
           description: Thông tin tỷ lệ tài chính
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, depositRatePercent, serviceFeeRatePercent, vatRatePercent, updatedAt]
+                properties:
+                  id: { type: integer, example: 1 }
+                  depositRatePercent: { type: number, exclusiveMinimum: 0, maximum: 100 }
+                  serviceFeeRatePercent: { type: number, minimum: 0, maximum: 20 }
+                  vatRatePercent: { type: number, minimum: 0, maximum: 20 }
+                  updatedAt: { type: string, format: date-time }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Không có quyền }
     put:
-      summary: Cập nhật tham số hệ thống [UC-03 - BR-88]
+      summary: Cập nhật một phần hoặc toàn bộ tham số hệ thống [UC-03 - BR-88]
+      description: Chỉ ADMIN. Trường vắng hoặc null giữ nguyên giá trị cũ; bỏ qua id và updatedAt nếu gửi kèm.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                depositRatePercent: { type: number, exclusiveMinimum: 0, maximum: 100 }
+                serviceFeeRatePercent: { type: number, minimum: 0, maximum: 20 }
+                vatRatePercent: { type: number, minimum: 0, maximum: 20 }
       responses:
-        '200':
-          description: Cập nhật thành công (Chỉ dành cho ADMIN)
+        '200': { description: Cập nhật thành công, cập nhật updatedAt }
+        '400': { description: Nội dung JSON hỏng hoặc không phải số }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ ADMIN được sửa }
+        '422': { description: Tham số ngoài miền hoặc quá 2 chữ số thập phân }
 
   /holidays:
     get:
-      summary: Danh sách ngày lễ cố định [UC-03 - BR-89]
+      summary: Danh sách ngày lễ dương lịch cố định (sắp theo monthDay) [UC-03 - BR-89]
+      description: Quyền xem ADMIN, MANAGER, RECEPTIONIST.
       responses:
         '200':
           description: Danh sách ngày lễ
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [monthDay, name]
+                  properties:
+                    monthDay: { type: string, pattern: '^\d{2}-\d{2}$', example: '04-30' }
+                    name: { type: string, minLength: 1, maxLength: 100 }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Không có quyền }
+    post:
+      summary: Thêm ngày lễ dương lịch lặp hằng năm [UC-03 - BR-89]
+      description: Chỉ ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [monthDay, name]
+              properties:
+                monthDay: { type: string, pattern: '^\d{2}-\d{2}$', example: '11-20' }
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '201': { description: Thêm ngày lễ thành công }
+        '400': { description: monthDay không khớp ^\d{2}-\d{2}$ hoặc JSON hỏng }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ ADMIN được thêm }
+        '409': { description: Trùng ngày lễ đã tồn tại }
+        '422': { description: Ngày không có thật, ngày 02-29 hoặc tên rỗng / quá 100 ký tự }
+
+  /holidays/{monthDay}:
+    put:
+      summary: Cập nhật tên hoặc đổi ngày của ngày lễ [UC-03 - BR-89]
+      description: Chỉ ADMIN.
+      parameters:
+        - name: monthDay
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{2}-\d{2}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [monthDay, name]
+              properties:
+                monthDay: { type: string, pattern: '^\d{2}-\d{2}$' }
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        '200': { description: Cập nhật thành công }
+        '400': { description: monthDay không khớp ^\d{2}-\d{2}$ hoặc JSON hỏng }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ ADMIN được sửa }
+        '404': { description: Không tìm thấy ngày lễ }
+        '409': { description: Ngày mới trùng ngày lễ khác }
+        '422': { description: Ngày không có thật, 02-29 hoặc tên không hợp lệ }
+    delete:
+      summary: Xóa ngày lễ [UC-03 - BR-89]
+      description: Chỉ ADMIN.
+      parameters:
+        - name: monthDay
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{2}-\d{2}$' }
+      responses:
+        '204': { description: Xóa thành công }
+        '400': { description: monthDay không khớp ^\d{2}-\d{2}$ }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ ADMIN được xóa }
+        '404': { description: Không tìm thấy ngày lễ }
+
+  /vouchers:
+    get:
+      summary: Danh sách voucher giảm giá (sắp theo code) [UC-05 - BR-44]
+      description: Quyền xem ADMIN, MANAGER, RECEPTIONIST.
+      responses:
+        '200':
+          description: Danh sách voucher
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [code, type, value, minNights, validFrom, validTo]
+                  properties:
+                    code: { type: string, pattern: '^[A-Z0-9]{1,30}$' }
+                    type: { type: string, enum: [PERCENT, FIXED] }
+                    value: { type: number }
+                    maxDiscount: { type: number, nullable: true }
+                    minNights: { type: integer, minimum: 1 }
+                    validFrom: { type: string, format: date }
+                    validTo: { type: string, format: date }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Không có quyền }
+    post:
+      summary: Tạo voucher giảm giá [UC-05 - BR-44, OPEN-35]
+      description: Chỉ MANAGER. Mọi cấu hình sai (kể cả mã trùng) trả 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, type, value, minNights, validFrom, validTo]
+              properties:
+                code: { type: string, pattern: '^[A-Z0-9]{1,30}$' }
+                type: { type: string, enum: [PERCENT, FIXED] }
+                value: { type: number }
+                maxDiscount: { type: number, nullable: true }
+                minNights: { type: integer, minimum: 1 }
+                validFrom: { type: string, format: date }
+                validTo: { type: string, format: date }
+      responses:
+        '201': { description: Tạo voucher thành công (code đã trim) }
+        '400': { description: Cấu hình voucher sai hoặc mã trùng (OPEN-35) }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ MANAGER được tạo }
+
+  /vouchers/{code}:
+    get:
+      summary: Chi tiết voucher theo mã [UC-05 - BR-44]
+      description: Quyền xem ADMIN, MANAGER, RECEPTIONIST.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Thông tin voucher }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Không có quyền }
+        '404': { description: Không tìm thấy voucher }
+    put:
+      summary: Cập nhật voucher giảm giá [UC-05 - BR-44, OPEN-35]
+      description: Chỉ MANAGER. Nếu body có code khác đường dẫn trả 400.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, value, minNights, validFrom, validTo]
+              properties:
+                code: { type: string }
+                type: { type: string, enum: [PERCENT, FIXED] }
+                value: { type: number }
+                maxDiscount: { type: number, nullable: true }
+                minNights: { type: integer, minimum: 1 }
+                validFrom: { type: string, format: date }
+                validTo: { type: string, format: date }
+      responses:
+        '200': { description: Cập nhật voucher thành công }
+        '400': { description: Cấu hình voucher sai hoặc code trong body khác đường dẫn }
+        '401': { description: Thiếu hoặc sai token }
+        '403': { description: Chỉ MANAGER được sửa }
+        '404': { description: Không tìm thấy voucher }
 
   /reports/revenue:
     get:

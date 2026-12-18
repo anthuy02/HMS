@@ -1,10 +1,10 @@
 package com.team12.hms.application.port.in;
 
-import com.team12.hms.domain.config.SystemConfig;
+import com.hms.domain.model.SystemConfig;
 
-import java.util.Map;
+import java.math.BigDecimal;
 
 public interface SystemConfigUseCase {
     SystemConfig getConfig();
-    SystemConfig updateConfig(Map<String, Object> data);
+    SystemConfig updateConfig(BigDecimal depositRatePercent, BigDecimal serviceFeeRatePercent, BigDecimal vatRatePercent);
 }
