@@ -19,4 +19,6 @@ public class HousekeepingDtos {
     ) {}
 
     public record UpdateTaskStatusRequest(String status) {}
+
+    public record AssignTaskRequest(UUID housekeeperId) {}
 }

@@ -1,9 +1,13 @@
 package com.team12.hms.web.controller;
 
 import com.team12.hms.application.port.in.ServiceHkUseCase;
+import com.team12.hms.application.port.in.ServiceChargeUseCase;
+import com.team12.hms.application.port.in.ServiceChargeUseCase.AddCharge;
 import com.team12.hms.domain.auth.User;
 import com.team12.hms.domain.housekeeping.CleaningTask;
 import com.team12.hms.web.dto.HousekeepingDtos;
+import com.team12.hms.web.dto.ServiceChargeDtos;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -17,9 +21,11 @@ import java.util.stream.Collectors;
 public class ServiceHkController {
 
     private final ServiceHkUseCase serviceHkUseCase;
+    private final ServiceChargeUseCase serviceChargeUseCase;
 
-    public ServiceHkController(ServiceHkUseCase serviceHkUseCase) {
+    public ServiceHkController(ServiceHkUseCase serviceHkUseCase, ServiceChargeUseCase serviceChargeUseCase) {
         this.serviceHkUseCase = serviceHkUseCase;
+        this.serviceChargeUseCase = serviceChargeUseCase;
     }
 
     @GetMapping("/service-catalog")
@@ -32,10 +38,13 @@ public class ServiceHkController {
     }
 
     @PostMapping("/reservations/{id}/services")
-    public ResponseEntity<Map<String, Object>> addServiceCharge(
+    public ResponseEntity<ServiceChargeDtos.ChargeResponse> addServiceCharge(
             @PathVariable UUID id,
-            @RequestBody Map<String, Object> body) {
-        return ResponseEntity.status(201).body(Map.of("message", "Đã ghi nhận dịch vụ vào hóa đơn thành công."));
+            @RequestBody ServiceChargeDtos.AddChargeRequest body,
+            @AuthenticationPrincipal User actor) {
+        var command = new AddCharge(body.serviceType(), body.itemCode(), body.quantity(), body.amount(), body.note());
+        var line = serviceChargeUseCase.addCharge(id, command, actor);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ServiceChargeDtos.ChargeResponse.from(line));
     }
 
     @GetMapping("/cleaning-tasks")
@@ -54,6 +63,14 @@ public class ServiceHkController {
 
         CleaningTask task = serviceHkUseCase.updateTaskStatus(id, req.status(), actor);
         return ResponseEntity.ok(toDto(task));
+    }
+
+    @PatchMapping("/cleaning-tasks/{id}/assignee")
+    public ResponseEntity<HousekeepingDtos.CleaningTaskDto> assignTask(
+            @PathVariable UUID id,
+            @RequestBody HousekeepingDtos.AssignTaskRequest req,
+            @AuthenticationPrincipal User actor) {
+        return ResponseEntity.ok(toDto(serviceHkUseCase.assignTask(id, req.housekeeperId(), actor)));
     }
 
     private HousekeepingDtos.CleaningTaskDto toDto(CleaningTask t) {

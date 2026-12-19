@@ -8,5 +8,6 @@ import java.util.UUID;
 
 public interface ServiceHkUseCase {
     List<CleaningTask> getTasks(User actor);
+    CleaningTask assignTask(UUID taskId, UUID housekeeperId, User actor);
     CleaningTask updateTaskStatus(UUID taskId, String newStatus, User actor);
 }
