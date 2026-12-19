@@ -15,6 +15,7 @@ export interface Reservation {
   reservationCode: string;
   bookingType: BookingType;
   roomType: RoomType;
+  roomTypeId?: string;
   roomId?: string; // Physical room assigned (nullable until pre-assign or check-in)
   roomNumber?: string;
   guestInfo: GuestInfo;
