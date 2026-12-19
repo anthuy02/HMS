@@ -1,7 +1,7 @@
 package com.team12.hms.infrastructure.persistence;
 
 import com.team12.hms.domain.auth.AuthToken;
-import com.team12.hms.domain.config.SystemConfig;
+import com.hms.domain.model.SystemConfig;
 import com.team12.hms.domain.reservation.Reservation;
 import com.team12.hms.infrastructure.persistence.adapter.AuthTokenPersistenceAdapter;
 import com.team12.hms.infrastructure.persistence.adapter.ReservationPersistenceAdapter;
@@ -233,30 +233,35 @@ class PersistenceAdaptersIntegrationTest extends AbstractPersistenceIntegrationT
         SystemConfigEntity before = systemConfigRepository.findById(SystemConfigEntity.SINGLETON_ID).orElseThrow();
         Instant beforeUpdatedAt = before.getUpdatedAt();
 
-        SystemConfig newConfig = new SystemConfig(
+        Instant newUpdatedAt = beforeUpdatedAt.plusSeconds(5);
+        SystemConfig newConfig = SystemConfig.create(
                 new BigDecimal("25.00"),
                 new BigDecimal("7.50"),
-                new BigDecimal("8.00")
+                new BigDecimal("8.00"),
+                newUpdatedAt
         );
 
         SystemConfig savedDomain = systemConfigAdapter.saveConfig(newConfig);
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(savedDomain.depositRatePercent()).isEqualTo(new BigDecimal("25.00"));
-        assertThat(savedDomain.serviceFeeRatePercent()).isEqualTo(new BigDecimal("7.50"));
-        assertThat(savedDomain.vatRatePercent()).isEqualTo(new BigDecimal("8.00"));
+        assertThat(savedDomain.getDepositRatePercent()).isEqualByComparingTo(new BigDecimal("25.00"));
+        assertThat(savedDomain.getServiceFeeRatePercent()).isEqualByComparingTo(new BigDecimal("7.50"));
+        assertThat(savedDomain.getVatRatePercent()).isEqualByComparingTo(new BigDecimal("8.00"));
 
         assertThat(systemConfigRepository.count()).isEqualTo(1L);
         SystemConfigEntity after = systemConfigRepository.findById(SystemConfigEntity.SINGLETON_ID).orElseThrow();
         assertThat(after.getId()).isEqualTo((short) 1);
-        assertThat(after.getDepositRatePercent()).isEqualTo(new BigDecimal("25.00"));
-        assertThat(after.getServiceFeeRatePercent()).isEqualTo(new BigDecimal("7.50"));
-        assertThat(after.getVatRatePercent()).isEqualTo(new BigDecimal("8.00"));
+        assertThat(after.getDepositRatePercent()).isEqualByComparingTo(new BigDecimal("25.00"));
+        assertThat(after.getServiceFeeRatePercent()).isEqualByComparingTo(new BigDecimal("7.50"));
+        assertThat(after.getVatRatePercent()).isEqualByComparingTo(new BigDecimal("8.00"));
         assertThat(after.getUpdatedAt()).isAfter(beforeUpdatedAt);
 
         SystemConfig reloadedDomain = systemConfigAdapter.getConfig();
-        assertThat(reloadedDomain).isEqualTo(newConfig);
+        assertThat(reloadedDomain.getDepositRatePercent()).isEqualByComparingTo(new BigDecimal("25.00"));
+        assertThat(reloadedDomain.getServiceFeeRatePercent()).isEqualByComparingTo(new BigDecimal("7.50"));
+        assertThat(reloadedDomain.getVatRatePercent()).isEqualByComparingTo(new BigDecimal("8.00"));
+        assertThat(reloadedDomain.getUpdatedAt()).isAfter(beforeUpdatedAt);
     }
 
     private RoomTypeEntity findRoomType(String name) {

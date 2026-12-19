@@ -1,7 +1,7 @@
 package com.team12.hms.infrastructure.persistence.adapter;
 
+import com.hms.domain.model.SystemConfig;
 import com.team12.hms.application.port.out.SystemConfigPort;
-import com.team12.hms.domain.config.SystemConfig;
 import com.team12.hms.infrastructure.persistence.entity.SystemConfigEntity;
 import com.team12.hms.infrastructure.persistence.repository.SystemConfigRepository;
 import org.springframework.stereotype.Component;
@@ -22,12 +22,25 @@ public class SystemConfigPersistenceAdapter implements SystemConfigPort {
     }
 
     @Override
+    public SystemConfig getConfigForUpdate() {
+        SystemConfigEntity entity = systemConfigRepository.findByIdForUpdate(SystemConfigEntity.SINGLETON_ID)
+                .orElseThrow(() -> new IllegalStateException("system_config row id=1 is missing (seed V2)"));
+        return toDomain(entity);
+    }
+
+    @Override
     public SystemConfig saveConfig(SystemConfig config) {
-        SystemConfigEntity entity = load();
-        entity.setDepositRatePercent(config.depositRatePercent());
-        entity.setServiceFeeRatePercent(config.serviceFeeRatePercent());
-        entity.setVatRatePercent(config.vatRatePercent());
-        return toDomain(systemConfigRepository.save(entity));
+        int updated = systemConfigRepository.updateSingleton(
+                SystemConfigEntity.SINGLETON_ID,
+                config.getDepositRatePercent(),
+                config.getServiceFeeRatePercent(),
+                config.getVatRatePercent(),
+                config.getUpdatedAt()
+        );
+        if (updated == 0) {
+            throw new IllegalStateException("system_config row id=1 is missing (seed V2)");
+        }
+        return toDomain(load());
     }
 
     private SystemConfigEntity load() {
@@ -36,6 +49,11 @@ public class SystemConfigPersistenceAdapter implements SystemConfigPort {
     }
 
     private static SystemConfig toDomain(SystemConfigEntity e) {
-        return new SystemConfig(e.getDepositRatePercent(), e.getServiceFeeRatePercent(), e.getVatRatePercent());
+        return SystemConfig.create(
+                e.getDepositRatePercent(),
+                e.getServiceFeeRatePercent(),
+                e.getVatRatePercent(),
+                e.getUpdatedAt()
+        );
     }
 }
