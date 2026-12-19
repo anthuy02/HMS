@@ -136,10 +136,17 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
                     Integer.parseInt(n.getMonthDay().substring(3, 5))));
         }
         VoucherType voucherType = e.getSnapVoucherType() == null ? null : VoucherType.valueOf(e.getSnapVoucherType());
-        // Bảng reservations không lưu minNights / hiệu lực của voucher: chỉ giữ phần đã snapshot (BR-55).
+        // Bảng reservations không có cột min_nights/valid_from/valid_to của voucher (DB v2).
+        // Voucher đã được kiểm điều kiện lúc đặt và không được đọc lại bảng vouchers hiện hành (BR-55),
+        // nhưng VoucherValidator trong hms-domain yêu cầu đủ 3 trường này khác null khi có mã voucher;
+        // vì vậy dùng (1, checkInDate, checkInDate) để giữ nguyên hiệu lực snapshot đã chốt.
+        boolean hasVoucher = e.getSnapVoucherCode() != null;
         PricingSnapshot snapshot = new PricingSnapshot(
                 e.getSnapNightlyRate(), holidays, e.getSnapVoucherCode(), voucherType,
-                e.getSnapVoucherValue(), e.getSnapVoucherMaxDiscount(), null, null, null,
+                e.getSnapVoucherValue(), e.getSnapVoucherMaxDiscount(),
+                hasVoucher ? 1 : null,
+                hasVoucher ? e.getCheckInDate() : null,
+                hasVoucher ? e.getCheckInDate() : null,
                 e.getSnapDepositRatePercent(), e.getSnapServiceFeeRatePercent(), e.getSnapVatRatePercent());
         return Reservation.reconstitute(
                 e.getReservationId(), BookingType.valueOf(e.getBookingType()), e.getRoomType().getRoomTypeId(),
