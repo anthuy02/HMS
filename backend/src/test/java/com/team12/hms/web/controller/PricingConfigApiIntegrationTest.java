@@ -76,6 +76,7 @@ class PricingConfigApiIntegrationTest {
     @Autowired private PaymentTransactionRepository paymentTransactionRepository;
     @Autowired private IdempotencyRecordRepository idempotencyRecordRepository;
     @Autowired private TransactionTemplate txTemplate;
+    @Autowired private com.team12.hms.application.port.out.HolidayPort holidayPort;
     @MockBean private ClockProvider clock;
 
     private final AtomicReference<Instant> currentInstant = new AtomicReference<>();
@@ -921,6 +922,55 @@ class PricingConfigApiIntegrationTest {
     // =========================================================================
     // BR-55: Snapshot isolation when config, holiday, voucher change
     // =========================================================================
+
+    @Test
+    @DisplayName("TS04-BR44-07: minNights có phần lẻ bị từ chối 400, không bị cắt thành số nguyên (review PR #25)")
+    void ts04_br44_07_fractionalMinNightsRejected() throws Exception {
+        // POST minNights = 1.9 -> 400, không tạo dòng (trước đây Jackson cắt thành 1)
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"FRAC19\",\"type\":\"PERCENT\",\"value\":10,\"minNights\":1.9,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CONFIG"));
+        assertThat(voucherRepository.existsById("FRAC19")).isFalse();
+
+        // POST minNights = 0.5 -> 400 (không bị cắt thành 0 rồi mới bị từ chối vì lý do khác)
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"FRAC05\",\"type\":\"PERCENT\",\"value\":10,\"minNights\":0.5,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(voucherRepository.existsById("FRAC05")).isFalse();
+
+        // POST minNights = 2 -> 201, lưu đúng 2
+        mvc.perform(post("/vouchers").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"WHOLE2\",\"type\":\"PERCENT\",\"value\":10,\"minNights\":2,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.minNights").value(2));
+        assertThat(voucherRepository.findById("WHOLE2").orElseThrow().getMinNights()).isEqualTo((short) 2);
+
+        // PUT SALE10 (seed minNights = 2) với minNights = 2.9 -> 400, dòng giữ minNights = 2
+        mvc.perform(put("/vouchers/SALE10").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"type\":\"PERCENT\",\"value\":10,\"maxDiscount\":200000,\"minNights\":2.9,\"validFrom\":\"2026-01-01\",\"validTo\":\"2026-12-31\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CONFIG"));
+        assertThat(voucherRepository.findById("SALE10").orElseThrow().getMinNights()).isEqualTo((short) 2);
+    }
+
+    @Test
+    @DisplayName("TS01-BR89-06: Ngày lễ bị xóa giữa bước kiểm tồn tại và UPDATE trả 404, không 500 (review PR #25)")
+    void ts01_br89_06_holidayDeletedBeforeUpdateReturnsNotFound() {
+        // Mô phỏng nhánh tranh chấp: adapter nhận yêu cầu cập nhật một ngày lễ không còn trong DB
+        // (lượt xóa đã commit sau bước existsByMonthDay của service), nên UPDATE ảnh hưởng 0 dòng.
+        assertThat(holidayRepository.existsById("03-03")).isFalse();
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() ->
+                txTemplate.executeWithoutResult(status ->
+                        holidayPort.update("03-03", com.hms.domain.model.Holiday.of(3, 4, "Ngày lễ đã bị xóa"))));
+        assertThat(thrown).isInstanceOf(com.hms.domain.exception.EntityNotFoundException.class);
+        assertThat(((com.hms.domain.exception.DomainException) thrown).getErrorCode().getHttpStatus()).isEqualTo(404);
+        assertThat(holidayRepository.existsById("03-04")).isFalse();
+    }
 
     @Test
     @DisplayName("TS01-BR55-01 & TS01-BR55-02: Đổi cọc/ngày lễ/voucher không ảnh hưởng đơn cũ, chỉ áp cho đơn mới")

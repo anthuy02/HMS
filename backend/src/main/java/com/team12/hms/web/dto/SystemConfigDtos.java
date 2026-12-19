@@ -67,7 +67,7 @@ public class SystemConfigDtos {
             String type,
             BigDecimal value,
             BigDecimal maxDiscount,
-            Integer minNights,
+            BigDecimal minNights,
             LocalDate validFrom,
             LocalDate validTo
     ) {}
@@ -77,7 +77,7 @@ public class SystemConfigDtos {
             String type,
             BigDecimal value,
             BigDecimal maxDiscount,
-            Integer minNights,
+            BigDecimal minNights,
             LocalDate validFrom,
             LocalDate validTo
     ) {}

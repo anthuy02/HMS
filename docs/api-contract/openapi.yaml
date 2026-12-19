@@ -869,7 +869,7 @@ paths:
                 required: [id, depositRatePercent, serviceFeeRatePercent, vatRatePercent, updatedAt]
                 properties:
                   id: { type: integer, example: 1 }
-                  depositRatePercent: { type: number, exclusiveMinimum: 0, maximum: 100 }
+                  depositRatePercent: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 100 }
                   serviceFeeRatePercent: { type: number, minimum: 0, maximum: 20 }
                   vatRatePercent: { type: number, minimum: 0, maximum: 20 }
                   updatedAt: { type: string, format: date-time }
@@ -885,7 +885,7 @@ paths:
             schema:
               type: object
               properties:
-                depositRatePercent: { type: number, exclusiveMinimum: 0, maximum: 100 }
+                depositRatePercent: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 100 }
                 serviceFeeRatePercent: { type: number, minimum: 0, maximum: 20 }
                 vatRatePercent: { type: number, minimum: 0, maximum: 20 }
       responses:

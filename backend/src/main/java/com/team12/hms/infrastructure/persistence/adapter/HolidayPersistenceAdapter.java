@@ -1,5 +1,6 @@
 package com.team12.hms.infrastructure.persistence.adapter;
 
+import com.hms.domain.exception.EntityNotFoundException;
 import com.hms.domain.model.Holiday;
 import com.team12.hms.application.port.out.HolidayPort;
 import com.team12.hms.application.service.HolidayAppService;
@@ -47,11 +48,12 @@ public class HolidayPersistenceAdapter implements HolidayPort {
         String newMonthDay = HolidayAppService.formatMonthDay(updated.getMonthDay());
         int count = holidayRepository.updateHoliday(currentMonthDay, newMonthDay, updated.getName());
         if (count == 0) {
-            throw new IllegalStateException("Holiday not found during update: " + currentMonthDay);
+            // Ngày lễ bị xóa giữa bước kiểm tồn tại và UPDATE: trả 404 theo hợp đồng API (review PR #25).
+            throw new EntityNotFoundException("Không tìm thấy ngày lễ: " + currentMonthDay);
         }
         return holidayRepository.findById(newMonthDay)
                 .map(HolidayPersistenceAdapter::toDomain)
-                .orElseThrow(() -> new IllegalStateException("Holiday missing after update: " + newMonthDay));
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy ngày lễ: " + newMonthDay));
     }
 
     @Override

@@ -43,7 +43,7 @@ public class VoucherAppService implements VoucherUseCase {
     @Override
     @Transactional
     public Voucher createVoucher(String code, String type, BigDecimal value, BigDecimal maxDiscount,
-                                 Integer minNights, LocalDate validFrom, LocalDate validTo) {
+                                 BigDecimal minNights, LocalDate validFrom, LocalDate validTo) {
         Voucher voucher = buildAndValidate(code, type, value, maxDiscount, minNights, validFrom, validTo);
 
         if (voucherPort.existsByCode(voucher.getCode())) {
@@ -63,7 +63,7 @@ public class VoucherAppService implements VoucherUseCase {
     @Override
     @Transactional
     public Voucher updateVoucher(String pathCode, String bodyCode, String type, BigDecimal value, BigDecimal maxDiscount,
-                                 Integer minNights, LocalDate validFrom, LocalDate validTo) {
+                                 BigDecimal minNights, LocalDate validFrom, LocalDate validTo) {
         if (bodyCode != null && !bodyCode.trim().equals(pathCode)) {
             throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Mã voucher trong body không khớp với đường dẫn");
         }
@@ -80,18 +80,33 @@ public class VoucherAppService implements VoucherUseCase {
     }
 
     private static Voucher buildAndValidate(String code, String type, BigDecimal value, BigDecimal maxDiscount,
-                                            Integer minNights, LocalDate validFrom, LocalDate validTo) {
+                                            BigDecimal minNights, LocalDate validFrom, LocalDate validTo) {
         VoucherType voucherType = parseVoucherType(type);
         if (value == null) {
             throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Giá trị voucher không được để trống");
         }
-        if (minNights == null || minNights > Short.MAX_VALUE) {
-            throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Số đêm tối thiểu minNights không hợp lệ");
-        }
         if (validFrom == null || validTo == null) {
             throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Thời hạn hiệu lực voucher không được để trống");
         }
-        return Voucher.create(code, voucherType, value, maxDiscount, minNights, validFrom, validTo);
+        return Voucher.create(code, voucherType, value, maxDiscount, toWholeNights(minNights), validFrom, validTo);
+    }
+
+    /**
+     * Nhận minNights dạng số để không bị Jackson cắt phần lẻ (1.9 thành 1). Chỉ kiểm kiểu số nguyên và
+     * giới hạn cột SMALLINT; điều kiện minNights >= 1 của BR-44 vẫn do Voucher.create kiểm.
+     */
+    private static int toWholeNights(BigDecimal minNights) {
+        if (minNights == null) {
+            throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Số đêm tối thiểu minNights không được để trống");
+        }
+        if (minNights.signum() != 0 && minNights.stripTrailingZeros().scale() > 0) {
+            throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Số đêm tối thiểu minNights phải là số nguyên");
+        }
+        if (minNights.compareTo(BigDecimal.valueOf(Short.MAX_VALUE)) > 0
+                || minNights.compareTo(BigDecimal.valueOf(Short.MIN_VALUE)) < 0) {
+            throw new InvalidConfigException(ErrorCode.INVALID_CONFIG, "Số đêm tối thiểu minNights không hợp lệ");
+        }
+        return minNights.intValueExact();
     }
 
     private static VoucherType parseVoucherType(String type) {

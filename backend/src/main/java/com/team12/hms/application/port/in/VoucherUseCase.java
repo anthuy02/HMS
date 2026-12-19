@@ -10,7 +10,7 @@ public interface VoucherUseCase {
     List<Voucher> listVouchers();
     Voucher getVoucher(String code);
     Voucher createVoucher(String code, String type, BigDecimal value, BigDecimal maxDiscount,
-                          Integer minNights, LocalDate validFrom, LocalDate validTo);
+                          BigDecimal minNights, LocalDate validFrom, LocalDate validTo);
     Voucher updateVoucher(String pathCode, String bodyCode, String type, BigDecimal value, BigDecimal maxDiscount,
-                          Integer minNights, LocalDate validFrom, LocalDate validTo);
+                          BigDecimal minNights, LocalDate validFrom, LocalDate validTo);
 }
