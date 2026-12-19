@@ -40,9 +40,9 @@ public class BillingController {
     public ResponseEntity<BillingDtos.PayInvoiceResponse> payInvoice(
             @PathVariable UUID id,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody BillingDtos.PayInvoiceRequest req) {
+            @RequestBody(required = false) BillingDtos.PayInvoiceRequest req) {
 
-        Map<String, Object> result = billingUseCase.payInvoice(id, req.amount(), idempotencyKey);
+        Map<String, Object> result = billingUseCase.payInvoice(id, req == null ? null : req.amount(), idempotencyKey);
         BillingDtos.PayInvoiceResponse resp = new BillingDtos.PayInvoiceResponse(
                 (String) result.get("invoiceNumber"),
                 (String) result.get("status"),
@@ -62,10 +62,22 @@ public class BillingController {
                 inv.getRoomNumber(),
                 inv.getGuestName(),
                 inv.getRoomCharge(),
+                inv.getHolidaySurcharge(),
+                inv.getEarlyCheckInSurcharge(),
+                inv.getLateCheckOutSurcharge(),
+                inv.getExtraAdultSurcharge(),
+                inv.getExtraChildSurcharge(),
+                inv.getDiscount(),
+                inv.getServiceFeeBase(),
+                inv.getServiceFee(),
+                inv.getExtraServicesTotal(),
+                inv.getTaxableAmount(),
+                inv.getVatAmount(),
                 inv.getTotalAmount(),
                 inv.getDepositPaid(),
                 inv.getAmountDue(),
-                inv.getStatus()
+                inv.getStatus(),
+                inv.getIssuedAt()
         );
     }
 }

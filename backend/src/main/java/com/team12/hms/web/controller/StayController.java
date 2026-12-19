@@ -1,7 +1,9 @@
 package com.team12.hms.web.controller;
 
 import com.team12.hms.application.port.in.CheckInUseCase;
+import com.team12.hms.application.port.in.InterimBalanceUseCase;
 import com.team12.hms.application.port.in.StayUseCase;
+import com.team12.hms.web.dto.BillingDtos;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,10 +16,14 @@ public class StayController {
 
     private final StayUseCase stayUseCase;
     private final CheckInUseCase checkInUseCase;
+    private final InterimBalanceUseCase interimBalanceUseCase;
 
-    public StayController(StayUseCase stayUseCase, CheckInUseCase checkInUseCase) {
+    public StayController(StayUseCase stayUseCase,
+                          CheckInUseCase checkInUseCase,
+                          InterimBalanceUseCase interimBalanceUseCase) {
         this.stayUseCase = stayUseCase;
         this.checkInUseCase = checkInUseCase;
+        this.interimBalanceUseCase = interimBalanceUseCase;
     }
 
     @PostMapping("/{id}/check-in")
@@ -40,12 +46,8 @@ public class StayController {
     }
 
     @GetMapping("/{id}/interim-balance")
-    public ResponseEntity<Map<String, Object>> getInterimBalance(@PathVariable UUID id) {
-        return ResponseEntity.ok(Map.of(
-            "reservationId", id,
-            "status", "CHECKED_IN",
-            "roomCharge", 3000000,
-            "amountDue", 2100000
-        ));
+    public ResponseEntity<BillingDtos.InterimBalanceResponse> getInterimBalance(@PathVariable UUID id) {
+        InterimBalanceUseCase.Result result = interimBalanceUseCase.previewBalance(id);
+        return ResponseEntity.ok(BillingDtos.InterimBalanceResponse.from(result.draft(), result.asOf()));
     }
 }
