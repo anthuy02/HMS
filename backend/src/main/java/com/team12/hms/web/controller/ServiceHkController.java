@@ -22,15 +22,6 @@ public class ServiceHkController {
         this.serviceHkUseCase = serviceHkUseCase;
     }
 
-    @GetMapping("/service-catalog")
-    public ResponseEntity<List<Map<String, Object>>> getCatalog() {
-        return ResponseEntity.ok(List.of(
-            Map.of("code", "MB01", "name", "Nước suối 500ml", "type", "MINIBAR", "unitPrice", 15000),
-            Map.of("code", "MB02", "name", "Nước ngọt lon", "type", "MINIBAR", "unitPrice", 25000),
-            Map.of("code", "LD01", "name", "Giặt ủi (mỗi món)", "type", "LAUNDRY", "unitPrice", 25000)
-        ));
-    }
-
     @PostMapping("/reservations/{id}/services")
     public ResponseEntity<Map<String, Object>> addServiceCharge(
             @PathVariable UUID id,
