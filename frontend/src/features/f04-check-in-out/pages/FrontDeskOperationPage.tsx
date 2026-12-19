@@ -7,8 +7,9 @@ import { Coffee, AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { Reservation } from '../../../types/reservation.types';
-import { CheckInModal } from '../components/CheckInModal';
+import { CheckInModal, type CheckInAttempt } from '../components/CheckInModal';
 import { CheckOutModal } from '../components/CheckOutModal';
+import { InterimBalanceModal } from '../components/InterimBalanceModal';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { SearchInput, LuxurySelect, LuxuryInput, QuantityStepper, Pagination } from '../../../components/common/FormControls';
 import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
@@ -21,7 +22,7 @@ interface CheckInRow {
   customerName: string;
   roomNumber: string;
   time: string;
-  rawRes?: Reservation;
+  rawRes: Reservation;
 }
 
 interface CheckOutRow {
@@ -31,13 +32,15 @@ interface CheckOutRow {
   roomNumber: string;
   scheduledTime: string;
   timeSubtitle?: string;
-  isLate?: boolean;
-  lateBadgeText?: string;
-  isCompleted?: boolean;
-  completedText?: string;
-  stayStatus: 'STAYING' | 'PENDING_PAYMENT' | 'CHECKED_OUT';
+  stayStatus: 'STAYING' | 'CHECKED_OUT';
   stayStatusLabel: string;
-  rawRes?: Reservation;
+  rawRes: Reservation;
+}
+
+function getHourlyCheckoutTime(reservation: Reservation): string {
+  if (!reservation.hourlyStartTime || !reservation.hourlyDurationHours) return '—';
+  const [hours, minutes] = reservation.hourlyStartTime.split(':');
+  return `${String(Number(hours) + reservation.hourlyDurationHours).padStart(2, '0')}:${minutes}`;
 }
 
 export const FrontDeskOperationPage: React.FC = () => {
@@ -66,7 +69,9 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Modals
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
+  const [pendingCheckIns, setPendingCheckIns] = useState<CheckInAttempt[]>([]);
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
+  const [balanceTarget, setBalanceTarget] = useState<CheckOutRow | null>(null);
   const [serviceTargetRow, setServiceTargetRow] = useState<CheckOutRow | null>(null);
   const [serviceMode, setServiceMode] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
   const [serviceCode, setServiceCode] = useState('MB01');
@@ -94,60 +99,6 @@ export const FrontDeskOperationPage: React.FC = () => {
     setCheckOutPage(1);
   }, [searchQuery, selectedDate]);
 
-  // 1. Dataset for Check-in (Exact 4 rows from Figma Image 1)
-  const defaultCheckInRows: CheckInRow[] = [
-    { id: 'res-123', reservationCode: 'DP00123', customerName: 'Nguyễn Văn A', roomNumber: '101', time: '14:00' },
-    { id: 'res-122', reservationCode: 'DP00122', customerName: 'Trần Thị B', roomNumber: '205', time: '14:30' },
-    { id: 'res-121', reservationCode: 'DP00121', customerName: 'Lê Minh C', roomNumber: '302', time: '15:00' },
-    { id: 'res-120', reservationCode: 'DP00120', customerName: 'Phạm Thị D', roomNumber: '118', time: '16:00' },
-  ];
-
-  // 2. Dataset for Check-out (Exact 4 rows from Figma Image 2)
-  const defaultCheckOutRows: CheckOutRow[] = [
-    {
-      id: 'res-123',
-      reservationCode: 'DP00123',
-      customerName: 'Nguyễn Văn A',
-      roomNumber: '101',
-      scheduledTime: '12:00',
-      timeSubtitle: 'Hôm nay',
-      stayStatus: 'STAYING',
-      stayStatusLabel: 'Đang ở',
-    },
-    {
-      id: 'res-120',
-      reservationCode: 'DP00120',
-      customerName: 'Phạm Thị D',
-      roomNumber: '118',
-      scheduledTime: '12:00',
-      timeSubtitle: 'Hôm nay',
-      stayStatus: 'STAYING',
-      stayStatusLabel: 'Đang ở',
-    },
-    {
-      id: 'res-119',
-      reservationCode: 'DP00119',
-      customerName: 'Hoàng Anh E',
-      roomNumber: '201',
-      scheduledTime: '14:15',
-      isLate: true,
-      lateBadgeText: 'Trễ 2h15',
-      stayStatus: 'PENDING_PAYMENT',
-      stayStatusLabel: 'Chờ thanh toán',
-    },
-    {
-      id: 'res-115',
-      reservationCode: 'DP00115',
-      customerName: 'Lê Minh C',
-      roomNumber: '302',
-      scheduledTime: '10:00',
-      isCompleted: true,
-      completedText: 'Hoàn tất lúc 10:05',
-      stayStatus: 'CHECKED_OUT',
-      stayStatusLabel: 'Đã check-out',
-    },
-  ];
-
   // Handle Tab Switch
   const handleTabChange = (tab: 'CHECK_IN' | 'CHECK_OUT') => {
     const params = new URLSearchParams(searchParams);
@@ -165,33 +116,11 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   const openBilling = (link: string) => navigate(link, { state: { fromFrontDesk: true } });
 
-  // Perform Check-in action (BR-80, BR-81)
-  const handleCheckInClick = (row: CheckInRow) => {
-    const matched = row.rawRes ?? reservations.find((r) => r.id === row.id || r.reservationCode === row.reservationCode);
-    if (matched) {
-      setSelectedCheckInRes(matched);
-    } else {
-      notify({
-        title: 'Check-in thành công',
-        message: `Khách ${row.customerName} đã nhận Phòng ${row.roomNumber}. Phòng chuyển sang OCCUPIED.`,
-        type: 'success',
-        addToCenter: true,
-      });
-    }
-  };
-
-  // Perform Check-out action (BR-84)
-  const handleCheckOutClick = (row: CheckOutRow) => {
-    const matched = row.rawRes ?? reservations.find((r) => r.id === row.id || r.reservationCode === row.reservationCode);
-    if (matched) {
-      setSelectedCheckOutRes(matched);
-    } else {
-      notify({
-        title: 'Không thể check-out',
-        message: `Không tìm thấy đơn đặt phòng ${row.reservationCode}.`,
-        type: 'error',
-      });
-    }
+  const rememberFailedCheckIn = (attempt: CheckInAttempt, uncertain: boolean) => {
+    setPendingCheckIns((pending) => {
+      const others = pending.filter(({ reservationId, roomId }) => reservationId !== attempt.reservationId || roomId !== attempt.roomId);
+      return uncertain ? [attempt, ...others] : others;
+    });
   };
 
   const handleOpenQuickService = (row: CheckOutRow) => {
@@ -228,6 +157,7 @@ export const FrontDeskOperationPage: React.FC = () => {
         });
       }
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['interim-balance', serviceTargetRow.id] });
       setServiceTargetRow(null);
     } catch (err: any) {
       notify({ title: 'Không thể ghi nhận', message: err?.message || 'Vui lòng kiểm tra trạng thái phòng OCCUPIED.', type: 'error' });
@@ -238,21 +168,18 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Filtered check-in items
   const filteredCheckInRows = useMemo(() => {
-    let baseRows: CheckInRow[] = defaultCheckInRows;
-    if (!useMockApi || (selectedDate && selectedDate !== '2026-10-28')) {
-      baseRows = reservations
+    const baseRows: CheckInRow[] = reservations
         .filter((r) => (!selectedDate || r.checkInDate === selectedDate) && r.status === 'CONFIRMED')
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
           customerName: r.guestInfo.fullName,
           roomNumber: r.roomNumber || 'Chờ gán',
-          time: r.hourlyStartTime || '14:00',
+          time: r.bookingType === 'HOURLY' ? r.hourlyStartTime?.slice(0, 5) || '—' : '14:00',
           rawRes: r,
         }));
-    }
     if (!searchQuery.trim()) return baseRows;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return baseRows.filter(
       (r) =>
         r.reservationCode.toLowerCase().includes(q) ||
@@ -263,24 +190,21 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Filtered check-out items
   const filteredCheckOutRows = useMemo(() => {
-    let baseRows: CheckOutRow[] = defaultCheckOutRows;
-    if (!useMockApi || (selectedDate && selectedDate !== '2026-10-28')) {
-      baseRows = reservations
+    const baseRows: CheckOutRow[] = reservations
         .filter((r) => (!selectedDate || r.checkOutDate === selectedDate) && (r.status === 'CHECKED_IN' || r.status === 'CHECKED_OUT'))
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
           customerName: r.guestInfo.fullName,
           roomNumber: r.roomNumber || '---',
-          scheduledTime: '12:00',
+          scheduledTime: r.bookingType === 'HOURLY' ? getHourlyCheckoutTime(r) : '12:00',
           timeSubtitle: r.checkOutDate.split('-').reverse().join('/'),
           stayStatus: r.status === 'CHECKED_OUT' ? 'CHECKED_OUT' : 'STAYING',
           stayStatusLabel: r.status === 'CHECKED_OUT' ? 'Đã check-out' : 'Đang ở',
           rawRes: r,
         }));
-    }
     if (!searchQuery.trim()) return baseRows;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return baseRows.filter(
       (r) =>
         r.reservationCode.toLowerCase().includes(q) ||
@@ -289,7 +213,9 @@ export const FrontDeskOperationPage: React.FC = () => {
     );
   }, [searchQuery, selectedDate, reservations]);
 
-  const queryState = renderQueryState(reservationsQuery, catalogItemsQuery);
+  const visibleCheckInPage = Math.min(checkInPage, Math.max(1, Math.ceil(filteredCheckInRows.length / PAGE_SIZE)));
+  const visibleCheckOutPage = Math.min(checkOutPage, Math.max(1, Math.ceil(filteredCheckOutRows.length / PAGE_SIZE)));
+  const queryState = reservationsQuery.data ? null : renderQueryState(reservationsQuery);
   if (queryState) return queryState;
 
   return (
@@ -477,7 +403,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                   </td></tr>
                 )}
                 {filteredCheckInRows
-                  .slice((checkInPage - 1) * PAGE_SIZE, checkInPage * PAGE_SIZE)
+                  .slice((visibleCheckInPage - 1) * PAGE_SIZE, visibleCheckInPage * PAGE_SIZE)
                   .map((r, rowIdx) => (
                   <tr
                     key={r.id}
@@ -513,7 +439,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                     {/* Thao tác Check-in */}
                     <td style={{ padding: '14px 18px', textAlign: 'right' }}>
                       <button
-                        onClick={() => handleCheckInClick(r)}
+                        onClick={() => setSelectedCheckInRes(r.rawRes)}
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -544,7 +470,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
           {/* Synchronized Pagination Footer for Check-in table */}
           <Pagination
-            currentPage={checkInPage}
+            currentPage={visibleCheckInPage}
             totalItems={filteredCheckInRows.length}
             pageSize={PAGE_SIZE}
             itemLabel="phòng nhận trong ngày"
@@ -596,7 +522,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                     {searchQuery.trim() ? 'Không tìm thấy kết quả phù hợp.' : 'Chưa có lượt trả phòng trong ngày.'}
                   </td></tr>
                 )}
-                {filteredCheckOutRows.map((r) => (
+                {filteredCheckOutRows.slice((visibleCheckOutPage - 1) * PAGE_SIZE, visibleCheckOutPage * PAGE_SIZE).map((r) => (
                   <tr
                     key={r.id}
                     style={{
@@ -629,27 +555,6 @@ export const FrontDeskOperationPage: React.FC = () => {
                           {r.timeSubtitle}
                         </div>
                       )}
-                      {r.isLate && r.lateBadgeText && (
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            backgroundColor: '#fce8e6',
-                            color: '#c5221f',
-                            fontSize: '10.5px',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            marginTop: '2px',
-                          }}
-                        >
-                          {r.lateBadgeText}
-                        </span>
-                      )}
-                      {r.isCompleted && r.completedText && (
-                        <div style={{ fontSize: '11.5px', color: '#137333', fontWeight: 500, marginTop: '2px' }}>
-                          {r.completedText}
-                        </div>
-                      )}
                     </td>
 
                     {/* Trạng thái lưu trú */}
@@ -669,25 +574,6 @@ export const FrontDeskOperationPage: React.FC = () => {
                           }}
                         >
                           <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#1a73e8' }} />
-                          {r.stayStatusLabel}
-                        </span>
-                      )}
-
-                      {r.stayStatus === 'PENDING_PAYMENT' && (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            backgroundColor: '#fef7e0',
-                            color: '#b06000',
-                            padding: '4px 10px',
-                            borderRadius: '20px',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                          }}
-                        >
-                          <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#b06000' }} />
                           {r.stayStatusLabel}
                         </span>
                       )}
@@ -716,6 +602,9 @@ export const FrontDeskOperationPage: React.FC = () => {
                     <td style={{ padding: '14px 18px', textAlign: 'right' }}>
                       {r.stayStatus === 'STAYING' && (
                         <div style={{ display: 'inline-flex', gap: '8px' }}>
+                          <Button variant="outline" size="sm" onClick={() => setBalanceTarget(r)}>
+                            Số dư tạm
+                          </Button>
                           <button
                             onClick={() => handleOpenQuickService(r)}
                             style={{
@@ -733,7 +622,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                             + Dịch vụ
                           </button>
                           <button
-                            onClick={() => handleCheckOutClick(r)}
+                            onClick={() => setSelectedCheckOutRes(r.rawRes)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -756,35 +645,9 @@ export const FrontDeskOperationPage: React.FC = () => {
                         </div>
                       )}
 
-                      {r.stayStatus === 'PENDING_PAYMENT' && (
-                        <button
-                          onClick={() => openBilling(getBillingLink(r.rawRes?.id ?? r.id, 'reservation'))}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '6px 16px',
-                            backgroundColor: '#b85d19',
-                            border: 'none',
-                            borderRadius: '8px',
-                            color: '#ffffff',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            boxShadow: '0 2px 6px rgba(184, 93, 25, 0.25)',
-                          }}
-                        >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="2" y="5" width="20" height="14" rx="2" />
-                            <line x1="2" y1="10" x2="22" y2="10" />
-                          </svg>
-                          Quyết toán
-                        </button>
-                      )}
-
                       {r.stayStatus === 'CHECKED_OUT' && (
                         <button
-                          onClick={() => openBilling(getBillingLink(r.rawRes?.id ?? r.id, 'reservation'))}
+                          onClick={() => openBilling(getBillingLink(r.id, 'reservation'))}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -817,7 +680,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
           {/* Synchronized Pagination Footer for Check-out table */}
           <Pagination
-            currentPage={checkOutPage}
+            currentPage={visibleCheckOutPage}
             totalItems={filteredCheckOutRows.length}
             pageSize={PAGE_SIZE}
             itemLabel="phòng trả trong ngày"
@@ -831,21 +694,32 @@ export const FrontDeskOperationPage: React.FC = () => {
          ───────────────────────────────────────────────────────────── */}
       {selectedCheckInRes && (
         <CheckInModal
-          isOpen={!!selectedCheckInRes}
+          key={selectedCheckInRes.id}
+          isOpen
           reservation={selectedCheckInRes}
+          pendingAttempts={pendingCheckIns}
+          onFailedAttempt={rememberFailedCheckIn}
           onClose={() => setSelectedCheckInRes(null)}
-          onSuccess={() => {
-            const rn = selectedCheckInRes.roomNumber;
+          onSuccess={({ roomNumber }) => {
+            setPendingCheckIns((pending) => pending.filter((attempt) => attempt.reservationId !== selectedCheckInRes.id));
             setSelectedCheckInRes(null);
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
             queryClient.invalidateQueries({ queryKey: ['rooms'] });
             notify({
               title: 'Check-in thành công',
-              message: `Phòng ${rn || ''} đã hoàn tất nhận phòng.`,
+              message: `Phòng ${roomNumber} đã hoàn tất nhận phòng.`,
               type: 'success',
               addToCenter: true,
             });
           }}
+        />
+      )}
+
+      {balanceTarget && (
+        <InterimBalanceModal
+          reservationId={balanceTarget.id}
+          roomNumber={balanceTarget.roomNumber}
+          onClose={() => setBalanceTarget(null)}
         />
       )}
 
@@ -955,7 +829,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
           {serviceMode === 'CATALOG' ? (
             <ModalSection title="Chọn món dịch vụ">
-              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px', alignItems: 'end' }}>
+              {renderQueryState(catalogItemsQuery) ?? <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px', alignItems: 'end' }}>
                 <LuxurySelect
                   label="Mặt hàng dịch vụ"
                   value={serviceCode}
@@ -966,7 +840,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                   }))}
                 />
                 <QuantityStepper label="Số lượng" value={serviceQty} min={1} max={99} onChange={setServiceQty} />
-              </div>
+              </div>}
             </ModalSection>
           ) : (
             <ModalSection title="Ghi nhận hư hại tài sản">
