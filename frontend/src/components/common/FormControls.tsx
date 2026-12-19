@@ -72,6 +72,7 @@ export interface SelectOption {
 
 interface LuxurySelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
+  placeholder?: string;
   requiredMark?: boolean;
   options?: SelectOption[];
   variant?: 'default' | 'filter';
@@ -95,6 +96,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
   disabled,
   name,
   id,
+  placeholder,
 }) => {
   const isFilter = variant === 'filter';
   const [open, setOpen] = useState(false);
@@ -127,7 +129,8 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
   }, [options, children]);
 
   const currentVal = value !== undefined ? String(value) : defaultValue !== undefined ? String(defaultValue) : resolvedOptions[0]?.value || '';
-  const selectedOption = resolvedOptions.find((o) => o.value === currentVal) || resolvedOptions[0];
+  const selectedOption = resolvedOptions.find((o) => o.value === currentVal)
+    ?? (placeholder ? undefined : resolvedOptions[0]);
 
   const updateMenuPosition = () => {
     if (!triggerRef.current) return;
@@ -239,7 +242,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
         }}
       >
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', width: '100%' }}>
-          {selectedOption?.label || '-- Chọn --'}
+          {selectedOption?.label || placeholder || '-- Chọn --'}
         </span>
         <svg
           width="14"

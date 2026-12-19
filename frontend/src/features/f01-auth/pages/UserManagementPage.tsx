@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, UserCog, UserPlus } from 'lucide-react';
+import { CircleHelp, KeyRound, UserCog, UserPlus } from 'lucide-react';
 import { authService } from '../../../api/services/auth.service';
 import { isConflict } from '../../../api/authError';
 import { User } from '../../../types/rbac.types';
@@ -8,7 +8,9 @@ import { useAuth } from '../../../app/providers/AuthProvider';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { Button } from '../../../components/common/Button';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
-import { LuxurySelect, Pagination, SearchInput } from '../../../components/common/FormControls';
+import { LuxurySelect, SearchInput } from '../../../components/common/FormControls';
+import { DataTable, type Column } from '../../../components/common/DataTable';
+import { StatusBadge } from '../../../components/common/StatusBadge';
 import { renderQueryState } from '../../../components/common/queryState';
 import { ROLE_LABELS } from '../../../utils/rbac';
 import { UserFormModal } from '../components/UserFormModal';
@@ -78,15 +80,11 @@ export const UserManagementPage: React.FC = () => {
     });
   }, [users, searchTerm, roleFilter, statusFilter]);
 
-  const totalPages = Math.ceil(filteredUsers.length / PAGE_SIZE) || 1;
-  const page = Math.min(currentPage, totalPages);
-  const pagedUsers = filteredUsers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-
   /** BR-94: khóa đổi vai trò/vô hiệu hóa với chính mình và với ADMIN hoạt động cuối cùng. */
   const protectionReason = (u: User): string | null => {
     if (u.role !== 'ADMIN') return null;
-    if (u.id === me?.id) return 'Không thể đổi vai trò hoặc vô hiệu hóa chính tài khoản ADMIN đang đăng nhập (BR-94).';
-    if (u.isActive && activeAdminCount <= 1) return 'Đây là ADMIN đang hoạt động cuối cùng; hệ thống phải luôn còn ít nhất 1 ADMIN (BR-94).';
+    if (u.id === me?.id) return 'Không thể đổi vai trò hoặc vô hiệu hóa chính tài khoản ADMIN đang đăng nhập.';
+    if (u.isActive && activeAdminCount <= 1) return 'Đây là ADMIN đang hoạt động cuối cùng; hệ thống phải luôn còn ít nhất 1 ADMIN.';
     return null;
   };
 
@@ -96,6 +94,59 @@ export const UserManagementPage: React.FC = () => {
   };
 
   const state = renderQueryState(usersQuery);
+
+  const columns: Column<User>[] = [
+    {
+      key: 'username', header: 'Tên đăng nhập', width: '15%',
+      render: (u) => (
+        <div>
+          <strong>{u.username}</strong>
+          {u.fullName && u.fullName !== u.username && (
+            <div className="hms-users-full-name">{u.fullName.replace(/\s*\([^)]*\)/g, '').trim()}</div>
+          )}
+        </div>
+      ),
+    },
+    { key: 'role', header: 'Vai trò', width: '12%', render: (u) => ROLE_LABELS[u.role] },
+    { key: 'email', header: 'Email', width: '18%', render: (u) => <span className="hms-users-contact">{u.email || '—'}</span> },
+    { key: 'phone', header: 'Số điện thoại', width: '12%', render: (u) => <span className="hms-users-contact">{u.phone || '—'}</span> },
+    { key: 'status', header: 'Trạng thái', width: '11%', render: (u) => <StatusBadge status={u.isActive ? 'ACTIVE' : 'INACTIVE'} /> },
+    {
+      key: 'actions', header: 'Thao tác', width: '32%',
+      render: (u) => {
+        const reason = protectionReason(u);
+        const noteId = `user-lock-${u.id}`;
+        return (
+          <div className="hms-users-actions">
+            <Button size="sm" variant="outline" icon={<UserCog size={14} />} disabled={Boolean(reason)}
+              aria-describedby={reason ? noteId : undefined}
+              aria-label={`Đổi vai trò ${u.username}`}
+              onClick={() => setModal({ type: 'role', user: u })}>
+              Đổi vai trò
+            </Button>
+            <Button size="sm" variant="outline" icon={<KeyRound size={14} />} aria-label={`Đặt lại mật khẩu ${u.username}`}
+              onClick={() => setModal({ type: 'password', user: u })}>
+              Đặt lại MK
+            </Button>
+            <span className="hms-users-toggle-action">
+              <Button size="sm" variant={u.isActive ? 'danger' : 'secondary'} disabled={Boolean(reason) && u.isActive}
+                aria-describedby={reason && u.isActive ? noteId : undefined}
+                aria-label={`${u.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'} ${u.username}`}
+                onClick={() => setModal({ type: 'toggle', user: u })}>
+                {u.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
+              </Button>
+              {reason && (
+                <span className="hms-users-help" tabIndex={0} aria-label={reason} aria-describedby={noteId}>
+                  <CircleHelp size={16} aria-hidden="true" />
+                  <span id={noteId} role="tooltip" className="hms-users-tooltip">{reason}</span>
+                </span>
+              )}
+            </span>
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
@@ -141,78 +192,21 @@ export const UserManagementPage: React.FC = () => {
         />
       </div>
 
-      <div className="hms-users-card">
-        {state ? (
-          <div style={{ padding: '24px', textAlign: 'center' }}>{state}</div>
-        ) : pagedUsers.length === 0 ? (
-          <p role="status" style={{ padding: '40px', textAlign: 'center', color: '#8c7e74', margin: 0 }}>
-            {users.length ? 'Không tìm thấy tài khoản phù hợp với bộ lọc.' : 'Chưa có tài khoản nhân viên.'}
-          </p>
-        ) : (
-          <table className="hms-users-table">
-            <thead>
-              <tr>
-                <th scope="col">Tên đăng nhập</th>
-                <th scope="col">Vai trò</th>
-                <th scope="col">Email / SĐT</th>
-                <th scope="col">Trạng thái</th>
-                <th scope="col">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pagedUsers.map((u) => {
-                const reason = protectionReason(u);
-                const noteId = `user-lock-${u.id}`;
-                return (
-                  <tr key={u.id}>
-                    <td data-label="Tài khoản">
-                      <div>
-                        <strong>{u.username}</strong>
-                        {u.fullName && u.fullName !== u.username && <div style={{ fontSize: '12px', color: '#73675e' }}>{u.fullName}</div>}
-                      </div>
-                    </td>
-                    <td data-label="Vai trò"><span style={{ color: '#1d4ed8', fontWeight: 600 }}>{ROLE_LABELS[u.role]}</span></td>
-                    <td data-label="Liên hệ">
-                      <div style={{ color: '#64748b' }}>
-                        {u.email || u.phone ? <>{u.email && <div>{u.email}</div>}{u.phone && <div>{u.phone}</div>}</> : '—'}
-                      </div>
-                    </td>
-                    <td data-label="Trạng thái">
-                      <span className="hms-users-badge" style={u.isActive ? { background: '#dcfce7', color: '#15803d' } : { background: '#fee2e2', color: '#ba1a1a' }}>
-                        {u.isActive ? 'Hoạt động' : 'Vô hiệu hóa'}
-                      </span>
-                    </td>
-                    <td data-label="Thao tác">
-                      <div className="hms-users-actions">
-                        <Button size="sm" variant="outline" icon={<UserCog size={14} />} disabled={Boolean(reason)} title={reason ?? undefined}
-                          aria-describedby={reason ? noteId : undefined} aria-label={`Đổi vai trò ${u.username}`}
-                          onClick={() => setModal({ type: 'role', user: u })}>
-                          Đổi vai trò
-                        </Button>
-                        <Button size="sm" variant="outline" icon={<KeyRound size={14} />} aria-label={`Đặt lại mật khẩu ${u.username}`}
-                          onClick={() => setModal({ type: 'password', user: u })}>
-                          Đặt lại MK
-                        </Button>
-                        <Button size="sm" variant={u.isActive ? 'danger' : 'secondary'} disabled={Boolean(reason) && u.isActive} title={u.isActive ? reason ?? undefined : undefined}
-                          aria-describedby={reason && u.isActive ? noteId : undefined}
-                          aria-label={`${u.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'} ${u.username}`}
-                          onClick={() => setModal({ type: 'toggle', user: u })}>
-                          {u.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
-                        </Button>
-                        {reason && <p id={noteId} className="hms-users-lock-note">{reason}</p>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-
-        {!state && (
-          <Pagination currentPage={page} totalItems={filteredUsers.length} pageSize={PAGE_SIZE} itemLabel="tài khoản" onPageChange={setCurrentPage} />
-        )}
-      </div>
+      {state ? (
+        <div className="hms-users-card" style={{ padding: '24px', textAlign: 'center' }}>{state}</div>
+      ) : (
+        <div className="hms-users-list">
+          <DataTable
+            columns={columns}
+            data={filteredUsers}
+            currentPage={currentPage}
+            onPageChange={setCurrentPage}
+            pageSize={PAGE_SIZE}
+            itemLabel="tài khoản"
+            emptyMessage={users.length ? 'Không tìm thấy tài khoản phù hợp với bộ lọc.' : 'Chưa có tài khoản nhân viên.'}
+          />
+        </div>
+      )}
 
       {modal?.type === 'create' && (
         <UserFormModal

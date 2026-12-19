@@ -15,6 +15,8 @@ interface StatusBadgeProps {
     | 'PAID'
     | 'MINIBAR'
     | 'LAUNDRY'
+    | 'ACTIVE'
+    | 'INACTIVE'
     | 'DRAFT'
     | 'ISSUED';
 }
@@ -35,6 +37,8 @@ const statusConfig: Record<string, { label: string; bg: string; color: string; b
   // Danh mục dịch vụ
   MINIBAR: { label: 'MINIBAR', bg: '#e0ebff', color: '#244ba8', border: '#d4e2ff' },
   LAUNDRY: { label: 'LAUNDRY', bg: '#e0f4eb', color: '#126445', border: '#cbe7da' },
+  ACTIVE: { label: 'Hoạt động', bg: '#dcfce7', color: '#15803d', border: '#86efac' },
+  INACTIVE: { label: 'Vô hiệu hóa', bg: '#fee2e2', color: '#b91c1c', border: '#fca5a5' },
 
   // Đơn đặt phòng
   CONFIRMED: { label: 'Đã xác nhận', bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },

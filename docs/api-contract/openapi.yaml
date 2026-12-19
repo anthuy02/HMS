@@ -884,6 +884,29 @@ paths:
         '403':
           description: Vai trò không được xem nhiệm vụ
 
+  /cleaning-tasks/housekeepers:
+    get:
+      summary: Danh sách nhân viên buồng phòng có thể được giao nhiệm vụ
+      description: Lễ tân và Quản lý xem tài khoản HOUSEKEEPER đang hoạt động để giao việc.
+      responses:
+        '200':
+          description: Danh sách nhân viên đang hoạt động
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, username, displayName]
+                  properties:
+                    id: { type: string, format: uuid }
+                    username: { type: string }
+                    displayName: { type: string }
+        '401':
+          description: Phiên đăng nhập thiếu hoặc không hợp lệ
+        '403':
+          description: Vai trò không được xem danh sách giao việc
+
   /cleaning-tasks/{id}/status:
     patch:
       summary: Chuyển trạng thái dọn PENDING -> IN_PROGRESS -> DONE [F06 - BR-112, BR-114]

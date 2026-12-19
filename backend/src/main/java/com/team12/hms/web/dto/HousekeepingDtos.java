@@ -21,4 +21,6 @@ public class HousekeepingDtos {
     public record UpdateTaskStatusRequest(String status) {}
 
     public record AssignTaskRequest(UUID housekeeperId) {}
+
+    public record HousekeeperDto(UUID id, String username, String displayName) {}
 }

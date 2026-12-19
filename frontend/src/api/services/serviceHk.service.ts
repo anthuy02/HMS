@@ -53,12 +53,30 @@ export const serviceHkService = {
 
   orderService: async (target: ServiceTarget, itemCode: string, quantity: number) => {
     if (isMock) return mockHandlers.orderService(target.roomNumber ?? '', itemCode, quantity);
-    throw new Error('Chức năng ghi dịch vụ chưa được hỗ trợ trên hệ thống.');
+    const res = await axiosClient.post(`/reservations/${target.id}/services`, { itemCode, quantity });
+    return res.data;
   },
 
   recordDamage: async (target: ServiceTarget, amount: number, note: string) => {
     if (isMock) return mockHandlers.recordDamage(target.roomNumber ?? '', amount, note);
-    throw new Error('Chức năng ghi bồi thường chưa được hỗ trợ trên hệ thống.');
+    const res = await axiosClient.post(`/reservations/${target.id}/services`, { serviceType: 'DAMAGE', amount, note });
+    return res.data;
+  },
+
+  getHousekeepers: async (): Promise<{ id: string; username: string; displayName: string }[]> => {
+    if (isMock) {
+      const users = await mockHandlers.getUsers();
+      return users.filter((user) => user.role === 'HOUSEKEEPER' && user.isActive)
+        .map((user) => ({ id: user.id, username: user.username, displayName: user.fullName || user.username }));
+    }
+    const res = await axiosClient.get<{ id: string; username: string; displayName: string }[]>('/cleaning-tasks/housekeepers');
+    return res.data;
+  },
+
+  assignCleaningTask: async (taskId: string, housekeeperId: string): Promise<CleaningTask> => {
+    if (isMock) return mockHandlers.assignCleaningTask(taskId, housekeeperId);
+    const res = await axiosClient.patch<CleaningTaskResponse>(`/cleaning-tasks/${taskId}/assignee`, { housekeeperId });
+    return normalizeCleaningTask(res.data);
   },
 
   getCleaningTasks: async (): Promise<CleaningTask[]> => {

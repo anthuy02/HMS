@@ -55,6 +55,13 @@ public class ServiceHkController {
         return ResponseEntity.ok(dtoList);
     }
 
+    @GetMapping("/cleaning-tasks/housekeepers")
+    public ResponseEntity<List<HousekeepingDtos.HousekeeperDto>> getHousekeepers(@AuthenticationPrincipal User actor) {
+        return ResponseEntity.ok(serviceHkUseCase.getAvailableHousekeepers(actor).stream()
+                .map(user -> new HousekeepingDtos.HousekeeperDto(user.getId(), user.getUsername(), user.getDisplayName()))
+                .toList());
+    }
+
     @PatchMapping("/cleaning-tasks/{id}/status")
     public ResponseEntity<HousekeepingDtos.CleaningTaskDto> updateStatus(
             @PathVariable UUID id,

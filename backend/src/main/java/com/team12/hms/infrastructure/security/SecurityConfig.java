@@ -60,6 +60,7 @@ public class SecurityConfig {
                 .requestMatchers("/rooms/**", "/room-types/**").hasAnyRole("ADMIN", "MANAGER")
                 .requestMatchers("/reservations/**", "/invoices/**").hasAnyRole("MANAGER", "RECEPTIONIST")
                 .requestMatchers(HttpMethod.GET, "/cleaning-tasks").hasAnyRole("MANAGER", "RECEPTIONIST", "HOUSEKEEPER")
+                .requestMatchers(HttpMethod.GET, "/cleaning-tasks/housekeepers").hasAnyRole("MANAGER", "RECEPTIONIST")
                 .requestMatchers(HttpMethod.PATCH, "/cleaning-tasks/*/status").hasRole("HOUSEKEEPER")
                 .requestMatchers(HttpMethod.PATCH, "/cleaning-tasks/*/assignee").hasAnyRole("MANAGER", "RECEPTIONIST")
                 .requestMatchers(HttpMethod.GET, "/reports/room-status", "/reports/today-operations")
