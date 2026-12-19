@@ -59,8 +59,10 @@ public class CleaningTaskPersistenceAdapter implements CleaningTaskPort {
             }
         }
         if (e.getAssignedHousekeeper() != null) {
-            d.setHousekeeperId(e.getAssignedHousekeeper().getUserId());
-            d.setHousekeeperName(e.getAssignedHousekeeper().getUsername());
+            var assignee = e.getAssignedHousekeeper();
+            d.setHousekeeperId(assignee.getUserId());
+            String fullName = assignee.getFullName();
+            d.setHousekeeperName(fullName == null || fullName.isBlank() ? assignee.getUsername() : fullName);
         }
         d.setStatus(e.getStatus());
         d.setCreatedAt(e.getCreatedAt());

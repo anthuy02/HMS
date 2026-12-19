@@ -2,6 +2,7 @@ package com.team12.hms.application.service;
 
 import com.team12.hms.application.port.out.CleaningTaskPort;
 import com.team12.hms.application.port.out.RoomPort;
+import com.team12.hms.application.port.out.UserPort;
 import com.team12.hms.domain.auth.Role;
 import com.team12.hms.domain.auth.User;
 import com.team12.hms.domain.common.DomainExceptions.IllegalStateTransitionException;
@@ -23,7 +24,8 @@ class ServiceHkAppServiceTest {
     private final Instant now = Instant.parse("2026-12-09T07:15:00Z");
     private final CleaningTaskPort taskPort = mock(CleaningTaskPort.class);
     private final RoomPort roomPort = mock(RoomPort.class);
-    private final ServiceHkAppService service = new ServiceHkAppService(taskPort, roomPort, () -> now);
+    private final UserPort userPort = mock(UserPort.class);
+    private final ServiceHkAppService service = new ServiceHkAppService(taskPort, roomPort, userPort, () -> now);
     private final User housekeeper = new User(UUID.randomUUID(), "hk1", null, "Housekeeper 1", Role.HOUSEKEEPER);
     private final User colleague = new User(UUID.randomUUID(), "hk2", null, "Housekeeper 2", Role.HOUSEKEEPER);
     private final User manager = new User(UUID.randomUUID(), "manager", null, "Manager", Role.MANAGER);
@@ -67,7 +69,7 @@ class ServiceHkAppServiceTest {
                 () -> service.updateTaskStatus(pending.getId(), "DONE", housekeeper));
         assertEquals("IN_PROGRESS", service.updateTaskStatus(pending.getId(), "IN_PROGRESS", housekeeper).getStatus());
         assertEquals(housekeeper.getId(), pending.getHousekeeperId());
-        assertThrows(IllegalStateTransitionException.class,
+        assertThrows(AccessDeniedException.class,
                 () -> service.updateTaskStatus(pending.getId(), "DONE", colleague));
         assertEquals(RoomStatus.CLEANING, room.getStatus());
         assertEquals("DONE", service.updateTaskStatus(pending.getId(), "DONE", housekeeper).getStatus());
