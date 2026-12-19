@@ -8,7 +8,6 @@ import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/
 import { Button } from '../../../components/common/Button';
 import { ModalSection } from '../../../components/common/Modal';
 import { useNotification } from '../../../app/providers/NotificationProvider';
-import { useMockApi } from '../../../api/config';
 
 export const RoomServiceOrderPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -59,8 +58,13 @@ export const RoomServiceOrderPage: React.FC = () => {
         type: 'success',
         addToCenter: true,
       });
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['invoices'] }),
+        queryClient.invalidateQueries({ queryKey: ['interim-balance', selectedStay.id] }),
+      ]);
     } catch (err: any) {
+      void queryClient.invalidateQueries({ queryKey: serviceCatalogQueryKey });
+      void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       notify({ title: 'Lỗi khi gọi dịch vụ', message: err.message || 'Không thể thêm dịch vụ.', type: 'error' });
     } finally {
       setLoading(false);
@@ -80,8 +84,12 @@ export const RoomServiceOrderPage: React.FC = () => {
         addToCenter: true,
       });
       setDamageNote('');
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['invoices'] }),
+        queryClient.invalidateQueries({ queryKey: ['interim-balance', selectedStay.id] }),
+      ]);
     } catch (err: any) {
+      void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       notify({ title: 'Lỗi ghi nhận hư hao', message: err.message || 'Không thể ghi nhận hư hao.', type: 'error' });
     } finally {
       setLoading(false);
@@ -156,7 +164,6 @@ export const RoomServiceOrderPage: React.FC = () => {
       </div>
 
       {!stays.length && <p role="status">Chưa có phòng đang lưu trú.</p>}
-      {!useMockApi && <p role="status">Chức năng ghi dịch vụ và bồi thường chưa được hỗ trợ trên hệ thống.</p>}
       {activeTab === 'CATALOG' ? (
         <form
           onSubmit={handleOrderCatalog}
@@ -201,7 +208,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
-          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={!useMockApi || !selectedStay || !selectedItem}>
+          <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={!selectedStay || !selectedItem}>
             {loading ? 'Đang gửi...' : 'Thêm vào Hóa đơn Phòng'}
           </Button>
         </form>
@@ -250,6 +257,7 @@ export const RoomServiceOrderPage: React.FC = () => {
                 </label>
                 <textarea
                   required
+                  maxLength={200}
                   rows={3}
                   placeholder="Ví dụ: Vỡ ly rượu vang minibar, hỏng điều khiển TV..."
                   value={damageNote}
@@ -270,7 +278,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
-          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={!useMockApi || !selectedStay}>
+          <Button type="submit" variant="danger" fullWidth isLoading={loading} disabled={!selectedStay || !damageNote.trim()}>
             {loading ? 'Đang ghi nhận...' : 'Ghi nhận Khoản bồi thường vào Hóa đơn'}
           </Button>
         </form>

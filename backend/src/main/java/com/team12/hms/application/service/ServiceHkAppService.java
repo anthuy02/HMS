@@ -51,6 +51,18 @@ public class ServiceHkAppService implements ServiceHkUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<User> getAvailableHousekeepers(User actor) {
+        if (actor.getRole() != Role.MANAGER && actor.getRole() != Role.RECEPTIONIST) {
+            throw new AccessDeniedException("Chỉ quản lý hoặc lễ tân mới được xem nhân viên dọn phòng.");
+        }
+        return userPort.findAll().stream()
+                .filter(user -> user.isActive() && user.getRole() == Role.HOUSEKEEPER)
+                .sorted(java.util.Comparator.comparing(User::getUsername))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public CleaningTask assignTask(UUID taskId, UUID housekeeperId, User actor) {
         if (actor.getRole() != Role.MANAGER && actor.getRole() != Role.RECEPTIONIST) {

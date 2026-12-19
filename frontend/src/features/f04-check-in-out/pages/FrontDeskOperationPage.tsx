@@ -148,7 +148,8 @@ export const FrontDeskOperationPage: React.FC = () => {
           addToCenter: true,
         });
       } else {
-        await serviceHkService.recordDamage(serviceTargetRow, damageAmount, damageNote.trim() || 'Hư hại tài sản');
+        if (!damageNote.trim()) throw new Error('Vui lòng nhập ghi chú hư hao.');
+        await serviceHkService.recordDamage(serviceTargetRow, damageAmount, damageNote.trim());
         notify({
           title: 'Đã gửi thông tin bồi thường',
           message: `Phòng ${serviceTargetRow.roomNumber} • ${damageAmount.toLocaleString('vi-VN')}đ.`,
@@ -859,6 +860,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                   label="Mô tả hư hại"
                   requiredMark
                   required
+                  maxLength={200}
                   placeholder="Ví dụ: Vỡ ly thủy tinh, hỏng điều khiển TV..."
                   value={damageNote}
                   onChange={(e) => setDamageNote(e.target.value)}

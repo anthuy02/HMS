@@ -1352,6 +1352,19 @@ export const mockHandlers = {
     }));
   },
 
+  assignCleaningTask: async (taskId: string, housekeeperId: string): Promise<CleaningTask> => {
+    const tasks = mockDb.getCleaningTasks();
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) throw new Error('Nhiệm vụ không tồn tại.');
+    if (task.status !== 'PENDING' && task.status !== 'IN_PROGRESS') throw new Error('Nhiệm vụ đã kết thúc.');
+    const housekeeper = mockDb.getUsers().find((user) => user.id === housekeeperId && user.role === 'HOUSEKEEPER' && user.isActive);
+    if (!housekeeper) throw new Error('Nhân viên buồng phòng không tồn tại hoặc đã ngừng hoạt động.');
+    task.assignedHousekeeperId = housekeeper.id;
+    task.assignedHousekeeperName = housekeeper.fullName || housekeeper.username;
+    mockDb.saveCleaningTasks(tasks);
+    return task;
+  },
+
   startCleaningTask: async (taskId: string, housekeeperId: string, housekeeperName: string): Promise<CleaningTask> => {
     const tasks = mockDb.getCleaningTasks();
     const task = tasks.find((t) => t.id === taskId);

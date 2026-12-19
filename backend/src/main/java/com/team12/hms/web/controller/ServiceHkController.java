@@ -13,7 +13,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -44,6 +43,13 @@ public class ServiceHkController {
                 .map(this::toDto)
                 .collect(Collectors.toList());
         return ResponseEntity.ok(dtoList);
+    }
+
+    @GetMapping("/cleaning-tasks/housekeepers")
+    public ResponseEntity<List<HousekeepingDtos.HousekeeperDto>> getHousekeepers(@AuthenticationPrincipal User actor) {
+        return ResponseEntity.ok(serviceHkUseCase.getAvailableHousekeepers(actor).stream()
+                .map(user -> new HousekeepingDtos.HousekeeperDto(user.getId(), user.getUsername(), user.getDisplayName()))
+                .toList());
     }
 
     @PatchMapping("/cleaning-tasks/{id}/status")

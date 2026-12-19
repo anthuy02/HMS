@@ -6,6 +6,7 @@ import { useAuth } from '../../../app/providers/AuthProvider';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { Button } from '../../../components/common/Button';
 import { ConfirmModal } from '../../../components/common/ConfirmModal';
+import { LuxurySelect } from '../../../components/common/FormControls';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import type { CleaningTask } from '../../../types/room.types';
@@ -23,10 +24,16 @@ export function HousekeepingBoardPage() {
   const queryClient = useQueryClient();
   const isHousekeeper = role === 'HOUSEKEEPER';
   const [taskToComplete, setTaskToComplete] = useState<CleaningTask | null>(null);
+  const [assigneeIds, setAssigneeIds] = useState<Record<string, string>>({});
 
   const tasksQuery = useQuery({
     queryKey: ['cleaning-tasks', user?.id, role],
     queryFn: serviceHkService.getCleaningTasks,
+  });
+  const housekeepersQuery = useQuery({
+    queryKey: ['cleaning-housekeepers', user?.id, role],
+    queryFn: serviceHkService.getHousekeepers,
+    enabled: role === 'MANAGER' || role === 'RECEPTIONIST',
   });
   const openTasks = (tasksQuery.data ?? []).filter((task) => {
     if (task.status !== 'PENDING' && task.status !== 'IN_PROGRESS') return false;
@@ -65,6 +72,21 @@ export function HousekeepingBoardPage() {
     },
   });
 
+  const assignMutation = useMutation({
+    mutationFn: ({ taskId, housekeeperId }: { taskId: string; housekeeperId: string }) =>
+      serviceHkService.assignCleaningTask(taskId, housekeeperId.trim()),
+    onSuccess: async (_task, variables) => {
+      setAssigneeIds((current) => ({ ...current, [variables.taskId]: '' }));
+      await queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
+      notify({ title: 'Đã giao nhiệm vụ', message: 'Danh sách nhiệm vụ đã được cập nhật.', type: 'success' });
+    },
+    onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: ['cleaning-tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['cleaning-housekeepers'] });
+      notify({ title: 'Không giao được nhiệm vụ', message: error.message, type: 'error' });
+    },
+  });
+
   return (
     <div className="housekeeping-board">
       <PageHeader
@@ -76,19 +98,29 @@ export function HousekeepingBoardPage() {
             variant="secondary"
             icon={<RefreshCw size={15} />}
             disabled={tasksQuery.isFetching || taskMutation.isPending}
-            onClick={() => void tasksQuery.refetch()}
+            onClick={() => {
+              void tasksQuery.refetch();
+              if (!isHousekeeper) void housekeepersQuery.refetch();
+            }}
           >
             {tasksQuery.isFetching ? 'Đang làm mới…' : 'Làm mới'}
           </Button>
         }
       />
 
+      {!isHousekeeper && housekeepersQuery.isError && (
+        <p className="housekeeping-board__message" role="alert">Không tải được danh sách nhân viên. Bấm “Làm mới” để thử lại.</p>
+      )}
+      {!isHousekeeper && housekeepersQuery.isSuccess && housekeepersQuery.data.length === 0 && (
+        <p className="housekeeping-board__message" role="status">Không có nhân viên buồng phòng đang hoạt động.</p>
+      )}
+
       {tasksQuery.isPending ? (
         <p className="housekeeping-board__message" role="status">Đang tải danh sách nhiệm vụ…</p>
       ) : tasksQuery.isError ? (
         <p className="housekeeping-board__message" role="alert">Không tải được danh sách nhiệm vụ. Bấm “Làm mới” để thử lại.</p>
       ) : (
-        <section className="housekeeping-board__section" aria-labelledby="cleaning-tasks">
+        <section className="housekeeping-board__section hms-fade-up" aria-labelledby="cleaning-tasks">
           <h2 id="cleaning-tasks">Phòng cần dọn <span>{openTasks.length}</span></h2>
           {openTasks.length === 0 ? (
             <p className="housekeeping-board__message">Hiện chưa có phòng cần dọn.</p>
@@ -114,6 +146,29 @@ export function HousekeepingBoardPage() {
                     )}
                     {!isHousekeeper && task.assignedHousekeeperName && (
                       <p className="housekeeping-board__meta">Phụ trách: {task.assignedHousekeeperName}</p>
+                    )}
+                    {!isHousekeeper && (
+                      <form className="housekeeping-board__assignment" onSubmit={(event) => {
+                        event.preventDefault();
+                        assignMutation.mutate({ taskId: task.id, housekeeperId: assigneeIds[task.id] ?? '' });
+                      }}>
+                        <LuxurySelect
+                          id={`assignee-${task.id}`}
+                          label="Nhân viên buồng phòng"
+                          placeholder="Chọn nhân viên"
+                          value={assigneeIds[task.id] ?? ''}
+                          onChange={(event) => setAssigneeIds((current) => ({ ...current, [task.id]: event.target.value }))}
+                          disabled={!housekeepersQuery.isSuccess || housekeepersQuery.data.length === 0}
+                          containerStyle={{ flex: 1, minWidth: 180 }}
+                          options={(housekeepersQuery.data ?? []).map((housekeeper) => ({
+                            value: housekeeper.id,
+                            label: `${housekeeper.displayName} (${housekeeper.username})`,
+                          }))}
+                        />
+                        <Button type="submit" variant="secondary" disabled={assignMutation.isPending || !housekeepersQuery.isSuccess || !assigneeIds[task.id]?.trim() || !housekeepersQuery.data.some((housekeeper) => housekeeper.id === assigneeIds[task.id])}>
+                          {task.assignedHousekeeperId ? 'Giao lại' : 'Giao việc'}
+                        </Button>
+                      </form>
                     )}
                     {isHousekeeper && (
                       <div className="housekeeping-board__actions">

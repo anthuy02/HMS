@@ -53,6 +53,32 @@ class ServiceHkApiIntegrationTest {
     }
 
     @Test
+    void housekeeperListIsRestrictedAndContainsOnlyActiveHousekeepers() throws Exception {
+        UUID inactive = UUID.randomUUID();
+        jdbc.update("""
+                insert into users (user_id, username, password_hash, role, active)
+                select ?, ?, password_hash, 'HOUSEKEEPER', false from users where username = 'donphong01'
+                """, inactive, "inactive_" + inactive.toString().substring(0, 8));
+        mvc.perform(get("/cleaning-tasks/housekeepers")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/cleaning-tasks/housekeepers").header("Authorization", login("donphong01")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/cleaning-tasks/housekeepers").header("Authorization", login("admin01")))
+                .andExpect(status().isForbidden());
+        for (String token : List.of(receptionist, login("quanly01"))) {
+            String response = mvc.perform(get("/cleaning-tasks/housekeepers").header("Authorization", token))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var users = json.readTree(response);
+            assertThat(users.size()).isEqualTo(2);
+            for (var user : users) {
+                assertThat(user.size()).isEqualTo(3);
+                assertThat(user.hasNonNull("displayName")).isTrue();
+                assertThat(user.get("id").asText()).isNotEqualTo(inactive.toString());
+                assertThat(user.get("username").asText()).isIn("donphong01", "donphong02");
+            }
+        }
+    }
+
+    @Test
     void storesCatalogPriceSnapshotsAndRecordsDamage() throws Exception {
         UUID reservation = reservation(room("OCCUPIED"), "CHECKED_IN");
         jdbc.update("insert into service_catalog_items (code, name, category, unit_price) values ('TESTMB', 'Minibar', 'MINIBAR', 15000)");
