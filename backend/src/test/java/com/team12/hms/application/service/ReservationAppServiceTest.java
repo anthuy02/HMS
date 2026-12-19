@@ -25,6 +25,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.MonthDay;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -643,6 +644,20 @@ class ReservationAppServiceTest {
 
     @Nested
     class IdempotencyBehaviour {
+        @Test
+        void createGateRemainsHeldWhileLoadingResponseMetadata() {
+            var gate = new ReservationCreateGate(1, 0);
+            f = new BookingFixture(gate, key -> {
+                rejects(() -> gate.run(() -> "permit acquired"), ErrorCode.CONCURRENT_CONFLICT);
+                return Optional.of("STANDARD lúc đặt");
+            });
+
+            ReservationDetail created = book(nightly(f.standardId, TODAY.plusDays(5), TODAY.plusDays(6)));
+
+            assertThat(created.roomTypeName()).isEqualTo("STANDARD lúc đặt");
+            assertThat(gate.run(() -> "permit acquired")).isEqualTo("permit acquired");
+        }
+
         @Test
         void missingKeyIsRejectedWith400BeforeAnyWork() {
             CreateReservationCommand c = nightly(f.standardId, TODAY.plusDays(5), TODAY.plusDays(6));
