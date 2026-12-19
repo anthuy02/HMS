@@ -86,28 +86,6 @@ public class ServiceHkAppService implements ServiceHkUseCase {
 
     @Override
     @Transactional
-    public CleaningTask assignTask(UUID taskId, UUID housekeeperId, User actor) {
-        if (actor.getRole() != Role.MANAGER && actor.getRole() != Role.RECEPTIONIST) {
-            throw new AccessDeniedException("Chỉ quản lý hoặc lễ tân mới được giao nhiệm vụ dọn phòng.");
-        }
-        CleaningTask task = loadTask(taskId);
-        if (!"PENDING".equals(task.getStatus()) && !"IN_PROGRESS".equals(task.getStatus())) {
-            throw new IllegalStateTransitionException("Chỉ được giao nhiệm vụ khi đang PENDING hoặc IN_PROGRESS.");
-        }
-        if (housekeeperId == null) {
-            throw new ValidationException(ErrorCode.INVALID_USER_DATA, "Cần chọn nhân viên dọn phòng.");
-        }
-        User housekeeper = userPort.lockById(housekeeperId)
-                .filter(user -> user.isActive() && user.getRole() == Role.HOUSEKEEPER)
-                .orElseThrow(() -> new ValidationException(ErrorCode.INVALID_USER_DATA,
-                        "Chỉ được giao nhiệm vụ cho nhân viên dọn phòng đang hoạt động."));
-        task.setHousekeeperId(housekeeper.getId());
-        task.setHousekeeperName(housekeeper.getDisplayName());
-        return cleaningTaskPort.save(task);
-    }
-
-    @Override
-    @Transactional
     public CleaningTask updateTaskStatus(UUID taskId, String newStatus, User actor) {
         if (actor.getRole() != Role.HOUSEKEEPER) {
             throw new AccessDeniedException("Chỉ nhân viên buồng phòng mới được cập nhật nhiệm vụ.");
