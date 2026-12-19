@@ -467,17 +467,17 @@ class InterimBalanceAndInvoiceApiIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_OPERATION_STATE"));
 
-        // 2. UPDATE invoices SET total_amount = ... bằng JDBC -> SQLSTATE 23001
+        // 2. UPDATE invoices SET issued_at (cột không có CHECK) bằng JDBC -> trigger trg_invoice_immutable của V1 chặn, SQLSTATE 23514 (check_violation)
         assertThatThrownBy(() -> jdbc.update(
-                "UPDATE invoices SET total_amount = total_amount + 1 WHERE invoice_id = ?", saved.getId()))
+                "UPDATE invoices SET issued_at = issued_at + interval '1 second' WHERE invoice_id = ?", saved.getId()))
                 .isInstanceOf(DataAccessException.class)
-                .satisfies(ex -> assertThat(extractSqlState(ex)).isEqualTo("23001"));
+                .satisfies(ex -> assertThat(extractSqlState(ex)).isEqualTo("23514"));
 
-        // 3. DELETE FROM invoices bằng JDBC -> SQLSTATE 23001
+        // 3. DELETE FROM invoices bằng JDBC -> trigger trg_invoice_immutable của V1 chặn, SQLSTATE 23514 (check_violation)
         assertThatThrownBy(() -> jdbc.update(
                 "DELETE FROM invoices WHERE invoice_id = ?", saved.getId()))
                 .isInstanceOf(DataAccessException.class)
-                .satisfies(ex -> assertThat(extractSqlState(ex)).isEqualTo("23001"));
+                .satisfies(ex -> assertThat(extractSqlState(ex)).isEqualTo("23514"));
 
         // Dòng hóa đơn giữ nguyên mọi cột
         Map<String, Object> snapshotAfter = jdbc.queryForMap(
