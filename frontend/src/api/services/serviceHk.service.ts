@@ -65,12 +65,23 @@ export const serviceHkService = {
     code: string,
     body: UpdateCatalogItemRequest,
   ): Promise<ServiceCatalogItem> => {
-    if (isMock) return mockHandlers.updateCatalogItem(code, body);
+    const payload: UpdateCatalogItemRequest = {};
+    if (body.name !== undefined) payload.name = body.name;
+    if (body.unitPrice !== undefined) payload.unitPrice = body.unitPrice;
+    if (body.active !== undefined) payload.active = body.active;
+    if (isMock) return mockHandlers.updateCatalogItem(code, payload);
     const res = await axiosClient.put<CatalogResponseItem>(
       `/service-catalog/${encodeURIComponent(code)}`,
-      { name: body.name, unitPrice: body.unitPrice, active: body.active },
+      payload,
     );
     return normalizeCatalogItem(res.data);
+  },
+
+  setCatalogItemActive: async (
+    code: string,
+    active: boolean,
+  ): Promise<ServiceCatalogItem> => {
+    return serviceHkService.updateCatalogItem(code, { active });
   },
 
   saveCatalogItem: async (

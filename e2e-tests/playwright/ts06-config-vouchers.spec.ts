@@ -78,4 +78,47 @@ test.describe('TS06: Cấu hình hệ thống, Ngày lễ, Voucher & Danh mục 
     await expect(page.getByRole('button', { name: /Sửa dịch vụ/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Ngừng phục vụ/ })).toHaveCount(0);
   });
+
+  test('TS06-UI-04: Chuyển đổi ngày lễ dạng cũ dd-MM trong localStorage sang MM-dd mà không ảnh hưởng ngày người dùng tự thêm', async ({ page }) => {
+    await loginAs(page, 'admin01');
+
+    // Ghi dữ liệu ngày lễ dạng cũ sau khi mockDb.init() đã seed users (tránh reset())
+    await page.evaluate(() => {
+      localStorage.setItem(
+        'hms_mock_v12_holidays',
+        JSON.stringify([
+          { monthDay: '01-01', name: 'Tết Dương lịch' },
+          { monthDay: '30-04', name: 'Ngày Giải phóng miền Nam' },
+          { monthDay: '01-05', name: 'Quốc tế Lao động' },
+          { monthDay: '02-09', name: 'Quốc khánh' },
+          { monthDay: '02-09', name: 'Ngày thử' },
+        ]),
+      );
+    });
+
+    await page.goto('/system-settings');
+    await page.getByRole('tab', { name: 'Ngày lễ' }).click();
+
+    await expect(page.getByRole('row').filter({ hasText: 'Tết Dương lịch' })).toContainText('01/01');
+    await expect(page.getByRole('row').filter({ hasText: 'Ngày Giải phóng miền Nam' })).toContainText('30/04');
+    await expect(page.getByRole('row').filter({ hasText: 'Quốc tế Lao động' })).toContainText('01/05');
+    await expect(page.getByRole('row').filter({ hasText: 'Quốc khánh' })).toContainText('02/09');
+    await expect(page.getByRole('row').filter({ hasText: 'Ngày thử' })).toContainText('09/02');
+
+    await expect(page.getByText('04/30')).toHaveCount(0);
+    await expect(page.getByText('05/01')).toHaveCount(0);
+
+    const stored = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('hms_mock_v12_holidays') || '[]') as { monthDay: string; name: string }[],
+    );
+    expect(stored).toEqual(
+      expect.arrayContaining([
+        { monthDay: '01-01', name: 'Tết Dương lịch' },
+        { monthDay: '04-30', name: 'Ngày Giải phóng miền Nam' },
+        { monthDay: '05-01', name: 'Quốc tế Lao động' },
+        { monthDay: '09-02', name: 'Quốc khánh' },
+        { monthDay: '02-09', name: 'Ngày thử' },
+      ]),
+    );
+  });
 });

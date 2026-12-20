@@ -39,9 +39,9 @@ export interface CreateCatalogItemRequest {
 }
 
 export interface UpdateCatalogItemRequest {
-  name: string;
-  unitPrice: number;
-  active: boolean;
+  name?: string | null;
+  unitPrice?: number | null;
+  active?: boolean | null;
 }
 
 export interface Voucher {

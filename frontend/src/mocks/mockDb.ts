@@ -107,7 +107,32 @@ class MockDatabase {
       this.saveHolidays(SEED_HOLIDAYS);
       return SEED_HOLIDAYS;
     }
-    return JSON.parse(raw) as Holiday[];
+    const parsed = JSON.parse(raw) as Holiday[];
+    const legacyMigrations: Record<string, { name: string; nextMonthDay: string }> = {
+      '30-04': { name: 'Ngày Giải phóng miền Nam', nextMonthDay: '04-30' },
+      '01-05': { name: 'Quốc tế Lao động', nextMonthDay: '05-01' },
+      '02-09': { name: 'Quốc khánh', nextMonthDay: '09-02' },
+    };
+    let migrated = false;
+    const mapped = parsed.map((h) => {
+      const rule = legacyMigrations[h.monthDay];
+      if (rule && h.name === rule.name) {
+        migrated = true;
+        return { ...h, monthDay: rule.nextMonthDay };
+      }
+      return h;
+    });
+    if (!migrated) return parsed;
+    const seen = new Set<string>();
+    const deduped: Holiday[] = [];
+    for (const h of mapped) {
+      if (!seen.has(h.monthDay)) {
+        seen.add(h.monthDay);
+        deduped.push(h);
+      }
+    }
+    this.saveHolidays(deduped);
+    return deduped;
   }
   saveHolidays(holidays: Holiday[]) {
     localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(holidays));

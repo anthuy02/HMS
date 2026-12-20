@@ -26,6 +26,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CATALOG_PRICE = 5_000_000;
 const MAX_FIXED_VOUCHER_VALUE = 100_000_000;
 const MAX_VOUCHER_DISCOUNT_CAP = 1_000_000_000_000_000; // 10^15
+const MAX_VOUCHER_MIN_NIGHTS = 32_767;
 
 const DAYS_IN_MONTH: Record<number, number> = {
   1: 31,
@@ -294,11 +295,11 @@ export function validateVoucherForm(
   if (!rawMinNights) {
     fieldErrors.minNights = 'Vui lòng nhập số đêm tối thiểu.';
   } else if (!INTEGER_RE.test(rawMinNights)) {
-    fieldErrors.minNights = 'Số đêm tối thiểu phải là số nguyên từ 1 trở lên.';
+    fieldErrors.minNights = 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.';
   } else {
     parsedMinNights = Number(rawMinNights);
-    if (!Number.isSafeInteger(parsedMinNights) || parsedMinNights < 1) {
-      fieldErrors.minNights = 'Số đêm tối thiểu phải lớn hơn hoặc bằng 1.';
+    if (!Number.isSafeInteger(parsedMinNights) || parsedMinNights < 1 || parsedMinNights > MAX_VOUCHER_MIN_NIGHTS) {
+      fieldErrors.minNights = 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.';
     }
   }
 

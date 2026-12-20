@@ -39,31 +39,31 @@ export function ServiceCatalogPage() {
   });
 
   const save = useMutation({
-    mutationFn: async ({
-      item,
-      existingCode,
-    }: {
-      item: ServiceCatalogItem;
-      existingCode?: string;
-      actionType?: 'deactivate' | 'reactivate';
-    }) => {
+    mutationFn: async (
+      action:
+        | { kind: 'save'; item: ServiceCatalogItem; existingCode?: string }
+        | { kind: 'toggle'; code: string; active: boolean },
+    ) => {
       if (!canEdit) throw new Error('Không có quyền thay đổi danh mục dịch vụ.');
-      return serviceHkService.saveCatalogItem(item, role, existingCode);
+      if (action.kind === 'toggle') {
+        return serviceHkService.setCatalogItemActive(action.code, action.active);
+      }
+      return serviceHkService.saveCatalogItem(action.item, role, action.existingCode);
     },
     onSuccess: async (item, action) => {
       await queryClient.invalidateQueries({ queryKey: serviceCatalogQueryKey });
       setEditor(null);
       setDeactivate(null);
       const message =
-        action.actionType === 'deactivate'
-          ? `Đã ngừng phục vụ ${item.name}.`
-          : action.actionType === 'reactivate'
+        action.kind === 'toggle'
+          ? action.active
             ? `Đã mở phục vụ lại ${item.name}.`
-            : `Đã lưu ${item.name}.`;
+            : `Đã ngừng phục vụ ${item.name}.`
+          : `Đã lưu ${item.name}.`;
       notify({ type: 'success', message });
     },
     onError: (error, action) => {
-      if (action.actionType === 'deactivate' || action.actionType === 'reactivate') {
+      if (action.kind === 'toggle') {
         notify({ type: 'error', message: error.message });
       }
     },
@@ -170,11 +170,7 @@ export function ServiceCatalogPage() {
                 disabled={save.isPending}
                 onClick={() => {
                   save.reset();
-                  save.mutate({
-                    item: { ...item, active: true },
-                    existingCode: item.code,
-                    actionType: 'reactivate',
-                  });
+                  save.mutate({ kind: 'toggle', code: item.code, active: true });
                 }}
               >
                 Phục vụ lại
@@ -247,7 +243,7 @@ export function ServiceCatalogPage() {
           defaultCategory={filter === 'LAUNDRY' ? 'LAUNDRY' : 'MINIBAR'}
           saving={save.isPending}
           error={save.error?.message}
-          onSave={(item) => save.mutate({ item, existingCode: editedItem?.code })}
+          onSave={(item) => save.mutate({ kind: 'save', item, existingCode: editedItem?.code })}
           onClose={() => {
             if (!save.isPending) setEditor(null);
           }}
@@ -266,11 +262,7 @@ export function ServiceCatalogPage() {
             if (!save.isPending) setDeactivate(null);
           }}
           onConfirm={() =>
-            save.mutate({
-              item: { ...deactivate, active: false },
-              existingCode: deactivate.code,
-              actionType: 'deactivate',
-            })
+            save.mutate({ kind: 'toggle', code: deactivate.code, active: false })
           }
         />
       )}

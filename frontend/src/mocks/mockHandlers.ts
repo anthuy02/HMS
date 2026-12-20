@@ -1264,46 +1264,31 @@ export const mockHandlers = {
     if (!current) {
       throw createMockHttpError(404, 'Không tìm thấy dịch vụ cần cập nhật.');
     }
-    const name = body.name.trim();
-    if (!name || name.length > 100) {
-      throw createMockHttpError(422, 'Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+    let nextName = current.name;
+    if (body.name !== undefined && body.name !== null) {
+      const trimmed = body.name.trim();
+      if (!trimmed || trimmed.length > 100) {
+        throw createMockHttpError(422, 'Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+      }
+      nextName = trimmed;
     }
-    if (!Number.isInteger(body.unitPrice) || body.unitPrice < 1 || body.unitPrice > 5_000_000) {
-      throw createMockHttpError(422, 'Đơn giá phải là số nguyên từ 1 đến 5.000.000đ.');
+    let nextPrice = current.unitPrice;
+    if (body.unitPrice !== undefined && body.unitPrice !== null) {
+      if (!Number.isInteger(body.unitPrice) || body.unitPrice < 1 || body.unitPrice > 5_000_000) {
+        throw createMockHttpError(422, 'Đơn giá phải là số nguyên từ 1 đến 5.000.000đ.');
+      }
+      nextPrice = body.unitPrice;
     }
+    const nextActive = body.active !== undefined && body.active !== null ? body.active : current.active;
     const updated: ServiceCatalogItem = {
       code: current.code,
-      name,
+      name: nextName,
       category: current.category,
-      unitPrice: body.unitPrice,
-      active: body.active,
+      unitPrice: nextPrice,
+      active: nextActive,
     };
     mockDb.saveCatalog(catalog.map((entry) => (entry.code === current.code ? updated : entry)));
     return updated;
-  },
-
-  saveCatalogItem: async (
-    item: ServiceCatalogItem,
-    role: Role,
-    existingCode?: string,
-  ): Promise<ServiceCatalogItem> => {
-    if (role !== 'ADMIN') {
-      throw createMockHttpError(403, 'Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
-    }
-    if (existingCode !== undefined) {
-      return mockHandlers.updateCatalogItem(existingCode, {
-        name: item.name,
-        unitPrice: item.unitPrice,
-        active: item.active,
-      });
-    }
-    return mockHandlers.createCatalogItem({
-      code: item.code,
-      name: item.name,
-      category: item.category,
-      unitPrice: item.unitPrice,
-      active: item.active,
-    });
   },
 
   orderService: async (roomNumber: string, itemCode: string, quantity: number): Promise<Invoice> => {
@@ -1652,8 +1637,8 @@ export const mockHandlers = {
     } else {
       throw createMockHttpError(400, 'Loại voucher không hợp lệ.');
     }
-    if (!Number.isInteger(body.minNights) || body.minNights < 1) {
-      throw createMockHttpError(400, 'Số đêm tối thiểu phải lớn hơn hoặc bằng 1.');
+    if (!Number.isInteger(body.minNights) || body.minNights < 1 || body.minNights > 32767) {
+      throw createMockHttpError(400, 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.');
     }
     if (!body.validFrom || !body.validTo || body.validFrom > body.validTo) {
       throw createMockHttpError(400, 'Khoảng thời gian hiệu lực không hợp lệ.');
@@ -1696,8 +1681,8 @@ export const mockHandlers = {
     } else {
       throw createMockHttpError(400, 'Loại voucher không hợp lệ.');
     }
-    if (!Number.isInteger(body.minNights) || body.minNights < 1) {
-      throw createMockHttpError(400, 'Số đêm tối thiểu phải lớn hơn hoặc bằng 1.');
+    if (!Number.isInteger(body.minNights) || body.minNights < 1 || body.minNights > 32767) {
+      throw createMockHttpError(400, 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.');
     }
     if (!body.validFrom || !body.validTo || body.validFrom > body.validTo) {
       throw createMockHttpError(400, 'Khoảng thời gian hiệu lực không hợp lệ.');

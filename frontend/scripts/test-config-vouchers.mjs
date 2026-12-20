@@ -223,9 +223,9 @@ async function createSession(role, state) {
       if (idx === -1) return reply({ message: 'Không tìm thấy dịch vụ' }, 404);
       state.catalog[idx] = {
         ...state.catalog[idx],
-        name: body.name,
-        unitPrice: body.unitPrice,
-        active: body.active,
+        name: body.name !== undefined && body.name !== null ? body.name : state.catalog[idx].name,
+        unitPrice: body.unitPrice !== undefined && body.unitPrice !== null ? body.unitPrice : state.catalog[idx].unitPrice,
+        active: body.active !== undefined && body.active !== null ? body.active : state.catalog[idx].active,
       };
       return reply(state.catalog[idx]);
     }
@@ -696,9 +696,32 @@ try {
     await mb09Row.getByRole('button', { name: 'Phục vụ lại MB09' }).click();
     await getAfterReact;
     const puts = admin.requests.filter((r) => r.method === 'PUT' && r.pathname === '/api/service-catalog/MB09');
-    assert.equal(puts[puts.length - 2].body.active, false);
-    assert.equal(puts[puts.length - 1].body.active, true);
+    assert.deepEqual(puts[puts.length - 2].body, { active: false });
+    assert.deepEqual(puts[puts.length - 1].body, { active: true });
     await expect(mb09Row).toContainText('Đang phục vụ');
+  });
+
+  await runCase('FE08-27', async () => {
+    // Server changes MB01 price to 99000 after page already loaded (UI still shows 15.000)
+    const mb01Item = state.catalog.find((c) => c.code === 'MB01');
+    mb01Item.unitPrice = 99000;
+    await admin.page.getByRole('button', { name: 'Ngừng phục vụ MB01' }).click();
+    const confirmDialog = admin.page.getByRole('dialog', { name: 'Ngừng phục vụ' });
+    const getAfter = admin.page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/service-catalog' && res.request().method() === 'GET',
+    );
+    await confirmDialog.getByRole('button', { name: 'Ngừng phục vụ' }).click();
+    await getAfter;
+    const mb01Puts = admin.requests.filter((r) => r.method === 'PUT' && r.pathname === '/api/service-catalog/MB01');
+    assert.equal(mb01Puts.length, 1);
+    assert.deepEqual(mb01Puts[0].body, { active: false });
+    const mb01Row = admin.page.getByRole('row').filter({ hasText: 'MB01' });
+    await expect(mb01Row).toContainText('99.000');
+    await expect(mb01Row).toContainText('Ngừng phục vụ');
+    // Restore MB01 active for subsequent read-only checks (FE08-25)
+    const mb01After = state.catalog.find((c) => c.code === 'MB01');
+    mb01After.active = true;
+    mb01After.unitPrice = 15000;
   });
 
   await runCase('FE08-24', async () => {
@@ -747,9 +770,39 @@ try {
     assert.equal(afterPosts - prevPosts, 1, 'Double click must only send 1 POST /vouchers');
   });
 
+  await runCase('FE08-28', async () => {
+    const prevPosts = manager.requests.filter((r) => r.method === 'POST' && r.pathname === '/api/vouchers').length;
+    await manager.page.getByRole('button', { name: 'Tạo voucher' }).click();
+    const dialog = manager.page.getByRole('dialog', { name: 'Tạo voucher mới' });
+    await dialog.getByLabel(/Mã voucher/).fill('MAXNIGHTERR');
+    await dialog.getByLabel(/Giá trị/).fill('10');
+    const nightsInput = dialog.getByLabel(/Số đêm tối thiểu/);
+    await nightsInput.fill('32768');
+    await dialog.getByLabel(/Hiệu lực từ/).fill('2027-03-01');
+    await dialog.getByLabel(/Hiệu lực đến/).fill('2027-03-31');
+    await dialog.getByRole('button', { name: 'Lưu' }).click();
+    await expect(nightsInput).toHaveAttribute('aria-invalid', 'true');
+    assert.equal(manager.requests.filter((r) => r.method === 'POST' && r.pathname === '/api/vouchers').length, prevPosts);
+  });
+
+  await runCase('FE08-29', async () => {
+    const prevPosts = manager.requests.filter((r) => r.method === 'POST' && r.pathname === '/api/vouchers').length;
+    const dialog = manager.page.getByRole('dialog', { name: 'Tạo voucher mới' });
+    await dialog.getByLabel(/Mã voucher/).fill('MAXNIGHT32767');
+    await dialog.getByLabel(/Số đêm tối thiểu/).fill('32767');
+    const getAfter = manager.page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/vouchers' && res.request().method() === 'GET',
+    );
+    await dialog.getByRole('button', { name: 'Lưu' }).click();
+    await getAfter;
+    const posts = manager.requests.filter((r) => r.method === 'POST' && r.pathname === '/api/vouchers');
+    assert.equal(posts.length, prevPosts + 1);
+    assert.equal(posts[posts.length - 1].body.minNights, 32767);
+  });
+
   await admin.page.close();
   await manager.page.close();
-  console.log(`ALL ${passed.length}/26 CASES PASSED: ${passed.join(', ')}`);
+  console.log(`ALL ${passed.length}/29 CASES PASSED: ${passed.join(', ')}`);
 } finally {
   await browser.close();
   await server.close();
