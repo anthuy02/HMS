@@ -713,6 +713,51 @@ async function verifyCheckOutRealApi() {
     },
   });
 
+  // FE07-17 (thẩm định PR #33): lần gửi đầu đã thành công ở máy chủ nhưng mất phản hồi. Mở lại modal thì
+  // interim-balance trả 409 (đơn đã CHECKED_OUT); "Thử lại" vẫn phải bấm được và nhận lại kết quả cũ cùng key (BR-90).
+  await runCheckOutScenario('FE07-17 (mất phản hồi sau khi đã thành công -> số dư 409 -> Thử lại cùng khóa nhận kết quả cũ)', {
+    reservationId: 'res-lost-ok',
+    reservationCode: 'FE07-LOSTOK',
+    onInterimBalance: (attempt) => (attempt === 1
+      ? { status: 200, json: oracleToInterimBalance('A', 'res-lost-ok') }
+      : {
+        status: 409,
+        json: { status: 409, code: 'INVALID_OPERATION_STATE', message: 'Chỉ được xem số dư tạm tính khi đơn đang ở trạng thái CHECKED_IN' },
+      }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { abort: true }
+      : {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-LOSTOK',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-lostok',
+          invoiceNumber: 'INV-202612-LOSTOK',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      await expect(dialog).toBeHidden();
+
+      const reopened = await openCheckOutModal('FE07-LOSTOK', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      const retry = reopened.getByRole('button', { name: 'Thử lại' });
+      await expect(retry).toBeEnabled();
+      await retry.click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.interimBalance.length, 2, 'interim-balance is read again on reopen and returns 409');
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.deepEqual(requests.checkOut[1].body, { paymentAmount: oracleA.amountDue });
+    },
+  });
+
   // FE07-13 (PR33-R2: 504 -> 409 CONCURRENT_CONFLICT -> "Kiểm tra lại" -> 200; cả 3 cùng key & body; không reload reservations trước 200)
   await runCheckOutScenario('FE07-13 (R2: 504 -> 409 CONCURRENT_CONFLICT -> Kiểm tra lại -> 200)', {
     reservationId: 'res-r2-cc',
