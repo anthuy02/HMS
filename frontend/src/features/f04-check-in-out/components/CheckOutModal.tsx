@@ -123,8 +123,10 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
 
     if (matchingPending) {
       attemptRef.current = { ...matchingPending, dataUpdatedAt: -1 };
-      setHasUncertainAttempt(true);
-      setRetryMode((mode) => (mode === 'in_progress' ? 'in_progress' : 'retry'));
+      if (!submittingRef.current) {
+        setHasUncertainAttempt(true);
+        setRetryMode((mode) => (mode === 'in_progress' ? 'in_progress' : 'retry'));
+      }
       return;
     }
 
@@ -186,6 +188,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
     if (!preview && !hasUncertainAttempt) return;
 
     const attempt = attemptRef.current;
+    const wasUncertain = hasUncertainAttempt;
     const attemptSnapshot: CheckOutAttempt = {
       reservationId: attempt.reservationId,
       key: attempt.key,
@@ -196,6 +199,9 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
     submittingRef.current = true;
     setIsSubmitting(true);
     setErrorMessage('');
+
+    // PR33-R3 (BR-90, BR-91): Lưu trước khi gửi (write-ahead) để sống qua reload/rời trang khi request đang chạy.
+    onUncertainAttempt?.(attemptSnapshot);
 
     try {
       const result = await stayService.checkOut(reservation.id, attempt.payload, attempt.key);
@@ -224,7 +230,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
         attemptRef.current = null;
         setErrorMessage(`${message} Đã cập nhật lại bản xem trước, vui lòng xác nhận lại với số tiền mới.`);
         void balanceQuery.refetch();
-      } else if (status === 409 && code === 'CONCURRENT_CONFLICT' && hasUncertainAttempt) {
+      } else if (status === 409 && code === 'CONCURRENT_CONFLICT' && wasUncertain) {
         // PR33-R2: Đang thử lại lần gửi chưa rõ kết quả và nhận 409 CONCURRENT_CONFLICT -> giữ key & body, không đóng modal.
         setHasUncertainAttempt(true);
         setRetryMode('in_progress');
@@ -414,7 +420,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
         </>
       }
     >
-      {matchingPending && (
+      {matchingPending && hasUncertainAttempt && (
         <div
           role="status"
           style={{

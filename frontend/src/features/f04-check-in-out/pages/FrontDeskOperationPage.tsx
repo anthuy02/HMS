@@ -9,6 +9,8 @@ import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/
 import { Reservation } from '../../../types/reservation.types';
 import { CheckInModal, type CheckInAttempt } from '../components/CheckInModal';
 import { CheckOutModal, type CheckOutAttempt } from '../components/CheckOutModal';
+import { pendingCheckOutStorage } from '../pendingCheckOutStorage';
+import { useAuth } from '../../../app/providers/AuthProvider';
 import { InterimBalanceModal } from '../components/InterimBalanceModal';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { SearchInput, LuxurySelect, LuxuryInput, QuantityStepper, Pagination } from '../../../components/common/FormControls';
@@ -48,6 +50,8 @@ export const FrontDeskOperationPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { notify } = useNotification();
+  const { user } = useAuth();
+  const currentUserId = user?.id;
 
   // Active Tab: CHECK_IN (default) vs CHECK_OUT
   const activeTab = searchParams.get('tab') === 'CHECK_OUT' ? 'CHECK_OUT' : 'CHECK_IN';
@@ -71,7 +75,9 @@ export const FrontDeskOperationPage: React.FC = () => {
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
   const [pendingCheckIns, setPendingCheckIns] = useState<CheckInAttempt[]>([]);
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
-  const [pendingCheckOuts, setPendingCheckOuts] = useState<CheckOutAttempt[]>([]);
+  const [pendingCheckOuts, setPendingCheckOuts] = useState<CheckOutAttempt[]>(() =>
+    pendingCheckOutStorage.load(currentUserId),
+  );
   const [balanceTarget, setBalanceTarget] = useState<CheckOutRow | null>(null);
   const [serviceTargetRow, setServiceTargetRow] = useState<CheckOutRow | null>(null);
   const [serviceMode, setServiceMode] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
@@ -100,6 +106,10 @@ export const FrontDeskOperationPage: React.FC = () => {
     setCheckOutPage(1);
   }, [searchQuery, selectedDate]);
 
+  useEffect(() => {
+    setPendingCheckOuts(pendingCheckOutStorage.load(currentUserId));
+  }, [currentUserId]);
+
   // Handle Tab Switch
   const handleTabChange = (tab: 'CHECK_IN' | 'CHECK_OUT') => {
     const params = new URLSearchParams(searchParams);
@@ -125,14 +135,11 @@ export const FrontDeskOperationPage: React.FC = () => {
   };
 
   const rememberUncertainCheckOut = (attempt: CheckOutAttempt) => {
-    setPendingCheckOuts((pending) => [
-      attempt,
-      ...pending.filter((item) => item.reservationId !== attempt.reservationId),
-    ]);
+    setPendingCheckOuts(pendingCheckOutStorage.save(currentUserId, attempt));
   };
 
   const clearPendingCheckOut = (reservationId: string) => {
-    setPendingCheckOuts((pending) => pending.filter((item) => item.reservationId !== reservationId));
+    setPendingCheckOuts(pendingCheckOutStorage.remove(currentUserId, reservationId));
   };
 
   const handleOpenQuickService = (row: CheckOutRow) => {

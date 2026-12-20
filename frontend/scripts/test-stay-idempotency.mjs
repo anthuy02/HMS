@@ -189,13 +189,17 @@ async function verifyFrontDesk() {
 async function runCheckOutScenario(name, config) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.addInitScript(() => {
-    localStorage.setItem('token', 'test-token');
-    localStorage.setItem('currentUser', JSON.stringify({
-      id: 'receptionist', username: 'letan01', fullName: 'Lễ tân', role: 'RECEPTIONIST', isActive: true,
-    }));
+    if (!localStorage.getItem('token')) {
+      localStorage.setItem('token', 'test-token');
+    }
+    if (!localStorage.getItem('currentUser')) {
+      localStorage.setItem('currentUser', JSON.stringify({
+        id: 'receptionist', username: 'letan01', fullName: 'Lễ tân', role: 'RECEPTIONIST', isActive: true,
+      }));
+    }
   });
 
-  const date = '2026-12-21';
+  const date = config.date ?? '2026-12-21';
   const reservation = {
     id: config.reservationId,
     reservationCode: config.reservationCode,
@@ -263,14 +267,14 @@ async function runCheckOutScenario(name, config) {
       const key = request.headers()['idempotency-key'];
       requests.checkOut.push({ pathname, method: request.method(), key, body, attempt });
       const res = await config.onCheckOut(attempt, { key, body });
-      if (res.abort) {
-        // Giả lập mất kết nối giữa chừng: trình duyệt không nhận được phản hồi.
-        return route.abort('failed');
-      }
       if (res.delayMs) {
         await new Promise((resolve) => setTimeout(resolve, res.delayMs));
       }
-      return reply(res.json, res.status ?? 200);
+      if (res.abort) {
+        // Giả lập mất kết nối giữa chừng: trình duyệt không nhận được phản hồi.
+        return route.abort('failed').catch(() => {});
+      }
+      return reply(res.json, res.status ?? 200).catch(() => {});
     }
     return reply({}, 404);
   });
@@ -910,6 +914,286 @@ async function verifyCheckOutRealApi() {
 
       const reopened = await openCheckOutModal('FE07-1STCC', '201');
       await expect(reopened.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+    },
+  });
+
+  // FE07-18 (PR33-R3: điều hướng trong ứng dụng sang /billing rồi quay lại bàn lễ tân qua sidebar)
+  const todayVn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  await runCheckOutScenario('FE07-18 (R3: rời sang /billing rồi quay lại bàn lễ tân qua sidebar)', {
+    reservationId: 'res-r3-nav',
+    reservationCode: 'FE07-R3NAV',
+    date: todayVn,
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-nav') }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } }
+      : {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R3NAV',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r3nav',
+          invoiceNumber: 'INV-202612-R3NAV',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.getByRole('link', { name: 'Hóa đơn / Quyết toán' }).click();
+      await expect(page).toHaveURL(/\/billing$/);
+      await page.getByRole('link', { name: 'Check-in & Check-out' }).click();
+      await expect(page).toHaveURL(/\/front-desk/);
+      await page.getByRole('button', { name: 'Check-out', exact: true }).click();
+
+      const reopened = await openCheckOutModal('FE07-R3NAV', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.deepEqual(requests.checkOut[1].body, { paymentAmount: 3247000 });
+      const storedAfter = await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist'));
+      assert.equal(storedAfter, null, 'sessionStorage must not keep the attempt after 200');
+    },
+  });
+
+  // FE07-19 (PR33-R3: F5 reload sau lỗi mạng)
+  await runCheckOutScenario('FE07-19 (R3: F5 reload sau lỗi mạng vẫn giữ key & body)', {
+    reservationId: 'res-r3-f5',
+    reservationCode: 'FE07-R3F5',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-f5') }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { abort: true }
+      : {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R3F5',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r3f5',
+          invoiceNumber: 'INV-202612-R3F5',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+      await page.reload();
+      const reopened = await openCheckOutModal('FE07-R3F5', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.deepEqual(requests.checkOut[1].body, { paymentAmount: 3247000 });
+      const storedAfter = await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist'));
+      assert.equal(storedAfter, null, 'sessionStorage must not keep the attempt after 200');
+    },
+  });
+
+  // FE07-20 (PR33-R3: tải lại trang khi request đang chạy -> chứng minh write-ahead trước khi gửi)
+  let firstRequestReceived;
+  const firstRequestStarted = new Promise((resolve) => {
+    firstRequestReceived = resolve;
+  });
+  await runCheckOutScenario('FE07-20 (R3: F5 khi request đang chạy -> write-ahead giữ key & body)', {
+    reservationId: 'res-r3-inflight',
+    reservationCode: 'FE07-R3FLY',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-inflight') }),
+    onCheckOut: (attempt) => {
+      if (attempt === 1) {
+        firstRequestReceived();
+        return { delayMs: 3000, abort: true };
+      }
+      return {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R3FLY',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r3fly',
+          invoiceNumber: 'INV-202612-R3FLY',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      };
+    },
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await firstRequestStarted;
+
+      await page.reload();
+      const reopened = await openCheckOutModal('FE07-R3FLY', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.deepEqual(requests.checkOut[0].body, requests.checkOut[1].body);
+      assert.deepEqual(requests.checkOut[1].body, { paymentAmount: 3247000 });
+    },
+  });
+
+  // FE07-21 (PR33-R3: đã xong 200 -> F5 không còn bản ghi trong sessionStorage hay thông báo)
+  await runCheckOutScenario('FE07-21 (R3: sau 200 và F5 không còn bản ghi sessionStorage)', {
+    reservationId: 'res-r3-done',
+    reservationCode: 'FE07-R3OK',
+    extraReservations: [
+      { id: 'res-r3-other', reservationCode: 'FE07-R3O2', roomId: 'room-202', roomNumber: '202' },
+    ],
+    onInterimBalance: (_attempt, targetId) => ({ status: 200, json: oracleToInterimBalance('A', targetId) }),
+    onCheckOut: () => ({
+      status: 200,
+      json: {
+        reservationCode: 'FE07-R3OK',
+        status: 'CHECKED_OUT',
+        invoiceId: 'inv-fe07-r3ok',
+        invoiceNumber: 'INV-202612-R3OK',
+        totalAmount: oracleA.totalAmount,
+        amountDue: oracleA.amountDue,
+        roomStatus: 'CLEANING',
+      },
+    }),
+    verify: async ({ page, dialog, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      await page.reload();
+      const stored = await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist'));
+      assert.equal(stored, null, 'sessionStorage must have no record after successful check-out');
+
+      const otherDialog = await openCheckOutModal('FE07-R3O2', '202');
+      await expect(otherDialog.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+    },
+  });
+
+  // FE07-22 (PR33-R3: phân tách theo người dùng đang đăng nhập)
+  await runCheckOutScenario('FE07-22 (R3: phân tách sessionStorage theo userId)', {
+    reservationId: 'res-r3-user',
+    reservationCode: 'FE07-R3USR',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-user') }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } }
+      : { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi lần 2.' } }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+      // Đổi sang lễ tân khác -> không thấy pending của letan01, gửi với key mới.
+      await page.evaluate(() => {
+        localStorage.setItem('currentUser', JSON.stringify({
+          id: 'receptionist-2', username: 'letan02', fullName: 'Lễ tân 2', role: 'RECEPTIONIST', isActive: true,
+        }));
+      });
+      await page.reload();
+      const otherUserDialog = await openCheckOutModal('FE07-R3USR', '201');
+      await expect(otherUserDialog.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+      await otherUserDialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(otherUserDialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      assert.equal(requests.checkOut.length, 2);
+      assert.notEqual(requests.checkOut[0].key, requests.checkOut[1].key, 'Different user must generate a new key');
+
+      // Đổi lại letan01 -> thông báo của letan01 xuất hiện trở lại.
+      await page.evaluate(() => {
+        localStorage.setItem('currentUser', JSON.stringify({
+          id: 'receptionist', username: 'letan01', fullName: 'Lễ tân', role: 'RECEPTIONIST', isActive: true,
+        }));
+      });
+      await page.reload();
+      const originalUserDialog = await openCheckOutModal('FE07-R3USR', '201');
+      await expect(originalUserDialog).toContainText('chưa có kết quả xác nhận');
+    },
+  });
+
+  // FE07-23 (PR33-R3: bỏ qua JSON hỏng và bản ghi hết hạn quá 24 giờ, không lỗi console)
+  await runCheckOutScenario('FE07-23 (R3: dữ liệu sessionStorage hỏng hoặc hết hạn 25 giờ)', {
+    reservationId: 'res-r3-bad',
+    reservationCode: 'FE07-R3BAD',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-bad') }),
+    onCheckOut: () => ({
+      status: 200,
+      json: {
+        reservationCode: 'FE07-R3BAD',
+        status: 'CHECKED_OUT',
+        invoiceId: 'inv-fe07-r3bad',
+        invoiceNumber: 'INV-202612-R3BAD',
+        totalAmount: oracleA.totalAmount,
+        amountDue: oracleA.amountDue,
+        roomStatus: 'CLEANING',
+      },
+    }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      const uncaughtErrors = [];
+      page.on('pageerror', (err) => uncaughtErrors.push(err.message));
+
+      // (a) JSON hỏng
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      await page.evaluate(() => {
+        sessionStorage.setItem('hms.pendingCheckOuts.v1.receptionist', '{not-valid-json');
+      });
+      await page.reload();
+      const dialogAfterCorrupt = await openCheckOutModal('FE07-R3BAD', '201');
+      await expect(dialogAfterCorrupt.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+      await dialogAfterCorrupt.getByRole('button', { name: 'Hủy' }).click();
+
+      // (b) Bản ghi hợp lệ nhưng savedAt cách đây 25 giờ (quá TTL 24 giờ)
+      const expiredKey = '11111111-1111-4111-8111-111111111111';
+      await page.evaluate((key) => {
+        sessionStorage.setItem('hms.pendingCheckOuts.v1.receptionist', JSON.stringify([{
+          reservationId: 'res-r3-bad',
+          key,
+          payload: { paymentAmount: 3247000 },
+          amountDue: 3247000,
+          savedAt: Date.now() - 25 * 60 * 60 * 1000,
+        }]));
+      }, expiredKey);
+      await page.reload();
+      const dialogAfterExpired = await openCheckOutModal('FE07-R3BAD', '201');
+      await expect(dialogAfterExpired.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+      await dialogAfterExpired.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.deepEqual(uncaughtErrors, [], 'Corrupted or expired sessionStorage must not throw uncaught errors');
+      assert.equal(requests.checkOut.length, 1);
+      assert.notEqual(requests.checkOut[0].key, expiredKey, 'Expired attempt must be discarded and replaced by a new key');
+    },
+  });
+
+  // FE07-24 (PR33-R3: 502 -> F5 -> 409 INVALID_OPERATION_STATE -> F5 không còn bản ghi)
+  await runCheckOutScenario('FE07-24 (R3: 502 -> F5 -> 409 INVALID_OPERATION_STATE xóa sessionStorage)', {
+    reservationId: 'res-r3-409',
+    reservationCode: 'FE07-R3409',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-409') }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } }
+      : { status: 409, json: { status: 409, code: 'INVALID_OPERATION_STATE', message: 'Đơn không còn ở trạng thái CHECKED_IN.' } }),
+    verify: async ({ page, dialog, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+      await page.reload();
+      const reopened = await openCheckOutModal('FE07-R3409', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(reopened).toBeHidden();
+      await expect(page.getByText('Đơn không còn ở trạng thái CHECKED_IN.')).toBeVisible();
+
+      await page.reload();
+      const storedAfter = await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist'));
+      assert.equal(storedAfter, null, 'sessionStorage must be cleared after 409 INVALID_OPERATION_STATE');
+
+      const reopenedAgain = await openCheckOutModal('FE07-R3409', '201');
+      await expect(reopenedAgain.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
     },
   });
 }
