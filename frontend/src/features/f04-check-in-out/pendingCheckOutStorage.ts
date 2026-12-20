@@ -11,6 +11,20 @@ export interface StoredCheckOutAttempt {
 const STORAGE_KEY_PREFIX = 'hms.pendingCheckOuts.v1.';
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * BR-90: Idempotency-Key hết hạn đúng tại mốc 24 giờ kể từ lần gửi đầu (cùng quy ước với máy chủ:
+ * `!now.isBefore(createdAt + 24h)`). Dùng chung cho lúc đọc sessionStorage và lúc ngay trước khi thử lại.
+ */
+export function isPendingCheckOutExpired(savedAt: number, now: number = Date.now()): boolean {
+  return now - savedAt >= IDEMPOTENCY_TTL_MS;
+}
+
+export interface SavePendingCheckOutResult {
+  items: StoredCheckOutAttempt[];
+  /** false khi không ghi được vào sessionStorage (không có người dùng, storage bị chặn hoặc đầy, hoặc lần gửi đã hết hạn). */
+  persisted: boolean;
+}
+
 function getStorageKey(userId?: string | null): string | null {
   const normalized = typeof userId === 'string' ? userId.trim() : '';
   return normalized ? `${STORAGE_KEY_PREFIX}${normalized}` : null;
@@ -45,7 +59,7 @@ function sanitizeAttempt(raw: unknown, now: number): StoredCheckOutAttempt | nul
   if (typeof item.key !== 'string' || !item.key.trim()) return null;
   if (typeof item.amountDue !== 'number' || !Number.isFinite(item.amountDue)) return null;
   if (typeof item.savedAt !== 'number' || !Number.isFinite(item.savedAt)) return null;
-  if (now - item.savedAt > IDEMPOTENCY_TTL_MS) return null;
+  if (isPendingCheckOutExpired(item.savedAt, now)) return null;
 
   const payload = sanitizePayload(item.payload);
   if (!payload) return null;
@@ -59,15 +73,17 @@ function sanitizeAttempt(raw: unknown, now: number): StoredCheckOutAttempt | nul
   };
 }
 
-function writeList(storageKey: string, items: StoredCheckOutAttempt[]): void {
+/** Trả false khi sessionStorage không khả dụng hoặc đầy bộ nhớ, để nơi gọi quyết định có gửi request hay không. */
+function writeList(storageKey: string, items: StoredCheckOutAttempt[]): boolean {
   try {
     if (items.length === 0) {
       window.sessionStorage.removeItem(storageKey);
     } else {
       window.sessionStorage.setItem(storageKey, JSON.stringify(items));
     }
+    return true;
   } catch {
-    // Bỏ qua lỗi khi sessionStorage không khả dụng hoặc đầy bộ nhớ.
+    return false;
   }
 }
 
@@ -103,7 +119,7 @@ export const pendingCheckOutStorage = {
     userId: string | null | undefined,
     attempt: Omit<StoredCheckOutAttempt, 'savedAt'> & { savedAt?: number },
     now: number = Date.now(),
-  ): StoredCheckOutAttempt[] {
+  ): SavePendingCheckOutResult {
     const payload = sanitizePayload(attempt.payload) ?? {};
     const current = pendingCheckOutStorage.load(userId, now);
     // BR-90: hạn 24 giờ của Idempotency-Key tính từ lần gửi đầu. Thử lại cùng đơn, cùng key thì giữ savedAt cũ,
@@ -122,12 +138,15 @@ export const pendingCheckOutStorage = {
       savedAt,
     };
 
-    const next = [record, ...current.filter((item) => item.reservationId !== record.reservationId)];
-    const storageKey = getStorageKey(userId);
-    if (storageKey) {
-      writeList(storageKey, next);
+    const others = current.filter((item) => item.reservationId !== record.reservationId);
+    // Lần gửi đã quá 24 giờ thì không lưu lại với mốc mới (BR-90); nơi gọi phải bỏ key cũ.
+    if (isPendingCheckOutExpired(record.savedAt, now)) {
+      return { items: others, persisted: false };
     }
-    return next;
+    const next = [record, ...others];
+    const storageKey = getStorageKey(userId);
+    const persisted = storageKey ? writeList(storageKey, next) : false;
+    return { items: next, persisted };
   },
 
   remove(userId: string | null | undefined, reservationId: string, now: number = Date.now()): StoredCheckOutAttempt[] {

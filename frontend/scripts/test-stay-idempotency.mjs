@@ -1204,6 +1204,95 @@ async function verifyCheckOutRealApi() {
     },
   });
 
+  // FE07-26 (review PR #33 vòng 3, ý 1): modal mở lâu, kiểm hạn 24 giờ ngay trước khi thử lại.
+  // 24 giờ - 1 ms: vẫn gửi cùng key. Đúng 24 giờ: không gửi, bỏ key cũ, không lưu lại với mốc mới, lần sau dùng key mới.
+  await runCheckOutScenario('FE07-26 (mốc 24 giờ: 24h-1ms còn thử lại cùng khóa, đúng 24h thì bỏ khóa cũ)', {
+    reservationId: 'res-ttl-edge',
+    reservationCode: 'FE07-TTLEDGE',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-ttl-edge') }),
+    onCheckOut: () => ({ status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      const t0 = Date.parse('2026-12-21T03:00:00Z');
+      const dayMs = 24 * 60 * 60 * 1000;
+      const pinnedKey = '33333333-3333-4333-8333-333333333333';
+      await page.evaluate(({ key, savedAt }) => {
+        sessionStorage.setItem('hms.pendingCheckOuts.v1.receptionist', JSON.stringify([{
+          reservationId: 'res-ttl-edge',
+          key,
+          payload: { paymentAmount: 3247000 },
+          amountDue: 3247000,
+          savedAt,
+        }]));
+      }, { key: pinnedKey, savedAt: t0 });
+      await page.clock.install({ time: t0 + 1000 });
+      await page.reload();
+      const reopened = await openCheckOutModal('FE07-TTLEDGE', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+
+      // 24 giờ - 1 ms: còn hạn, gửi lại cùng key; savedAt giữ nguyên t0.
+      await page.clock.setFixedTime(t0 + dayMs - 1);
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(reopened.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      assert.equal(requests.checkOut.length, 1);
+      assert.equal(requests.checkOut[0].key, pinnedKey);
+      const storedBefore = await page.evaluate(() => JSON.parse(sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist')));
+      assert.equal(storedBefore[0].savedAt, t0, 'retry before expiry must keep savedAt = t0');
+
+      // Đúng 24 giờ: hết hạn (cùng quy ước máy chủ), không gửi, xóa bản ghi, tải lại số dư.
+      const interimBefore = requests.interimBalance.length;
+      await page.clock.setFixedTime(t0 + dayMs);
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(reopened.getByText(/đã quá 24 giờ/)).toBeVisible();
+      assert.equal(requests.checkOut.length, 1, 'expired key must not be sent');
+      const storedAfter = await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist'));
+      assert.equal(storedAfter, null, 'expired attempt must be removed, not re-saved with a new savedAt');
+      await expect.poll(() => requests.interimBalance.length).toBeGreaterThan(interimBefore);
+
+      // Lần gửi tiếp theo dùng key mới.
+      await reopened.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(reopened.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      assert.equal(requests.checkOut.length, 2);
+      assert.notEqual(requests.checkOut[1].key, pinnedKey, 'after expiry a new Idempotency-Key must be generated');
+    },
+  });
+
+  // FE07-27 (review PR #33 vòng 3, ý 2): không ghi được sessionStorage thì không gửi lần check-out mới.
+  await runCheckOutScenario('FE07-27 (sessionStorage lỗi ghi -> báo lỗi, không gửi; ghi được lại thì gửi)', {
+    reservationId: 'res-store-fail',
+    reservationCode: 'FE07-STOREFAIL',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-store-fail') }),
+    onCheckOut: () => ({
+      status: 200,
+      json: {
+        reservationCode: 'FE07-STOREFAIL',
+        status: 'CHECKED_OUT',
+        invoiceId: 'inv-fe07-storefail',
+        invoiceNumber: 'INV-202612-STOREFAIL',
+        totalAmount: oracleA.totalAmount,
+        amountDue: oracleA.amountDue,
+        roomStatus: 'CLEANING',
+      },
+    }),
+    verify: async ({ page, dialog, requests }) => {
+      await page.evaluate(() => {
+        window.__origSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function () {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      });
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByText(/Không lưu được thông tin lần check-out/)).toBeVisible();
+      assert.equal(requests.checkOut.length, 0, 'no request may be sent when the attempt cannot be persisted');
+
+      await page.evaluate(() => { Storage.prototype.setItem = window.__origSetItem; });
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+      assert.equal(requests.checkOut.length, 1);
+      assert.deepEqual(requests.checkOut[0].body, { paymentAmount: oracleA.amountDue });
+    },
+  });
+
   // FE07-24 (PR33-R3: 502 -> F5 -> 409 INVALID_OPERATION_STATE -> F5 không còn bản ghi)
   await runCheckOutScenario('FE07-24 (R3: 502 -> F5 -> 409 INVALID_OPERATION_STATE xóa sessionStorage)', {
     reservationId: 'res-r3-409',

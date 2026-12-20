@@ -134,8 +134,11 @@ export const FrontDeskOperationPage: React.FC = () => {
     });
   };
 
-  const rememberUncertainCheckOut = (attempt: CheckOutAttempt) => {
-    setPendingCheckOuts(pendingCheckOutStorage.save(currentUserId, attempt));
+  // Trả về false khi không ghi được sessionStorage để CheckOutModal chặn lần gửi mới (review PR #33).
+  const rememberUncertainCheckOut = (attempt: CheckOutAttempt): boolean => {
+    const { items, persisted } = pendingCheckOutStorage.save(currentUserId, attempt);
+    setPendingCheckOuts(items);
+    return persisted;
   };
 
   const clearPendingCheckOut = (reservationId: string) => {

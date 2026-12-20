@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
+import { isPendingCheckOutExpired } from '../pendingCheckOutStorage';
 import { Reservation } from '../../../types/reservation.types';
 import {
   stayService,
@@ -24,13 +25,16 @@ export interface CheckOutAttempt {
   key: string;
   payload: CheckOutPayload;
   amountDue: number;
+  /** Thời điểm lưu lần gửi đầu tiên (ms). Hạn 24 giờ của key tính từ mốc này (BR-90). */
+  savedAt?: number;
 }
 
 interface CheckOutModalProps {
   isOpen: boolean;
   reservation: Reservation;
   pendingAttempt?: CheckOutAttempt;
-  onUncertainAttempt?: (attempt: CheckOutAttempt) => void;
+  /** Trả false nếu không lưu được lần gửi (sessionStorage); modal sẽ không gửi lần gửi mới. */
+  onUncertainAttempt?: (attempt: CheckOutAttempt) => boolean | void;
   onAttemptResolved?: (reservationId: string) => void;
   onClose: () => void;
   onSuccess?: (result: CheckOutResult) => void;
@@ -189,19 +193,46 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
 
     const attempt = attemptRef.current;
     const wasUncertain = hasUncertainAttempt;
+
+    // BR-90 (review PR #33): kiểm hạn 24 giờ ngay trước khi gửi lại. Modal mở lâu vẫn giữ key cũ trong bộ nhớ;
+    // key đã hết hạn thì không gửi, bỏ lần gửi dở và tải lại bản xem trước để sinh key mới.
+    if (typeof attempt.savedAt === 'number' && isPendingCheckOutExpired(attempt.savedAt)) {
+      onAttemptResolved?.(reservation.id);
+      attemptRef.current = null;
+      setHasUncertainAttempt(false);
+      setRetryMode('none');
+      setErrorMessage(
+        'Lần check-out trước đã quá 24 giờ nên khóa không còn hiệu lực. Đã tải lại số dư; nếu tiền đã được thu hoặc hoàn ở lần trước, cần đối soát trước khi check-out lại.'
+      );
+      void balanceQuery.refetch();
+      return;
+    }
+    // Giữ mốc lưu đầu tiên cho mọi lần gửi lại cùng key.
+    if (typeof attempt.savedAt !== 'number') {
+      attempt.savedAt = Date.now();
+    }
+
     const attemptSnapshot: CheckOutAttempt = {
       reservationId: attempt.reservationId,
       key: attempt.key,
       payload: attempt.payload,
       amountDue: attempt.amountDue,
+      savedAt: attempt.savedAt,
     };
+
+    // PR33-R3 (BR-90, BR-91): Lưu trước khi gửi (write-ahead) để sống qua reload/rời trang khi request đang chạy.
+    // Không lưu được thì không gửi lần gửi mới: nếu request đi mà key chỉ nằm trong bộ nhớ, mất trang là mất key.
+    const persisted = onUncertainAttempt?.(attemptSnapshot);
+    if (persisted === false && !wasUncertain) {
+      setErrorMessage(
+        'Không lưu được thông tin lần check-out trên trình duyệt (sessionStorage bị chặn hoặc đầy). Chưa gửi yêu cầu để tránh mất khóa thanh toán; hãy kiểm tra cài đặt trình duyệt rồi thử lại.'
+      );
+      return;
+    }
 
     submittingRef.current = true;
     setIsSubmitting(true);
     setErrorMessage('');
-
-    // PR33-R3 (BR-90, BR-91): Lưu trước khi gửi (write-ahead) để sống qua reload/rời trang khi request đang chạy.
-    onUncertainAttempt?.(attemptSnapshot);
 
     try {
       const result = await stayService.checkOut(reservation.id, attempt.payload, attempt.key);
