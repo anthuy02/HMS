@@ -116,6 +116,13 @@ public class ReservationPersistenceAdapter implements ReservationPort {
         d.setSnapNightlyRate(e.getSnapNightlyRate());
         d.setSnapHourlyRateFirstHour(BigDecimal.ZERO);
         d.setSnapHourlyRateAdditional(BigDecimal.ZERO);
+        d.setSnapVoucherCode(e.getSnapVoucherCode());
+        d.setSnapVoucherType(e.getSnapVoucherType());
+        d.setSnapVoucherValue(e.getSnapVoucherValue());
+        d.setSnapVoucherMaxDiscount(e.getSnapVoucherMaxDiscount());
+        d.setSnapDepositRatePercent(e.getSnapDepositRatePercent());
+        d.setSnapServiceFeeRatePercent(e.getSnapServiceFeeRatePercent());
+        d.setSnapVatRatePercent(e.getSnapVatRatePercent());
         d.setDepositRequired(e.getDepositRequired());
         d.setDepositPaid(e.getDepositPaid());
         d.setDepositForfeited(e.isDepositForfeited() ? e.getDepositPaid() : BigDecimal.ZERO);

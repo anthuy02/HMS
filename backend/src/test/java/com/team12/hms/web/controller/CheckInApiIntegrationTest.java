@@ -171,17 +171,26 @@ class CheckInApiIntegrationTest {
         UUID firstRoom = room(standard, "AVAILABLE");
         UUID secondRoom = sameReservation ? room(standard, "AVAILABLE") : firstRoom;
         Set<UUID> selectedRooms = sameReservation ? Set.of(firstRoom, secondRoom) : Set.of(firstRoom);
-        CyclicBarrier afterRead = new CyclicBarrier(2);
-        doAnswer(invocation -> {
-            Object room = invocation.callRealMethod();
-            afterRead.await(10, TimeUnit.SECONDS);
-            return room;
-        }).when(roomAdapter).findById(argThat(selectedRooms::contains));
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        if (!sameReservation) {
+            // Hai đơn khác nhau tranh 1 phòng (BR-82): khóa lạc quan phòng tại thời điểm đọc phòng.
+            doAnswer(invocation -> {
+                Object room = invocation.callRealMethod();
+                barrier.await(10, TimeUnit.SECONDS);
+                return room;
+            }).when(roomAdapter).findById(argThat(selectedRooms::contains));
+        }
 
         ExecutorService workers = Executors.newFixedThreadPool(2);
         try {
-            Future<Integer> first = workers.submit(() -> responseStatus(firstReservation, firstRoom));
-            Future<Integer> second = workers.submit(() -> responseStatus(secondReservation, secondRoom));
+            Future<Integer> first = workers.submit(() -> {
+                if (sameReservation) barrier.await(10, TimeUnit.SECONDS);
+                return responseStatus(firstReservation, firstRoom);
+            });
+            Future<Integer> second = workers.submit(() -> {
+                if (sameReservation) barrier.await(10, TimeUnit.SECONDS);
+                return responseStatus(secondReservation, secondRoom);
+            });
             int firstStatus = first.get(20, TimeUnit.SECONDS);
             assertThat(List.of(firstStatus, second.get(20, TimeUnit.SECONDS))).containsExactlyInAnyOrder(200, 409);
             boolean firstWon = firstStatus == 200;

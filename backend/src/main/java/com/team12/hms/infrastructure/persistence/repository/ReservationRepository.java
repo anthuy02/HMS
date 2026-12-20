@@ -40,4 +40,8 @@ public interface ReservationRepository extends JpaRepository<ReservationEntity, 
     List<ReservationEntity> findActiveByRoomTypeAndDateWindow(@Param("roomTypeId") UUID roomTypeId,
                                                               @Param("fromDate") LocalDate fromDate,
                                                               @Param("toDate") LocalDate toDate);
+
+    /** BR-24: tìm các đơn CONFIRMED có ngày nhận phòng <= ngày hiện tại (UTC+7) để quét no-show. */
+    @Query("SELECT r.reservationId FROM ReservationEntity r WHERE r.status = 'CONFIRMED' AND r.checkInDate <= :today")
+    List<UUID> findConfirmedIdsWithCheckInDateOnOrBefore(@Param("today") LocalDate today);
 }

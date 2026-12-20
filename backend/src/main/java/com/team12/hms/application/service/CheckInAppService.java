@@ -30,18 +30,21 @@ public class CheckInAppService implements CheckInUseCase {
     private final ReservationPort reservationView;
     private final IdempotencyStore idempotency;
     private final IdempotencyGuard guard;
+    private final PendingPaymentGuard pendingPaymentGuard;
     private final ClockProvider clock;
     private final ObjectMapper json;
     private final CancellationPolicy cancellationPolicy = new CancellationPolicy();
 
     public CheckInAppService(ReservationRepository reservations, RoomRepository rooms,
                              ReservationPort reservationView, IdempotencyStore idempotency,
-                             PaymentTransactionRepository payments, ClockProvider clock, ObjectMapper json) {
+                             PaymentTransactionRepository payments, PendingPaymentGuard pendingPaymentGuard,
+                             ClockProvider clock, ObjectMapper json) {
         this.reservations = reservations;
         this.rooms = rooms;
         this.reservationView = reservationView;
         this.idempotency = idempotency;
         this.guard = new IdempotencyGuard(idempotency, payments);
+        this.pendingPaymentGuard = pendingPaymentGuard;
         this.clock = clock;
         this.json = json;
     }
@@ -55,8 +58,12 @@ public class CheckInAppService implements CheckInUseCase {
             return readResponse(decision.existingRecord().getResponseBodyJson());
         }
 
-        Reservation reservation = reservations.findById(reservationId)
+        // Thứ tự khóa thống nhất với hms-domain (cancel/reschedule) và ReservationLifecycleService (BR-91, BR-92):
+        // khóa đơn trước (findByIdForUpdate), kiểm tra giao dịch tiền dở dang (OPEN-49), rồi mới đọc và ghi phòng/đơn.
+        Reservation reservation = reservations.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+        pendingPaymentGuard.ensureNone(reservationId);
+
         ZoneId zone = clock.getBusinessZone();
         UUID selectedRoomId = roomId == null ? reservation.getAssignedRoomId() : roomId;
         if (selectedRoomId == null) {

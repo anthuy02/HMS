@@ -13,3 +13,7 @@ app:
   payment:
     mock:
       allow-header-override: true
+
+hms:
+  no-show:
+    scan-enabled: false

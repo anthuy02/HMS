@@ -28,6 +28,13 @@ public class Reservation {
     private BigDecimal snapNightlyRate;
     private BigDecimal snapHourlyRateFirstHour;
     private BigDecimal snapHourlyRateAdditional;
+    private String snapVoucherCode;
+    private String snapVoucherType;
+    private BigDecimal snapVoucherValue;
+    private BigDecimal snapVoucherMaxDiscount;
+    private BigDecimal snapDepositRatePercent;
+    private BigDecimal snapServiceFeeRatePercent;
+    private BigDecimal snapVatRatePercent;
     private BigDecimal totalPrice;
     private BigDecimal depositRequired;
     private BigDecimal depositPaid;
@@ -74,6 +81,20 @@ public class Reservation {
     public void setSnapHourlyRateFirstHour(BigDecimal snapHourlyRateFirstHour) { this.snapHourlyRateFirstHour = snapHourlyRateFirstHour; }
     public BigDecimal getSnapHourlyRateAdditional() { return snapHourlyRateAdditional; }
     public void setSnapHourlyRateAdditional(BigDecimal snapHourlyRateAdditional) { this.snapHourlyRateAdditional = snapHourlyRateAdditional; }
+    public String getSnapVoucherCode() { return snapVoucherCode; }
+    public void setSnapVoucherCode(String snapVoucherCode) { this.snapVoucherCode = snapVoucherCode; }
+    public String getSnapVoucherType() { return snapVoucherType; }
+    public void setSnapVoucherType(String snapVoucherType) { this.snapVoucherType = snapVoucherType; }
+    public BigDecimal getSnapVoucherValue() { return snapVoucherValue; }
+    public void setSnapVoucherValue(BigDecimal snapVoucherValue) { this.snapVoucherValue = snapVoucherValue; }
+    public BigDecimal getSnapVoucherMaxDiscount() { return snapVoucherMaxDiscount; }
+    public void setSnapVoucherMaxDiscount(BigDecimal snapVoucherMaxDiscount) { this.snapVoucherMaxDiscount = snapVoucherMaxDiscount; }
+    public BigDecimal getSnapDepositRatePercent() { return snapDepositRatePercent; }
+    public void setSnapDepositRatePercent(BigDecimal snapDepositRatePercent) { this.snapDepositRatePercent = snapDepositRatePercent; }
+    public BigDecimal getSnapServiceFeeRatePercent() { return snapServiceFeeRatePercent; }
+    public void setSnapServiceFeeRatePercent(BigDecimal snapServiceFeeRatePercent) { this.snapServiceFeeRatePercent = snapServiceFeeRatePercent; }
+    public BigDecimal getSnapVatRatePercent() { return snapVatRatePercent; }
+    public void setSnapVatRatePercent(BigDecimal snapVatRatePercent) { this.snapVatRatePercent = snapVatRatePercent; }
     public BigDecimal getTotalPrice() { return totalPrice; }
     public void setTotalPrice(BigDecimal totalPrice) { this.totalPrice = totalPrice; }
     public BigDecimal getDepositRequired() { return depositRequired; }
