@@ -755,6 +755,7 @@ paths:
   /reservations/{id}/interim-balance:
     get:
       summary: Tra cứu số dư tạm tính cho phòng đang lưu trú [F04 - BR-87]
+      description: Quyền xem MANAGER, RECEPTIONIST. Tính theo 11 bước BR-50 tại thời điểm hiện tại (ClockProvider), không thay đổi dữ liệu và không phát hành hóa đơn.
       parameters:
         - name: id
           in: path
@@ -763,6 +764,54 @@ paths:
       responses:
         '200':
           description: Bảng kê chi tiết chi phí tạm tính tính đến hiện tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - reservationId
+                  - asOf
+                  - roomCharge
+                  - holidaySurcharge
+                  - earlyCheckInSurcharge
+                  - lateCheckOutSurcharge
+                  - extraAdultSurcharge
+                  - extraChildSurcharge
+                  - discount
+                  - serviceFeeBase
+                  - serviceFee
+                  - extraServicesTotal
+                  - taxableAmount
+                  - vatAmount
+                  - totalAmount
+                  - depositPaid
+                  - amountDue
+                properties:
+                  reservationId: { type: string, format: uuid }
+                  asOf: { type: string, format: date-time }
+                  roomCharge: { type: integer }
+                  holidaySurcharge: { type: integer }
+                  earlyCheckInSurcharge: { type: integer }
+                  lateCheckOutSurcharge: { type: integer }
+                  extraAdultSurcharge: { type: integer }
+                  extraChildSurcharge: { type: integer }
+                  discount: { type: integer }
+                  serviceFeeBase: { type: integer }
+                  serviceFee: { type: integer }
+                  extraServicesTotal: { type: integer }
+                  taxableAmount: { type: integer }
+                  vatAmount: { type: integer }
+                  totalAmount: { type: integer }
+                  depositPaid: { type: integer }
+                  amountDue: { type: integer }
+        '401':
+          description: Thiếu hoặc sai token
+        '403':
+          description: Không có quyền (chỉ MANAGER và RECEPTIONIST)
+        '404':
+          description: Không tìm thấy đơn đặt phòng
+        '409':
+          description: Đơn không ở trạng thái CHECKED_IN (INVALID_OPERATION_STATE)
 
   # ============================================================================
   # MODULE 5: BILLING & INVOICES [F05]
@@ -790,7 +839,7 @@ paths:
     post:
       summary: Thu tiền quyết toán hoặc hoàn trả cọc thừa [F05 - BR-84..86, BR-90]
       deprecated: true
-      description: Đường dẫn chuyển tiếp cho FE hiện tại. Dùng POST /reservations/{id}/check-out khi chuyển luồng. Gỡ đường dẫn này sau khi FE hoàn tất chuyển đổi.
+      description: Hóa đơn ISSUED bất biến (BR-54); thanh toán được chốt tại bước POST /reservations/{id}/check-out. Endpoint giữ lại để tương thích ngược và luôn từ chối 409 đối với hóa đơn đã phát hành.
       parameters:
         - name: id
           in: path
@@ -798,10 +847,10 @@ paths:
           schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       responses:
-        '200':
-          description: Ghi nhận thanh toán thành công
-        '400':
-          description: Số tiền thanh toán không khớp đúng amountDue cần thu
+        '404':
+          description: Không tìm thấy hóa đơn
+        '409':
+          description: Hóa đơn ISSUED bất biến; thanh toán chốt tại check-out (INVALID_OPERATION_STATE, BR-54)
 
   # ============================================================================
   # MODULE 6: SERVICES & HOUSEKEEPING [F06]
@@ -1148,7 +1197,7 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 100 }
       responses:
         '201': { description: Thêm ngày lễ thành công }
-        '400': { description: monthDay không khớp ^\d{2}-\d{2}$ hoặc JSON hỏng }
+        '400': { description: 'monthDay không khớp ^\d{2}-\d{2}$ hoặc JSON hỏng' }
         '401': { description: Thiếu hoặc sai token }
         '403': { description: Chỉ ADMIN được thêm }
         '409': { description: Trùng ngày lễ đã tồn tại }
@@ -1175,7 +1224,7 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 100 }
       responses:
         '200': { description: Cập nhật thành công }
-        '400': { description: monthDay không khớp ^\d{2}-\d{2}$ hoặc JSON hỏng }
+        '400': { description: 'monthDay không khớp ^\d{2}-\d{2}$ hoặc JSON hỏng' }
         '401': { description: Thiếu hoặc sai token }
         '403': { description: Chỉ ADMIN được sửa }
         '404': { description: Không tìm thấy ngày lễ }
@@ -1191,7 +1240,7 @@ paths:
           schema: { type: string, pattern: '^\d{2}-\d{2}$' }
       responses:
         '204': { description: Xóa thành công }
-        '400': { description: monthDay không khớp ^\d{2}-\d{2}$ }
+        '400': { description: 'monthDay không khớp ^\d{2}-\d{2}$' }
         '401': { description: Thiếu hoặc sai token }
         '403': { description: Chỉ ADMIN được xóa }
         '404': { description: Không tìm thấy ngày lễ }
