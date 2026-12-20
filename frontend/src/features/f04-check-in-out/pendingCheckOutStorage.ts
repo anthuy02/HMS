@@ -105,15 +105,23 @@ export const pendingCheckOutStorage = {
     now: number = Date.now(),
   ): StoredCheckOutAttempt[] {
     const payload = sanitizePayload(attempt.payload) ?? {};
+    const current = pendingCheckOutStorage.load(userId, now);
+    // BR-90: hạn 24 giờ của Idempotency-Key tính từ lần gửi đầu. Thử lại cùng đơn, cùng key thì giữ savedAt cũ,
+    // không làm mới, để phía client không giữ key lâu hơn phía máy chủ.
+    const existing = current.find(
+      (item) => item.reservationId === attempt.reservationId && item.key === attempt.key,
+    );
+    const savedAt = typeof attempt.savedAt === 'number' && Number.isFinite(attempt.savedAt)
+      ? attempt.savedAt
+      : existing?.savedAt ?? now;
     const record: StoredCheckOutAttempt = {
       reservationId: attempt.reservationId,
       key: attempt.key,
       payload,
       amountDue: attempt.amountDue,
-      savedAt: typeof attempt.savedAt === 'number' && Number.isFinite(attempt.savedAt) ? attempt.savedAt : now,
+      savedAt,
     };
 
-    const current = pendingCheckOutStorage.load(userId, now);
     const next = [record, ...current.filter((item) => item.reservationId !== record.reservationId)];
     const storageKey = getStorageKey(userId);
     if (storageKey) {

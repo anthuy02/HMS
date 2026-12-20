@@ -1169,6 +1169,41 @@ async function verifyCheckOutRealApi() {
     },
   });
 
+  // FE07-25 (thẩm định PR #33 vòng 2): thử lại cùng key không làm mới savedAt (hạn 24 giờ tính từ lần gửi đầu, BR-90).
+  await runCheckOutScenario('FE07-25 (thử lại cùng key giữ nguyên savedAt của lần gửi đầu)', {
+    reservationId: 'res-r3-ttl',
+    reservationCode: 'FE07-R3TTL',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r3-ttl') }),
+    onCheckOut: () => ({ status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      const pinnedKey = '22222222-2222-4222-8222-222222222222';
+      const savedAt = await page.evaluate((key) => {
+        const value = Date.now() - 23 * 60 * 60 * 1000;
+        sessionStorage.setItem('hms.pendingCheckOuts.v1.receptionist', JSON.stringify([{
+          reservationId: 'res-r3-ttl',
+          key,
+          payload: { paymentAmount: 3247000 },
+          amountDue: 3247000,
+          savedAt: value,
+        }]));
+        return value;
+      }, pinnedKey);
+      await page.reload();
+      const reopened = await openCheckOutModal('FE07-R3TTL', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(reopened.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 1);
+      assert.equal(requests.checkOut[0].key, pinnedKey);
+      const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem('hms.pendingCheckOuts.v1.receptionist')));
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0].key, pinnedKey);
+      assert.equal(stored[0].savedAt, savedAt, 'retrying with the same key must keep the original savedAt');
+    },
+  });
+
   // FE07-24 (PR33-R3: 502 -> F5 -> 409 INVALID_OPERATION_STATE -> F5 không còn bản ghi)
   await runCheckOutScenario('FE07-24 (R3: 502 -> F5 -> 409 INVALID_OPERATION_STATE xóa sessionStorage)', {
     reservationId: 'res-r3-409',
