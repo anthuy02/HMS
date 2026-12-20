@@ -12,6 +12,7 @@ import com.hms.domain.model.ServiceChargeLine;
 import com.hms.domain.port.ReservationRepository;
 import com.team12.hms.application.port.in.ServiceChargeUseCase;
 import com.team12.hms.application.port.out.ServiceChargePort;
+import com.team12.hms.application.port.out.PendingCheckoutPort;
 import com.team12.hms.domain.auth.Role;
 import com.team12.hms.domain.auth.User;
 import org.springframework.stereotype.Service;
@@ -24,10 +25,13 @@ import java.util.UUID;
 public class ServiceChargeAppService implements ServiceChargeUseCase {
     private final ReservationRepository reservationRepository;
     private final ServiceChargePort serviceChargePort;
+    private final PendingCheckoutPort pendingCheckout;
 
-    public ServiceChargeAppService(ReservationRepository reservationRepository, ServiceChargePort serviceChargePort) {
+    public ServiceChargeAppService(ReservationRepository reservationRepository, ServiceChargePort serviceChargePort,
+                                   PendingCheckoutPort pendingCheckout) {
         this.reservationRepository = reservationRepository;
         this.serviceChargePort = serviceChargePort;
+        this.pendingCheckout = pendingCheckout;
     }
 
     @Override
@@ -41,6 +45,10 @@ public class ServiceChargeAppService implements ServiceChargeUseCase {
         if (reservation.getStatus() != ReservationStatus.CHECKED_IN) {
             throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE,
                     "Chỉ được ghi dịch vụ phát sinh khi đơn đang CHECKED_IN.");
+        }
+        if (pendingCheckout.existsForReservation(reservationId)) {
+            throw new ConflictException(ErrorCode.INVALID_OPERATION_STATE,
+                    "Đơn đang có giao dịch check-out chưa hoàn tất.");
         }
 
         UUID lineId = UUID.randomUUID();

@@ -190,6 +190,12 @@ public class CheckInOutService {
                 IdempotencyGuard.ensureNoOtherPendingPayment(reservationId, idempotencyKey, paymentTxRepo, idempotencyStore);
                 Room room = roomRepo.findById(res.getAssignedRoomId())
                     .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy phòng đang lưu trú"));
+                if (room.getStatus() != RoomStatus.OCCUPIED) {
+                    throw new ConflictException(
+                        ErrorCode.INVALID_OPERATION_STATE,
+                        "Phòng không ở trạng thái OCCUPIED để trả phòng"
+                    );
+                }
 
                 // Bước 2 BR-91: Tính và chốt CheckOutStep2Data(draft, version) cùng Idempotency-Key (BR-50, BR-85, OPEN-45, OPEN-47, OPEN-49)
                 InvoiceDraft draft = resolveOrSaveCheckOutStep2(
@@ -222,7 +228,8 @@ public class CheckInOutService {
                 );
                 cleaningTaskRepo.saveWithVersion(task);
 
-                idempotencyStore.saveCompletedResponse(idempotencyKey, HTTP_OK, savedInvoice.getId().toString());
+                idempotencyStore.saveCompletedResponse(idempotencyKey, HTTP_OK,
+                    "{\"invoiceId\":\"" + savedInvoice.getId() + "\"}");
                 return savedInvoice;
             });
         } catch (RuntimeException ex) {

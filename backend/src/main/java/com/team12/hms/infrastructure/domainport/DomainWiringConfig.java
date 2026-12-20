@@ -1,6 +1,10 @@
 package com.team12.hms.infrastructure.domainport;
 
 import com.hms.application.ReservationService;
+import com.hms.application.CheckInOutService;
+import com.hms.domain.port.InvoiceRepository;
+import com.hms.domain.port.ServiceChargeRepository;
+import com.hms.domain.port.CleaningTaskRepository;
 import com.team12.hms.application.service.ReservationCreateGate;
 import com.hms.domain.common.ClockProvider;
 import com.hms.domain.port.HolidayRepository;
@@ -22,6 +26,15 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 public class DomainWiringConfig {
+
+    @Bean
+    public CheckInOutService domainCheckInOutService(
+            ReservationRepository reservations, RoomRepository rooms, InvoiceRepository invoices,
+            ServiceChargeRepository charges, PaymentTransactionRepository payments, CleaningTaskRepository cleaning,
+            PaymentGateway gateway, IdempotencyStore idempotency, ClockProvider clock, ReservationTxRunner runner) {
+        return new CheckInOutService(reservations, rooms, invoices, charges, payments, cleaning, gateway,
+                idempotency, clock, runner.forDomain());
+    }
 
     /** Giới hạn request tạo đơn đồng thời theo pool Hikari (xem {@link ReservationCreateGate}). */
     @Bean

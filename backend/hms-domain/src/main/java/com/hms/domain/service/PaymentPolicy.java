@@ -20,8 +20,7 @@ public class PaymentPolicy {
         if (amountDue.compareTo(BigDecimal.ZERO) <= 0) { // BR-85: mốc đóng (<= 0 không thu)
             return;
         }
-        Objects.requireNonNull(paymentAmount, "Số tiền thanh toán không được null");
-        if (paymentAmount.compareTo(amountDue) != 0) { // BR-85: so sánh bằng compareTo (bất kể scale)
+        if (paymentAmount == null || paymentAmount.compareTo(amountDue) != 0) { // BR-85: so sánh bằng compareTo (bất kể scale)
             throw new ValidationException(ErrorCode.INVALID_PAYMENT_AMOUNT, "Số tiền thanh toán phải đúng bằng số dư cần trả");
         }
     }

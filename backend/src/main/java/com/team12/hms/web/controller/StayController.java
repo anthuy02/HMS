@@ -5,8 +5,11 @@ import com.team12.hms.application.port.in.InterimBalanceUseCase;
 import com.team12.hms.application.port.in.StayUseCase;
 import com.team12.hms.web.dto.BillingDtos;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import com.team12.hms.domain.auth.User;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,13 +39,18 @@ public class StayController {
     }
 
     public record CheckInRequest(UUID roomId) {}
+    public record CheckOutRequest(BigDecimal paymentAmount) {}
 
     @PostMapping("/{id}/check-out")
     public ResponseEntity<Map<String, Object>> checkOut(
             @PathVariable UUID id,
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody(required = false) CheckOutRequest body,
+            @AuthenticationPrincipal User actor) {
 
-        return ResponseEntity.ok(stayUseCase.checkOut(id));
+        IdempotencyKeyHeader.requireUuid(idempotencyKey);
+        return ResponseEntity.ok(stayUseCase.checkOut(id, body == null ? null : body.paymentAmount(),
+                actor.getId(), idempotencyKey));
     }
 
     @GetMapping("/{id}/interim-balance")

@@ -33,16 +33,22 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
     private final com.team12.hms.infrastructure.persistence.repository.ReservationHolidayNightRepository nightsJpa;
     private final com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository roomTypeJpa;
     private final com.team12.hms.infrastructure.persistence.repository.RoomRepository roomJpa;
+    private final jakarta.persistence.EntityManager entityManager;
+    private final com.team12.hms.infrastructure.persistence.LockTimeoutSupport lockTimeout;
 
     public JpaReservationRepositoryAdapter(
             com.team12.hms.infrastructure.persistence.repository.ReservationRepository jpa,
             com.team12.hms.infrastructure.persistence.repository.ReservationHolidayNightRepository nightsJpa,
             com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository roomTypeJpa,
-            com.team12.hms.infrastructure.persistence.repository.RoomRepository roomJpa) {
+            com.team12.hms.infrastructure.persistence.repository.RoomRepository roomJpa,
+            jakarta.persistence.EntityManager entityManager,
+            com.team12.hms.infrastructure.persistence.LockTimeoutSupport lockTimeout) {
         this.jpa = jpa;
         this.nightsJpa = nightsJpa;
         this.roomTypeJpa = roomTypeJpa;
         this.roomJpa = roomJpa;
+        this.entityManager = entityManager;
+        this.lockTimeout = lockTimeout;
     }
 
     @Override
@@ -52,6 +58,7 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
 
     @Override
     public Optional<Reservation> findByIdForUpdate(UUID id) {
+        lockTimeout.apply(entityManager);
         return jpa.findByIdForUpdate(id).map(this::toDomain);
     }
 
