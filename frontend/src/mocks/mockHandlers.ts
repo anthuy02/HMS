@@ -1467,47 +1467,4 @@ export const mockHandlers = {
   getVouchers: async (): Promise<Voucher[]> => {
     return mockDb.getVouchers();
   },
-
-  getRevenueReport: async () => {
-    const invoices = mockDb.getInvoices();
-    const rooms = mockDb.getRooms();
-    const reservations = mockDb.getReservations();
-
-    // BR-122: Doanh thu = tổng total của các hóa đơn ISSUED
-    const issuedInvoices = invoices.filter((inv) => inv.status === 'ISSUED');
-    const totalRevenue = issuedInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0);
-
-    // Tiền hoàn và cọc mất báo riêng biệt (BR-122)
-    const totalRefunded = reservations.reduce((acc, r) => acc + (r.depositRefunded || 0), 0);
-    const totalForfeited = reservations
-      .filter((r) => r.status === 'NO_SHOW')
-      .reduce((acc, r) => acc + r.depositPaid, 0);
-
-    // BR-120: Phân bố 5 trạng thái phòng
-    const distribution = {
-      AVAILABLE: rooms.filter((r) => r.status === 'AVAILABLE').length,
-      RESERVED: rooms.filter((r) => r.status === 'RESERVED').length,
-      OCCUPIED: rooms.filter((r) => r.status === 'OCCUPIED').length,
-      CLEANING: rooms.filter((r) => r.status === 'CLEANING').length,
-      OUT_OF_SERVICE: rooms.filter((r) => r.status === 'OUT_OF_SERVICE').length,
-      TOTAL: rooms.length,
-    };
-
-    const occupancyRate = Math.round((distribution.OCCUPIED / rooms.length) * 100);
-
-    return {
-      totalRevenue,
-      totalRefunded,
-      totalForfeited,
-      distribution,
-      occupancyRate,
-      monthlyData: [
-        { month: 'T07', revenue: 45000000 },
-        { month: 'T08', revenue: 52000000 },
-        { month: 'T09', revenue: 48000000 },
-        { month: 'T10', revenue: 61000000 },
-        { month: 'T11', revenue: totalRevenue + 28000000 },
-      ],
-    };
-  },
 };
