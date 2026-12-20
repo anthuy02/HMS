@@ -746,11 +746,48 @@ paths:
           required: true
           schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paymentAmount:
+                  type: number
+                  description: Bắt buộc khi amountDue dương và phải bằng đúng số dư tạm tính. Có thể bỏ qua khi số dư bằng 0 hoặc âm.
       responses:
         '200':
           description: Check-out thành công, xuất hóa đơn ISSUED và tạo task dọn phòng PENDING
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reservationCode, status, invoiceId, invoiceNumber, totalAmount, amountDue, roomStatus]
+                properties:
+                  reservationCode: { type: string }
+                  status: { type: string, enum: [CHECKED_OUT] }
+                  invoiceId: { type: string, format: uuid }
+                  invoiceNumber: { type: string }
+                  totalAmount: { type: number }
+                  amountDue: { type: number, description: Số dư đã quyết toán, giá trị âm thể hiện hoàn tiền. }
+                  roomStatus: { type: string, enum: [CLEANING] }
+        '400':
+          description: Thiếu hoặc sai định dạng Idempotency-Key hay nội dung JSON
+        '401':
+          description: Thiếu hoặc sai token
+        '403':
+          description: Chỉ MANAGER và RECEPTIONIST được check-out
+        '404':
+          description: Không tìm thấy đơn hoặc phòng
+        '422':
+          description: Thiếu số tiền, số tiền không khớp hoặc cùng khóa với nội dung khác
         '409':
           description: Đơn không ở trạng thái CHECKED_IN, có xung đột hoặc có giao dịch check-out đang dở với khóa khác
+        '502':
+          description: Cổng thanh toán từ chối hoặc xử lý thất bại
+        '504':
+          description: Cổng thanh toán hết thời gian chờ
 
   /reservations/{id}/interim-balance:
     get:

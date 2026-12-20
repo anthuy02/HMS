@@ -54,8 +54,10 @@ public class InvoicePersistenceAdapter implements InvoicePort {
         if (e == null) return null;
         Invoice d = new Invoice();
         d.setId(e.getInvoiceId());
+        d.setInvoiceNumber(com.team12.hms.application.service.InvoiceCodes.of(e.getInvoiceId()));
         if (e.getReservation() != null) {
             d.setReservationId(e.getReservation().getReservationId());
+            d.setReservationCode(com.team12.hms.application.service.ReservationCodes.of(e.getReservation().getReservationId()));
             d.setGuestName(e.getReservation().getGuestName());
             if (e.getReservation().getAssignedRoom() != null) {
                 d.setRoomNumber(e.getReservation().getAssignedRoom().getRoomNumber());

@@ -1,9 +1,7 @@
 package com.team12.hms.infrastructure.persistence.repository;
 
 import com.team12.hms.infrastructure.persistence.entity.ReservationEntity;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -28,9 +26,8 @@ public interface ReservationRepository extends JpaRepository<ReservationEntity, 
     List<ReservationEntity> findByRoomType_RoomTypeIdAndStatusIn(UUID roomTypeId, List<String> statuses);
     boolean existsByRoomType_RoomTypeId(UUID roomTypeId);
     boolean existsByAssignedRoom_RoomIdAndStatusIn(UUID roomId, List<String> statuses);
-    /** BR-91, BR-92: khóa bi quan đơn đặt phòng. */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT r FROM ReservationEntity r WHERE r.reservationId = :id")
+    /** Giữ khóa đơn và cho phép giao dịch tiền độc lập kiểm tra khóa ngoại đến đơn. */
+    @Query(value = "SELECT * FROM reservations WHERE reservation_id = :id FOR NO KEY UPDATE", nativeQuery = true)
     java.util.Optional<ReservationEntity> findByIdForUpdate(@Param("id") UUID id);
 
     /**

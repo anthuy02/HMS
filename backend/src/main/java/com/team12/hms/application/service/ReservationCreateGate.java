@@ -75,11 +75,11 @@ public class ReservationCreateGate {
             acquired = permits.tryAcquire(waitMillis, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ConflictException(ErrorCode.CONCURRENT_CONFLICT, "Yêu cầu tạo đơn bị gián đoạn khi chờ xử lý");
+            throw new ConflictException(ErrorCode.CONCURRENT_CONFLICT, "Yêu cầu bị gián đoạn khi chờ xử lý");
         }
         if (!acquired) {
             throw new ConflictException(ErrorCode.CONCURRENT_CONFLICT,
-                    "Hệ thống đang xử lý quá nhiều yêu cầu tạo đơn, vui lòng thử lại với cùng Idempotency-Key");
+                    "Hệ thống đang xử lý quá nhiều yêu cầu, vui lòng thử lại với cùng Idempotency-Key");
         }
         try {
             return action.get();
