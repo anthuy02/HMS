@@ -91,10 +91,11 @@ export const serviceHkService = {
   ): Promise<ServiceCatalogItem> => {
     void role;
     if (existingCode !== undefined) {
+      // Form sửa chỉ đổi tên và giá. Không gửi active, để không ghi đè trạng thái
+      // mà Admin khác vừa đổi trong lúc form đang mở (PUT giữ trường vắng).
       return serviceHkService.updateCatalogItem(existingCode, {
         name: item.name,
         unitPrice: item.unitPrice,
-        active: item.active,
       });
     }
     return serviceHkService.createCatalogItem({

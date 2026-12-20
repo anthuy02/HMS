@@ -954,10 +954,10 @@ paths:
             schema:
               type: object
               properties:
-                name: { type: string, minLength: 1, maxLength: 100 }
-                category: { type: string, enum: [MINIBAR, LAUNDRY] }
-                unitPrice: { type: number, minimum: 1, maximum: 5000000 }
-                active: { type: boolean }
+                name: { type: string, minLength: 1, maxLength: 100, nullable: true }
+                category: { type: string, enum: [MINIBAR, LAUNDRY, null], nullable: true }
+                unitPrice: { type: number, minimum: 1, maximum: 5000000, nullable: true }
+                active: { type: boolean, nullable: true }
       responses:
         '200':
           description: Cập nhật thành công

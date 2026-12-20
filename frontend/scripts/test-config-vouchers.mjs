@@ -674,7 +674,8 @@ try {
     await getAfterPut;
     const puts = admin.requests.filter((r) => r.method === 'PUT' && r.pathname === '/api/service-catalog/MB09');
     assert.equal(puts.length, 1);
-    assert.deepEqual(puts[0].body, { name: 'Rượu Champagne', unitPrice: 1, active: true });
+    // Form sửa chỉ gửi tên và giá; không gửi active (PR #34 review vòng 2).
+    assert.deepEqual(puts[0].body, { name: 'Rượu Champagne', unitPrice: 1 });
     assert.equal('category' in puts[0].body, false);
   });
 
@@ -719,6 +720,30 @@ try {
     await expect(mb01Row).toContainText('99.000');
     await expect(mb01Row).toContainText('Ngừng phục vụ');
     // Restore MB01 active for subsequent read-only checks (FE08-25)
+    const mb01After = state.catalog.find((c) => c.code === 'MB01');
+    mb01After.active = true;
+    mb01After.unitPrice = 15000;
+  });
+
+  await runCase('FE08-30', async () => {
+    // Admin A mở form sửa MB01; trong lúc đó Admin B ngừng phục vụ MB01; A lưu giá mới.
+    await admin.page.reload();
+    const mb01Row = admin.page.getByRole('row').filter({ hasText: 'MB01' });
+    await expect(mb01Row).toContainText('Đang phục vụ');
+    await admin.page.getByRole('button', { name: 'Sửa dịch vụ MB01' }).click();
+    const editDialog = admin.page.getByRole('dialog', { name: 'Chỉnh sửa dịch vụ' });
+    state.catalog.find((c) => c.code === 'MB01').active = false;
+    await editDialog.getByLabel(/Đơn giá/).fill('20000');
+    const getAfterPut = admin.page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/service-catalog' && res.request().method() === 'GET',
+    );
+    await editDialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
+    await getAfterPut;
+    const mb01Puts = admin.requests.filter((r) => r.method === 'PUT' && r.pathname === '/api/service-catalog/MB01');
+    assert.deepEqual(mb01Puts[mb01Puts.length - 1].body, { name: 'Nước suối 500ml', unitPrice: 20000 });
+    await expect(mb01Row).toContainText('20.000');
+    await expect(mb01Row).toContainText('Ngừng phục vụ');
+    // Trả MB01 về trạng thái ban đầu cho FE08-25
     const mb01After = state.catalog.find((c) => c.code === 'MB01');
     mb01After.active = true;
     mb01After.unitPrice = 15000;
@@ -802,7 +827,7 @@ try {
 
   await admin.page.close();
   await manager.page.close();
-  console.log(`ALL ${passed.length}/29 CASES PASSED: ${passed.join(', ')}`);
+  console.log(`ALL ${passed.length}/30 CASES PASSED: ${passed.join(', ')}`);
 } finally {
   await browser.close();
   await server.close();

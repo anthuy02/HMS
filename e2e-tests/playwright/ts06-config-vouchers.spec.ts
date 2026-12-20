@@ -82,8 +82,10 @@ test.describe('TS06: Cấu hình hệ thống, Ngày lễ, Voucher & Danh mục 
   test('TS06-UI-04: Chuyển đổi ngày lễ dạng cũ dd-MM trong localStorage sang MM-dd mà không ảnh hưởng ngày người dùng tự thêm', async ({ page }) => {
     await loginAs(page, 'admin01');
 
-    // Ghi dữ liệu ngày lễ dạng cũ sau khi mockDb.init() đã seed users (tránh reset())
+    // Ghi dữ liệu ngày lễ dạng cũ sau khi mockDb.init() đã seed users (tránh reset()).
+    // Trình duyệt trước FE-08 chưa có dấu định dạng, nên xóa dấu mà reset() vừa ghi.
     await page.evaluate(() => {
+      localStorage.removeItem('hms_mock_v12_holidays_format');
       localStorage.setItem(
         'hms_mock_v12_holidays',
         JSON.stringify([
@@ -118,6 +120,53 @@ test.describe('TS06: Cấu hình hệ thống, Ngày lễ, Voucher & Danh mục 
         { monthDay: '05-01', name: 'Quốc tế Lao động' },
         { monthDay: '09-02', name: 'Quốc khánh' },
         { monthDay: '02-09', name: 'Ngày thử' },
+      ]),
+    );
+  });
+
+  test('TS06-UI-05: Ngày đích đã có bản ghi thì giữ bản ghi đó; chuyển đổi chỉ chạy một lần', async ({ page }) => {
+    await loginAs(page, 'admin01');
+
+    // Seed cũ 02-09 "Quốc khánh" (thực ra là 2/9) và một ngày tự thêm đúng ngày đích 09-02.
+    await page.evaluate(() => {
+      localStorage.removeItem('hms_mock_v12_holidays_format');
+      localStorage.setItem(
+        'hms_mock_v12_holidays',
+        JSON.stringify([
+          { monthDay: '02-09', name: 'Quốc khánh' },
+          { monthDay: '09-02', name: 'Lễ tùy chỉnh' },
+        ]),
+      );
+    });
+
+    await page.goto('/system-settings');
+    await page.getByRole('tab', { name: 'Ngày lễ' }).click();
+
+    // Ngày tự thêm ở 09-02 còn nguyên; dòng seed cũ trùng ngày đích bị bỏ.
+    await expect(page.getByRole('row').filter({ hasText: 'Lễ tùy chỉnh' })).toContainText('02/09');
+    await expect(page.getByRole('row').filter({ hasText: 'Quốc khánh' })).toHaveCount(0);
+
+    // Sau chuyển đổi, Admin thêm 02-09 trùng cả mã lẫn tên seed cũ: phải giữ đúng 02-09 (9/2).
+    await page.getByRole('button', { name: 'Thêm ngày lễ' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Thêm ngày lễ' });
+    await dialog.getByLabel(/Ngày lễ/).fill('02-09');
+    await dialog.getByLabel(/Tên ngày lễ/).fill('Quốc khánh');
+    await dialog.getByRole('button', { name: 'Thêm ngày lễ' }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.reload();
+    await page.getByRole('tab', { name: 'Ngày lễ' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Quốc khánh' })).toContainText('09/02');
+    await expect(page.getByRole('row').filter({ hasText: 'Lễ tùy chỉnh' })).toContainText('02/09');
+
+    const stored = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('hms_mock_v12_holidays') || '[]') as { monthDay: string; name: string }[],
+    );
+    expect(stored).toHaveLength(2);
+    expect(stored).toEqual(
+      expect.arrayContaining([
+        { monthDay: '09-02', name: 'Lễ tùy chỉnh' },
+        { monthDay: '02-09', name: 'Quốc khánh' },
       ]),
     );
   });
