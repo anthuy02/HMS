@@ -3,9 +3,11 @@ package com.team12.hms.web.controller;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hms.application.RescheduleCmd;
 import com.hms.domain.exception.ErrorCode;
 import com.hms.domain.exception.ValidationException;
 import com.hms.domain.model.BookingType;
+import com.hms.domain.model.GuestInfo;
 import com.hms.domain.model.PricingSnapshot;
 import com.team12.hms.application.port.in.CreateReservationCommand;
 import com.team12.hms.application.port.in.ReservationDetail;
@@ -21,13 +23,14 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -35,6 +38,9 @@ import java.util.stream.Collectors;
 @RequestMapping("/reservations")
 public class ReservationController {
     /** OpenAPI khai báo Idempotency-Key format uuid (36 ký tự, nằm trong giới hạn 61 của transaction_id "TX-"+key). */
+    private static final Set<String> RESCHEDULE_ALLOWED_FIELDS = Set.of("checkInDate", "checkOutDate", "voucherCode");
+    private static final Set<String> GUEST_UPDATE_ALLOWED_FIELDS = Set.of("guestName", "guestPhone", "guestEmail");
+    private static final Set<String> PRE_ASSIGN_ALLOWED_FIELDS = Set.of("roomId");
 
     private final ReservationUseCase reservationUseCase;
     private final ObjectMapper objectMapper;
@@ -75,17 +81,54 @@ public class ReservationController {
     }
 
     @PostMapping("/{id}/cancel")
-    public ResponseEntity<ReservationDtos.CancelReservationResponse> cancelReservation(@PathVariable UUID id) {
-        Map<String, Object> result = reservationUseCase.cancelReservation(id);
-        ReservationDtos.CancelReservationResponse resp = new ReservationDtos.CancelReservationResponse(
-                (UUID) result.get("reservationId"),
-                (String) result.get("status"),
-                ((Number) result.get("hoursRemaining")).doubleValue(),
-                ((Number) result.get("refundPercent")).intValue(),
-                (BigDecimal) result.get("refundAmount"),
-                (BigDecimal) result.get("forfeitedAmount")
-        );
-        return ResponseEntity.ok(resp);
+    public ResponseEntity<ReservationDtos.CancelReservationResponse> cancelReservation(
+            @PathVariable UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        IdempotencyKeyHeader.requireUuid(idempotencyKey);
+        ReservationUseCase.CancelResult result = reservationUseCase.cancelReservation(id, currentActorId(), idempotencyKey);
+        return ResponseEntity.ok(new ReservationDtos.CancelReservationResponse(
+                result.reservationId(),
+                result.status(),
+                result.refundAmount(),
+                result.depositPaid(),
+                result.depositForfeited(),
+                result.cancelledAt()));
+    }
+
+    @PutMapping("/{id}/reschedule")
+    public ResponseEntity<ReservationDtos.ReservationDto> rescheduleReservation(
+            @PathVariable UUID id,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody(required = false) String body) {
+        IdempotencyKeyHeader.requireUuid(idempotencyKey);
+        RescheduleCmd cmd = parseRescheduleRequest(body);
+        ReservationUseCase.ReservationView view = reservationUseCase.rescheduleReservation(
+                id, cmd, currentActorId(), idempotencyKey);
+        return ResponseEntity.ok(toDto(view));
+    }
+
+    @PutMapping("/{id}/guest")
+    public ResponseEntity<ReservationDtos.ReservationDto> updateGuest(
+            @PathVariable UUID id,
+            @RequestBody(required = false) String body) {
+        GuestInfo guestInfo = parseUpdateGuestRequest(body);
+        ReservationUseCase.ReservationView view = reservationUseCase.updateGuest(id, guestInfo);
+        return ResponseEntity.ok(toDto(view));
+    }
+
+    @PostMapping("/{id}/pre-assign")
+    public ResponseEntity<ReservationDtos.ReservationDto> preAssignRoom(
+            @PathVariable UUID id,
+            @RequestBody(required = false) String body) {
+        UUID roomId = parsePreAssignRequest(body);
+        ReservationUseCase.ReservationView view = reservationUseCase.preAssignRoom(id, roomId);
+        return ResponseEntity.ok(toDto(view));
+    }
+
+    @DeleteMapping("/{id}/pre-assign")
+    public ResponseEntity<ReservationDtos.ReservationDto> unassignRoom(@PathVariable UUID id) {
+        ReservationUseCase.ReservationView view = reservationUseCase.unassignRoom(id);
+        return ResponseEntity.ok(toDto(view));
     }
 
     /**
@@ -279,6 +322,111 @@ public class ReservationController {
                 r.getCreatedAt());
     }
 
+    private JsonNode parseObjectBody(String body, ErrorCode nonObjectError) {
+        if (body == null || body.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung yêu cầu thiếu hoặc sai định dạng.");
+        }
+        final JsonNode root;
+        try {
+            root = objectMapper.readTree(body);
+        } catch (JsonProcessingException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung yêu cầu thiếu hoặc sai định dạng.");
+        }
+        if (root == null || !root.isObject()) {
+            throw new ValidationException(nonObjectError, "Nội dung yêu cầu phải là một đối tượng JSON");
+        }
+        return root;
+    }
+
+    private static void rejectUnknownFields(JsonNode root, Set<String> allowed, ErrorCode code, String context) {
+        Iterator<String> names = root.fieldNames();
+        while (names.hasNext()) {
+            String fieldName = names.next();
+            if (!allowed.contains(fieldName)) {
+                throw new ValidationException(code, context + " không chấp nhận trường: " + fieldName);
+            }
+        }
+    }
+
+    private RescheduleCmd parseRescheduleRequest(String body) {
+        JsonNode root = parseObjectBody(body, ErrorCode.INVALID_STAY_DATES);
+        rejectUnknownFields(root, RESCHEDULE_ALLOWED_FIELDS, ErrorCode.INVALID_STAY_DATES, "Yêu cầu đổi lịch");
+        LocalDate checkIn = date(root, "checkInDate");
+        LocalDate checkOut = date(root, "checkOutDate");
+        if (checkIn == null || checkOut == null) {
+            throw new ValidationException(ErrorCode.INVALID_STAY_DATES, "Thiếu ngày nhận phòng hoặc ngày trả phòng mới");
+        }
+        String voucherCode = null;
+        if (root.has("voucherCode")) {
+            JsonNode v = root.get("voucherCode");
+            if (v.isNull()) {
+                // PL-01 G05: "voucherCode": null tường minh -> 422
+                throw new ValidationException(ErrorCode.INVALID_VOUCHER,
+                        "voucherCode không được là null; bỏ trường để giữ mã cũ hoặc gửi chuỗi rỗng để gỡ");
+            }
+            if (!v.isTextual()) {
+                throw new ValidationException(ErrorCode.INVALID_VOUCHER, "Trường voucherCode phải là chuỗi ký tự");
+            }
+            voucherCode = v.asText();
+        }
+        return new RescheduleCmd(checkIn, checkOut, voucherCode);
+    }
+
+    private GuestInfo parseUpdateGuestRequest(String body) {
+        JsonNode root = parseObjectBody(body, ErrorCode.INVALID_GUEST_INFO);
+        rejectUnknownFields(root, GUEST_UPDATE_ALLOWED_FIELDS, ErrorCode.INVALID_GUEST_INFO, "Yêu cầu cập nhật khách");
+        return new GuestInfo(
+                text(root, "guestName"),
+                text(root, "guestPhone"),
+                text(root, "guestEmail"));
+    }
+
+    private UUID parsePreAssignRequest(String body) {
+        JsonNode root = parseObjectBody(body, ErrorCode.INVALID_ROOM_DATA);
+        rejectUnknownFields(root, PRE_ASSIGN_ALLOWED_FIELDS, ErrorCode.INVALID_ROOM_DATA, "Yêu cầu gán phòng");
+        JsonNode n = field(root, "roomId");
+        if (n == null || !n.isTextual()) {
+            throw new ValidationException(ErrorCode.INVALID_ROOM_DATA, "Thiếu hoặc sai định dạng mã phòng (roomId)");
+        }
+        try {
+            return UUID.fromString(n.asText());
+        } catch (IllegalArgumentException e) {
+            throw new ValidationException(ErrorCode.INVALID_ROOM_DATA, "Mã phòng (roomId) không hợp lệ");
+        }
+    }
+
+    private ReservationDtos.ReservationDto toDto(ReservationUseCase.ReservationView view) {
+        com.hms.domain.model.Reservation r = view.reservation();
+        PricingSnapshot s = r.getSnapshot();
+        return new ReservationDtos.ReservationDto(
+                r.getId(),
+                com.team12.hms.application.service.ReservationCodes.of(r.getId()),
+                r.getBookingType().name(),
+                r.getGuest().guestName(),
+                r.getGuest().guestPhone(),
+                r.getGuest().guestEmail(),
+                r.getRoomTypeId(),
+                view.roomTypeName(),
+                r.getAssignedRoomId(),
+                view.roomNumber(),
+                r.getCheckInDate() != null ? r.getCheckInDate().toString() : null,
+                r.getCheckOutDate() != null ? r.getCheckOutDate().toString() : null,
+                r.getStatus().name(),
+                view.roomCharge(),
+                r.getDepositRequired(),
+                r.getDepositPaid(),
+                r.getAssignedRoomId(),
+                s.nightlyRate(),
+                s.appliedVoucherCode(),
+                s.voucherType() == null ? null : s.voucherType().name(),
+                s.voucherValue(),
+                s.voucherMaxDiscount(),
+                s.depositRatePercent(),
+                s.serviceFeeRatePercent(),
+                s.vatRatePercent()
+        );
+    }
+
     private ReservationDtos.ReservationDto toDto(Reservation r) {
         return new ReservationDtos.ReservationDto(
                 r.getId(),
@@ -296,7 +444,16 @@ public class ReservationController {
                 r.getStatus(),
                 r.getTotalPrice(),
                 r.getDepositRequired(),
-                r.getDepositPaid()
+                r.getDepositPaid(),
+                r.getRoomId(),
+                r.getSnapNightlyRate(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
         );
     }
 }

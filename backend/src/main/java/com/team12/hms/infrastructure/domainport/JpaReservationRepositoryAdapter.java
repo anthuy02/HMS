@@ -77,6 +77,11 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
         return result;
     }
 
+    /** BR-24: danh sách mã đơn CONFIRMED có check_in_date <= today (UTC+7) làm ứng viên quét no-show. */
+    public List<UUID> findNoShowCandidateIds(LocalDate today) {
+        return jpa.findConfirmedIdsWithCheckInDateOnOrBefore(today);
+    }
+
     @Override
     public Reservation saveWithVersion(Reservation res) {
         Optional<ReservationEntity> existing = jpa.findById(res.getId());
@@ -87,14 +92,43 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
         }
         apply(e, res, isNew);
         ReservationEntity saved = jpa.saveAndFlush(e);
+        syncHolidayNights(res, isNew);
+        return withVersion(res, saved.getVersion());
+    }
+
+    private void syncHolidayNights(Reservation res, boolean isNew) {
+        Set<String> desired = new HashSet<>();
+        for (MonthDay md : res.getSnapshot().holidayDatesInStay()) {
+            desired.add(String.format("%02d-%02d", md.getMonthValue(), md.getDayOfMonth()));
+        }
         if (isNew) {
-            for (MonthDay md : res.getSnapshot().holidayDatesInStay()) {
-                nightsJpa.save(new ReservationHolidayNightEntity(res.getId(),
-                        String.format("%02d-%02d", md.getMonthValue(), md.getDayOfMonth())));
+            for (String mmdd : desired) {
+                nightsJpa.save(new ReservationHolidayNightEntity(res.getId(), mmdd));
             }
+            if (!desired.isEmpty()) {
+                nightsJpa.flush();
+            }
+            return;
+        }
+        List<ReservationHolidayNightEntity> current = nightsJpa.findByReservationId(res.getId());
+        Set<String> currentCodes = new HashSet<>();
+        boolean changed = false;
+        for (ReservationHolidayNightEntity row : current) {
+            currentCodes.add(row.getMonthDay());
+            if (!desired.contains(row.getMonthDay())) {
+                nightsJpa.delete(row);
+                changed = true;
+            }
+        }
+        for (String mmdd : desired) {
+            if (!currentCodes.contains(mmdd)) {
+                nightsJpa.save(new ReservationHolidayNightEntity(res.getId(), mmdd));
+                changed = true;
+            }
+        }
+        if (changed) {
             nightsJpa.flush();
         }
-        return withVersion(res, saved.getVersion());
     }
 
     private void apply(ReservationEntity e, Reservation r, boolean isNew) {
@@ -111,15 +145,16 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
             e.setChildUnder6Count((short) r.getChildUnder6Count());
             e.setHourlyStartTime(r.getHourlyStartTime());
             e.setHourlyDurationHours(r.getHourlyDurationHours() == null ? null : r.getHourlyDurationHours().shortValue());
-            e.setSnapNightlyRate(s.nightlyRate());
-            e.setSnapVoucherCode(s.appliedVoucherCode());
-            e.setSnapVoucherType(s.voucherType() == null ? null : s.voucherType().name());
-            e.setSnapVoucherValue(s.voucherValue());
-            e.setSnapVoucherMaxDiscount(s.voucherMaxDiscount());
-            e.setSnapDepositRatePercent(s.depositRatePercent());
-            e.setSnapServiceFeeRatePercent(s.serviceFeeRatePercent());
-            e.setSnapVatRatePercent(s.vatRatePercent());
         }
+        // BR-55: cập nhật snapshot cả khi đổi lịch (reschedule)
+        e.setSnapNightlyRate(s.nightlyRate());
+        e.setSnapVoucherCode(s.appliedVoucherCode());
+        e.setSnapVoucherType(s.voucherType() == null ? null : s.voucherType().name());
+        e.setSnapVoucherValue(s.voucherValue());
+        e.setSnapVoucherMaxDiscount(s.voucherMaxDiscount());
+        e.setSnapDepositRatePercent(s.depositRatePercent());
+        e.setSnapServiceFeeRatePercent(s.serviceFeeRatePercent());
+        e.setSnapVatRatePercent(s.vatRatePercent());
         e.setAssignedRoom(r.getAssignedRoomId() == null ? null : roomJpa.getReferenceById(r.getAssignedRoomId()));
         e.setStatus(r.getStatus().name());
         e.setGuestName(r.getGuest().guestName());

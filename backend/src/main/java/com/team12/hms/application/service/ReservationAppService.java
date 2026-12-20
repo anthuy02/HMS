@@ -1,6 +1,7 @@
 package com.team12.hms.application.service;
 
 import com.hms.application.CreateReservationCmd;
+import com.hms.application.RescheduleCmd;
 import com.hms.application.ReservationService;
 import com.hms.domain.common.BusinessZone;
 import com.hms.domain.common.TimeInterval;
@@ -9,6 +10,9 @@ import com.hms.domain.exception.ErrorCode;
 import com.hms.domain.exception.ValidationException;
 import com.hms.domain.model.BookingType;
 import com.hms.domain.model.GuestInfo;
+import com.hms.domain.model.PaymentTransaction;
+import com.hms.domain.model.TransactionStatus;
+import com.hms.domain.model.TransactionType;
 import com.hms.domain.service.BillingService;
 import com.hms.domain.service.RoomAvailabilityChecker;
 import com.team12.hms.application.port.in.CreateReservationCommand;
@@ -18,17 +22,13 @@ import com.team12.hms.application.port.out.IdempotentResponseMetaPort;
 import com.team12.hms.application.port.out.ReservationPort;
 import com.team12.hms.application.port.out.RoomPort;
 import com.team12.hms.domain.common.ClockProvider;
-import com.team12.hms.domain.reservation.CancellationPolicy;
 import com.team12.hms.domain.reservation.Reservation;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
@@ -42,9 +42,11 @@ public class ReservationAppService implements ReservationUseCase {
     private final com.hms.domain.port.RoomTypeRepository domainRoomTypes;
     private final com.hms.domain.port.RoomRepository domainRooms;
     private final com.hms.domain.port.ReservationRepository domainReservations;
+    private final com.hms.domain.port.PaymentTransactionRepository domainPayments;
     private final IdempotentResponseMetaPort responseMeta;
     private final ReservationCreateGate createGate;
     private final com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner;
+    private final ReservationLifecycleService lifecycleService;
     private final RoomAvailabilityChecker availabilityChecker = new RoomAvailabilityChecker();
     private final BillingService billingService = new BillingService();
 
@@ -55,19 +57,23 @@ public class ReservationAppService implements ReservationUseCase {
                                  com.hms.domain.port.RoomTypeRepository domainRoomTypes,
                                  com.hms.domain.port.RoomRepository domainRooms,
                                  com.hms.domain.port.ReservationRepository domainReservations,
+                                 com.hms.domain.port.PaymentTransactionRepository domainPayments,
                                  IdempotentResponseMetaPort responseMeta,
                                  ReservationCreateGate createGate,
-                                 com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner) {
+                                 com.team12.hms.infrastructure.domainport.ReservationTxRunner transactionRunner,
+                                 ReservationLifecycleService lifecycleService) {
         this.transactionRunner = transactionRunner;
         this.createGate = createGate;
         this.responseMeta = responseMeta;
         this.domainRoomTypes = domainRoomTypes;
         this.domainRooms = domainRooms;
         this.domainReservations = domainReservations;
+        this.domainPayments = domainPayments;
         this.reservationPort = reservationPort;
         this.roomPort = roomPort;
         this.clockProvider = clockProvider;
         this.reservationService = reservationService;
+        this.lifecycleService = lifecycleService;
     }
 
     @Override
@@ -192,35 +198,59 @@ public class ReservationAppService implements ReservationUseCase {
     }
 
     @Override
-    @Transactional
-    public Map<String, Object> cancelReservation(UUID id) {
-        Reservation res = reservationPort.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn đặt phòng."));
+    public CancelResult cancelReservation(UUID id, UUID actorId, String idempotencyKey) {
+        Objects.requireNonNull(id, "Mã đơn đặt phòng không được null");
+        Objects.requireNonNull(actorId, "Mã người thực hiện không được null");
+        return createGate.run(() -> {
+            com.hms.domain.model.Reservation cancelled = transactionRunner.runCreate(
+                    () -> reservationService.cancel(id, actorId, idempotencyKey));
+            BigDecimal refundAmount = domainPayments.findByKey(idempotencyKey)
+                    .filter(tx -> tx.getType() == TransactionType.DEPOSIT_REFUND
+                            && tx.getStatus() == TransactionStatus.SUCCEEDED)
+                    .map(PaymentTransaction::getAmount)
+                    .orElse(BigDecimal.ZERO);
+            return new CancelResult(
+                    cancelled.getId(),
+                    cancelled.getStatus().name(),
+                    refundAmount,
+                    cancelled.getDepositPaid(),
+                    cancelled.isDepositForfeited(),
+                    cancelled.getCancelledAt());
+        });
+    }
 
-        if ("CANCELLED".equals(res.getStatus())) {
-            throw new IllegalStateException("Đơn đặt phòng này đã được hủy trước đó.");
-        }
+    @Override
+    public ReservationView rescheduleReservation(UUID id, RescheduleCmd command, UUID actorId, String idempotencyKey) {
+        Objects.requireNonNull(id, "Mã đơn đặt phòng không được null");
+        Objects.requireNonNull(command, "Lệnh đổi lịch không được null");
+        Objects.requireNonNull(actorId, "Mã người thực hiện không được null");
+        return createGate.run(() -> {
+            com.hms.domain.model.Reservation rescheduled = transactionRunner.runCreate(
+                    () -> reservationService.reschedule(id, command, actorId, idempotencyKey));
+            String roomTypeName = responseMeta.frozenRoomTypeName(idempotencyKey)
+                    .or(() -> roomPort.findRoomTypeById(rescheduled.getRoomTypeId())
+                            .map(com.team12.hms.domain.room.RoomType::getName))
+                    .orElse(null);
+            int nights = rescheduled.getBookingType() == BookingType.NIGHTLY
+                    ? (int) ChronoUnit.DAYS.between(rescheduled.getCheckInDate(), rescheduled.getCheckOutDate()) : 0;
+            BigDecimal roomCharge = billingService.calcRoomCharge(
+                    rescheduled.getBookingType(), nights, 0, rescheduled.getSnapshot().nightlyRate());
+            return new ReservationView(rescheduled, roomTypeName, null, roomCharge);
+        });
+    }
 
-        // BR-21, BR-22: Tính toán chính xác thời gian còn lại H đến giờ nhận phòng (14:00 ngày check-in, múi giờ VN)
-        ZonedDateTime checkInStandardTime = res.getCheckInDate().atTime(14, 0).atZone(ClockProvider.ZONE_VN);
-        ZonedDateTime nowZoned = clockProvider.nowZoned();
+    @Override
+    public ReservationView updateGuest(UUID id, GuestInfo guestInfo) {
+        return lifecycleService.updateGuest(id, guestInfo);
+    }
 
-        long secondsDiff = Duration.between(nowZoned, checkInStandardTime).getSeconds();
-        double hoursRemaining = Math.max(0.0, (double) secondsDiff / 3600.0);
+    @Override
+    public ReservationView preAssignRoom(UUID id, UUID roomId) {
+        return lifecycleService.preAssignRoom(id, roomId);
+    }
 
-        var refundCalc = CancellationPolicy.calculateRefund(res.getDepositPaid(), hoursRemaining);
-
-        res.setStatus("CANCELLED");
-        res.setDepositForfeited(refundCalc.forfeitedAmount());
-        reservationPort.save(res);
-
-        return Map.of(
-            "reservationId", res.getId(),
-            "status", "CANCELLED",
-            "hoursRemaining", Math.round(hoursRemaining * 100.0) / 100.0,
-            "refundPercent", refundCalc.refundPercentage(),
-            "refundAmount", refundCalc.refundAmount(),
-            "forfeitedAmount", refundCalc.forfeitedAmount()
-        );
+    @Override
+    public ReservationView unassignRoom(UUID id) {
+        return lifecycleService.unassignRoom(id);
     }
 }
