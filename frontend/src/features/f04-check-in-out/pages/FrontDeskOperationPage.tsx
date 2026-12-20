@@ -8,7 +8,7 @@ import { reservationService } from '../../../api/services/reservation.service';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { Reservation } from '../../../types/reservation.types';
 import { CheckInModal, type CheckInAttempt } from '../components/CheckInModal';
-import { CheckOutModal } from '../components/CheckOutModal';
+import { CheckOutModal, type CheckOutAttempt } from '../components/CheckOutModal';
 import { InterimBalanceModal } from '../components/InterimBalanceModal';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { SearchInput, LuxurySelect, LuxuryInput, QuantityStepper, Pagination } from '../../../components/common/FormControls';
@@ -71,6 +71,7 @@ export const FrontDeskOperationPage: React.FC = () => {
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
   const [pendingCheckIns, setPendingCheckIns] = useState<CheckInAttempt[]>([]);
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
+  const [pendingCheckOuts, setPendingCheckOuts] = useState<CheckOutAttempt[]>([]);
   const [balanceTarget, setBalanceTarget] = useState<CheckOutRow | null>(null);
   const [serviceTargetRow, setServiceTargetRow] = useState<CheckOutRow | null>(null);
   const [serviceMode, setServiceMode] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
@@ -121,6 +122,17 @@ export const FrontDeskOperationPage: React.FC = () => {
       const others = pending.filter(({ reservationId, roomId }) => reservationId !== attempt.reservationId || roomId !== attempt.roomId);
       return uncertain ? [attempt, ...others] : others;
     });
+  };
+
+  const rememberUncertainCheckOut = (attempt: CheckOutAttempt) => {
+    setPendingCheckOuts((pending) => [
+      attempt,
+      ...pending.filter((item) => item.reservationId !== attempt.reservationId),
+    ]);
+  };
+
+  const clearPendingCheckOut = (reservationId: string) => {
+    setPendingCheckOuts((pending) => pending.filter((item) => item.reservationId !== reservationId));
   };
 
   const handleOpenQuickService = (row: CheckOutRow) => {
@@ -726,8 +738,12 @@ export const FrontDeskOperationPage: React.FC = () => {
 
       {selectedCheckOutRes && (
         <CheckOutModal
+          key={selectedCheckOutRes.id}
           isOpen={!!selectedCheckOutRes}
           reservation={selectedCheckOutRes}
+          pendingAttempt={pendingCheckOuts.find((attempt) => attempt.reservationId === selectedCheckOutRes.id)}
+          onUncertainAttempt={rememberUncertainCheckOut}
+          onAttemptResolved={clearPendingCheckOut}
           onClose={() => setSelectedCheckOutRes(null)}
           onSuccess={({ invoiceId, invoiceNumber }) => {
             const billingLink = invoiceId

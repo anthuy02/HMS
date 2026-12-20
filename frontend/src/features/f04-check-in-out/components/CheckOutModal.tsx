@@ -3,7 +3,12 @@ import { Link, useInRouterContext } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { Reservation } from '../../../types/reservation.types';
-import { stayService, type CheckOutResult, type StayApiError } from '../../../api/services/stay.service';
+import {
+  stayService,
+  type CheckOutPayload,
+  type CheckOutResult,
+  type StayApiError,
+} from '../../../api/services/stay.service';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
@@ -14,19 +19,28 @@ import {
   getSettlementBranch,
 } from '../../f05-billing/components/InvoiceBreakdownTable';
 
+export interface CheckOutAttempt {
+  reservationId: string;
+  key: string;
+  payload: CheckOutPayload;
+  amountDue: number;
+}
+
 interface CheckOutModalProps {
   isOpen: boolean;
   reservation: Reservation;
+  pendingAttempt?: CheckOutAttempt;
+  onUncertainAttempt?: (attempt: CheckOutAttempt) => void;
+  onAttemptResolved?: (reservationId: string) => void;
   onClose: () => void;
   onSuccess?: (result: CheckOutResult) => void;
 }
 
-interface CheckoutAttempt {
-  reservationId: string;
-  amountDue: number;
-  key: string;
+interface InternalCheckoutAttempt extends CheckOutAttempt {
   dataUpdatedAt: number;
 }
+
+type RetryMode = 'none' | 'retry' | 'in_progress';
 
 function getErrorStatus(error: unknown): number | undefined {
   if (typeof error === 'object' && error !== null) {
@@ -37,23 +51,53 @@ function getErrorStatus(error: unknown): number | undefined {
   return undefined;
 }
 
+function getErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null) {
+    const candidate = error as StayApiError & { response?: { data?: { code?: string } } };
+    if (typeof candidate.code === 'string' && candidate.code.trim()) return candidate.code;
+    if (typeof candidate.response?.data?.code === 'string' && candidate.response.data.code.trim()) {
+      return candidate.response.data.code;
+    }
+  }
+  return undefined;
+}
+
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message;
   return fallback;
 }
 
-export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservation, onClose }) => {
+function formatPendingAttemptSummary(amountDue: number): string {
+  if (amountDue > 0) return `thu ${formatVnd(amountDue)}`;
+  if (amountDue < 0) return `hoàn ${formatVnd(Math.abs(amountDue))}`;
+  return 'không phát sinh';
+}
+
+export const CheckOutModal: React.FC<CheckOutModalProps> = ({
+  isOpen,
+  reservation,
+  pendingAttempt,
+  onUncertainAttempt,
+  onAttemptResolved,
+  onClose,
+}) => {
   const queryClient = useQueryClient();
   const { notify } = useNotification();
   const inRouter = useInRouterContext();
 
+  const matchingPending =
+    pendingAttempt && pendingAttempt.reservationId === reservation.id ? pendingAttempt : undefined;
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [canRetrySameKey, setCanRetrySameKey] = useState(false);
+  const [retryMode, setRetryMode] = useState<RetryMode>(() => (matchingPending ? 'retry' : 'none'));
+  const [hasUncertainAttempt, setHasUncertainAttempt] = useState<boolean>(() => Boolean(matchingPending));
   const [successResult, setSuccessResult] = useState<CheckOutResult | null>(null);
 
   const submittingRef = useRef(false);
-  const attemptRef = useRef<CheckoutAttempt | null>(null);
+  const attemptRef = useRef<InternalCheckoutAttempt | null>(
+    matchingPending ? { ...matchingPending, dataUpdatedAt: -1 } : null
+  );
 
   const balanceQuery = useQuery({
     queryKey: ['interim-balance', reservation.id],
@@ -70,34 +114,45 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
 
   const preview = balanceQuery.data ?? null;
 
-  // BR-90: Sinh Idempotency-Key khi tải xong bản xem trước, gắn với amountDue của bản xem trước đó.
+  // BR-90, BR-91: Giữ nguyên lần gửi chưa rõ kết quả (pendingAttempt) hoặc sinh key mới theo bản xem trước.
   useEffect(() => {
     if (!isOpen) {
       attemptRef.current = null;
       return;
     }
+
+    if (matchingPending) {
+      attemptRef.current = { ...matchingPending, dataUpdatedAt: -1 };
+      setHasUncertainAttempt(true);
+      setRetryMode((mode) => (mode === 'in_progress' ? 'in_progress' : 'retry'));
+      return;
+    }
+
     if (!preview || balanceQuery.dataUpdatedAt === 0) return;
 
     const current = attemptRef.current;
-    // BR-90, BR-91: đang chờ "Thử lại" sau 502/504/lỗi mạng thì giữ nguyên key và body của lần gửi dở,
-    // kể cả khi bản xem trước được tải lại vì lý do khác. Chỉ 422 (đã tắt cờ chờ thử lại) mới sinh key mới.
-    if (current && current.reservationId === reservation.id && canRetrySameKey) return;
+    // BR-90, BR-91: đang chờ thử lại sau lỗi chưa rõ kết quả thì giữ nguyên key và body của lần gửi dở,
+    // kể cả khi bản xem trước được tải lại vì lý do khác. Chỉ 422 mới sinh key mới.
+    if (current && current.reservationId === reservation.id && hasUncertainAttempt) return;
     if (
       !current ||
       current.reservationId !== reservation.id ||
       current.dataUpdatedAt !== balanceQuery.dataUpdatedAt
     ) {
+      const payload: CheckOutPayload =
+        preview.amountDue > 0 ? { paymentAmount: preview.amountDue } : {};
       attemptRef.current = {
         reservationId: reservation.id,
         amountDue: preview.amountDue,
+        payload,
         key: generateIdempotencyKey(),
         dataUpdatedAt: balanceQuery.dataUpdatedAt,
       };
-      setCanRetrySameKey(false);
+      setRetryMode('none');
+      setHasUncertainAttempt(false);
     }
-  }, [isOpen, preview, balanceQuery.dataUpdatedAt, reservation.id, canRetrySameKey]);
+  }, [isOpen, matchingPending, preview, balanceQuery.dataUpdatedAt, reservation.id, hasUncertainAttempt]);
 
-  // Đóng modal thì bỏ key.
   useEffect(() => {
     return () => {
       attemptRef.current = null;
@@ -121,23 +176,32 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
 
   const handleClose = () => {
     if (submittingRef.current) return;
+    // Chỉ xóa attemptRef cục bộ; nếu có lần gửi chưa rõ kết quả, state ở FrontDeskOperationPage vẫn giữ lại (R1).
     attemptRef.current = null;
     onClose();
   };
 
   const handleConfirmCheckout = async () => {
-    if (submittingRef.current || !preview || !attemptRef.current) return;
+    if (submittingRef.current || !attemptRef.current) return;
+    if (!preview && !hasUncertainAttempt) return;
 
     const attempt = attemptRef.current;
-    const payload = attempt.amountDue > 0 ? { paymentAmount: attempt.amountDue } : {};
+    const attemptSnapshot: CheckOutAttempt = {
+      reservationId: attempt.reservationId,
+      key: attempt.key,
+      payload: attempt.payload,
+      amountDue: attempt.amountDue,
+    };
 
     submittingRef.current = true;
     setIsSubmitting(true);
     setErrorMessage('');
 
     try {
-      const result = await stayService.checkOut(reservation.id, payload, attempt.key);
-      setCanRetrySameKey(false);
+      const result = await stayService.checkOut(reservation.id, attempt.payload, attempt.key);
+      setRetryMode('none');
+      setHasUncertainAttempt(false);
+      onAttemptResolved?.(reservation.id);
       setSuccessResult(result);
       invalidateFrontDeskAndBilling(result.invoiceId);
       notify({
@@ -149,15 +213,29 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
       });
     } catch (error) {
       const status = getErrorStatus(error);
+      const code = getErrorCode(error);
       const message = getErrorMessage(error, 'Không thể hoàn tất trả phòng. Vui lòng thử lại.');
 
       if (status === 422) {
-        // BR-87, BR-91: Số tiền thay đổi -> tải lại bản xem trước và sinh key mới, chờ xác nhận lại.
-        setCanRetrySameKey(false);
+        // BR-87, BR-91: Số tiền thay đổi -> xóa lần gửi dở, tải lại bản xem trước và sinh key mới.
+        onAttemptResolved?.(reservation.id);
+        setHasUncertainAttempt(false);
+        setRetryMode('none');
+        attemptRef.current = null;
         setErrorMessage(`${message} Đã cập nhật lại bản xem trước, vui lòng xác nhận lại với số tiền mới.`);
         void balanceQuery.refetch();
+      } else if (status === 409 && code === 'CONCURRENT_CONFLICT' && hasUncertainAttempt) {
+        // PR33-R2: Đang thử lại lần gửi chưa rõ kết quả và nhận 409 CONCURRENT_CONFLICT -> giữ key & body, không đóng modal.
+        setHasUncertainAttempt(true);
+        setRetryMode('in_progress');
+        onUncertainAttempt?.(attemptSnapshot);
+        setErrorMessage('Yêu cầu check-out trước vẫn đang được xử lý. Vui lòng kiểm tra lại sau ít giây.');
       } else if (status === 409) {
-        // BR-90: 409 -> hiển thị message, đóng modal, làm mới dữ liệu bàn lễ tân.
+        // FE07-07 & R2 (lần gửi đầu 409 bất kể code, hoặc 409 khác CONCURRENT_CONFLICT khi thử lại):
+        // xóa lần gửi, báo lỗi, đóng modal, làm mới bàn lễ tân.
+        onAttemptResolved?.(reservation.id);
+        setHasUncertainAttempt(false);
+        setRetryMode('none');
         notify({
           title: 'Không thể check-out',
           message,
@@ -170,11 +248,16 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
         onClose();
         return;
       } else if (status === undefined || status === 502 || status === 504 || status >= 500) {
-        // BR-90, BR-91: Lỗi 502/504/5xx/mạng -> nút "Thử lại" dùng đúng key và body cũ, không tải lại preview.
-        setCanRetrySameKey(true);
+        // BR-90, BR-91, PR33-R1: Lỗi mạng/5xx -> giữ nguyên key & body ở cấp trang để sống qua đóng/mở modal.
+        setHasUncertainAttempt(true);
+        setRetryMode('retry');
+        onUncertainAttempt?.(attemptSnapshot);
         setErrorMessage(message);
       } else {
-        setCanRetrySameKey(false);
+        // 4xx khác (400, 403, 404): xóa lần gửi dở và báo lỗi.
+        onAttemptResolved?.(reservation.id);
+        setHasUncertainAttempt(false);
+        setRetryMode('none');
         setErrorMessage(message);
       }
     } finally {
@@ -293,12 +376,19 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
   const previewErrorMessage = balanceQuery.isError
     ? getErrorMessage(balanceQuery.error, 'Không thể tải số dư tạm tính.')
     : '';
-  const canConfirm = Boolean(preview && !balanceQuery.isFetching && !balanceQuery.isError && !isSubmitting);
-  const confirmButtonLabel = canRetrySameKey
-    ? 'Thử lại'
-    : branch
-      ? branch.buttonLabel
-      : 'Check-out';
+  const canConfirm = Boolean(
+    !isSubmitting &&
+      !balanceQuery.isFetching &&
+      (hasUncertainAttempt ? Boolean(attemptRef.current) : Boolean(preview && !balanceQuery.isError))
+  );
+  const confirmButtonLabel =
+    retryMode === 'in_progress'
+      ? 'Kiểm tra lại'
+      : retryMode === 'retry'
+        ? 'Thử lại'
+        : branch
+          ? branch.buttonLabel
+          : 'Check-out';
 
   return (
     <Modal
@@ -314,7 +404,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
             Hủy
           </Button>
           <Button
-            variant={canRetrySameKey ? 'primary' : 'danger'}
+            variant={retryMode !== 'none' ? 'primary' : 'danger'}
             onClick={handleConfirmCheckout}
             isLoading={isSubmitting}
             disabled={!canConfirm}
@@ -324,6 +414,23 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
         </>
       }
     >
+      {matchingPending && (
+        <div
+          role="status"
+          style={{
+            padding: '10px 14px',
+            backgroundColor: '#fef3c7',
+            border: '1px solid #fde68a',
+            color: '#92400e',
+            borderRadius: '8px',
+            fontSize: '13px',
+            fontWeight: 500,
+          }}
+        >
+          Lần check-out trước ({formatPendingAttemptSummary(matchingPending.amountDue)}) chưa có kết quả xác nhận. Xác nhận lại để kiểm tra.
+        </div>
+      )}
+
       {(errorMessage || previewErrorMessage) && (
         <div
           role="alert"

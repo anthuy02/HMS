@@ -210,6 +210,20 @@ async function runCheckOutScenario(name, config) {
     checkOutDate: date,
     status: 'CHECKED_IN',
   };
+  const allReservations = [
+    reservation,
+    ...(config.extraReservations ?? []).map((extra) => ({
+      bookingType: 'NIGHTLY',
+      roomTypeId: 'deluxe',
+      roomTypeName: 'Deluxe',
+      guestName: 'Khách khác',
+      guestPhone: '0909876543',
+      checkInDate: '2026-12-18',
+      checkOutDate: date,
+      status: 'CHECKED_IN',
+      ...extra,
+    })),
+  ];
   const requests = {
     reservationsGet: 0,
     interimBalance: [],
@@ -233,12 +247,14 @@ async function runCheckOutScenario(name, config) {
     if (pathname.endsWith('/invoices')) return reply([]);
     if (pathname.endsWith('/reservations')) {
       requests.reservationsGet += 1;
-      return reply([reservation]);
+      return reply(allReservations);
     }
-    if (pathname.endsWith(`/reservations/${config.reservationId}/interim-balance`)) {
-      const attempt = requests.interimBalance.length + 1;
-      requests.interimBalance.push({ pathname, method: request.method(), attempt });
-      const res = await config.onInterimBalance(attempt);
+    const interimMatch = pathname.match(/\/reservations\/([^/]+)\/interim-balance$/);
+    if (interimMatch) {
+      const targetId = interimMatch[1];
+      const attempt = requests.interimBalance.filter((item) => item.reservationId === targetId).length + 1;
+      requests.interimBalance.push({ reservationId: targetId, pathname, method: request.method(), attempt });
+      const res = await config.onInterimBalance(attempt, targetId);
       return reply(res.json, res.status ?? 200);
     }
     if (pathname.endsWith(`/reservations/${config.reservationId}/check-out`)) {
@@ -259,13 +275,18 @@ async function runCheckOutScenario(name, config) {
     return reply({}, 404);
   });
 
-  await page.goto(`${appUrl}/front-desk?tab=CHECK_OUT&date=${date}`);
-  const row = page.getByRole('row').filter({ hasText: config.reservationCode });
-  await row.getByRole('button', { name: 'Check-out' }).click();
-  const dialog = page.getByRole('dialog', { name: /Trả Phòng 201/ });
-  await expect(dialog).toBeVisible();
+  const openCheckOutModal = async (code = config.reservationCode, roomNumber = '201') => {
+    const targetRow = page.getByRole('row').filter({ hasText: code });
+    await targetRow.getByRole('button', { name: 'Check-out' }).click();
+    const targetDialog = page.getByRole('dialog', { name: new RegExp(`Trả Phòng ${roomNumber}`) });
+    await expect(targetDialog).toBeVisible();
+    return targetDialog;
+  };
 
-  await config.verify({ page, dialog, requests });
+  await page.goto(`${appUrl}/front-desk?tab=CHECK_OUT&date=${date}`);
+  const dialog = await openCheckOutModal(config.reservationCode, '201');
+
+  await config.verify({ page, dialog, requests, openCheckOutModal });
   await page.close();
   console.log(`PASS: ${name}`);
 }
@@ -593,6 +614,257 @@ async function verifyCheckOutRealApi() {
       await expect(dialog.getByRole('alert')).toContainText('Đơn không ở trạng thái CHECKED_IN.');
       await expect(dialog.getByRole('button', { name: 'Check-out' })).toBeDisabled();
       assert.equal(requests.checkOut.length, 0);
+    },
+  });
+
+  // FE07-11 (PR33-R1, 5xx -> đóng modal -> mở lại cùng đơn vẫn giữ key/body; đơn khác không có thông báo)
+  await runCheckOutScenario('FE07-11 (R1: 502 -> đóng/mở lại modal vẫn giữ key & body; đơn khác sạch)', {
+    reservationId: 'res-r1-502',
+    reservationCode: 'FE07-R1A',
+    extraReservations: [
+      { id: 'res-r1-other', reservationCode: 'FE07-R1B', roomId: 'room-202', roomNumber: '202' },
+    ],
+    onInterimBalance: (_attempt, targetId) => ({
+      status: 200,
+      json: oracleToInterimBalance('A', targetId),
+    }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán từ chối giao dịch.' } }
+      : {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R1A',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r1a',
+          invoiceNumber: 'INV-202612-R1A',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('Cổng thanh toán từ chối giao dịch.');
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      await expect(dialog).toBeHidden();
+
+      const reopened = await openCheckOutModal('FE07-R1A', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      const successDialog = page.getByRole('dialog', { name: /Check-out thành công/ });
+      await expect(successDialog).toBeVisible();
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.deepEqual(requests.checkOut[0].body, requests.checkOut[1].body);
+
+      await successDialog.getByRole('button', { name: 'Đóng', exact: true }).click();
+      await expect(successDialog).toBeHidden();
+
+      const otherDialog = await openCheckOutModal('FE07-R1B', '202');
+      await expect(otherDialog.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+    },
+  });
+
+  // FE07-12 (PR33-R1, lỗi mạng -> đóng/mở lại khi interim-balance đổi sang 3.302.000 -> vẫn gửi body 3.247.000 & cùng key)
+  await runCheckOutScenario('FE07-12 (R1: lỗi mạng + số dư đổi khi mở lại -> vẫn gửi key & body cũ)', {
+    reservationId: 'res-r1-net',
+    reservationCode: 'FE07-R1NET',
+    onInterimBalance: (attempt) => ({
+      status: 200,
+      json: attempt === 1
+        ? oracleToInterimBalance('A', 'res-r1-net')
+        : oracleToInterimBalance('A', 'res-r1-net', {
+          extraServicesTotal: 250000,
+          taxableAmount: 3820000,
+          vatAmount: 382000,
+          totalAmount: 4202000,
+          amountDue: 3302000,
+        }),
+    }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { abort: true }
+      : {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R1NET',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r1net',
+          invoiceNumber: 'INV-202612-R1NET',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      await expect(dialog).toBeHidden();
+
+      const reopened = await openCheckOutModal('FE07-R1NET', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await expect(reopened.getByText('Thu thêm của khách: 3.302.000 đ')).toBeVisible();
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.deepEqual(requests.checkOut[1].body, { paymentAmount: 3247000 });
+    },
+  });
+
+  // FE07-13 (PR33-R2: 504 -> 409 CONCURRENT_CONFLICT -> "Kiểm tra lại" -> 200; cả 3 cùng key & body; không reload reservations trước 200)
+  await runCheckOutScenario('FE07-13 (R2: 504 -> 409 CONCURRENT_CONFLICT -> Kiểm tra lại -> 200)', {
+    reservationId: 'res-r2-cc',
+    reservationCode: 'FE07-R2CC',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r2-cc') }),
+    onCheckOut: (attempt) => {
+      if (attempt === 1) return { status: 504, json: { code: 'PAYMENT_GATEWAY_TIMEOUT', message: 'Cổng thanh toán hết thời gian chờ.' } };
+      if (attempt === 2) return { status: 409, json: { status: 409, code: 'CONCURRENT_CONFLICT', message: 'Giao dịch cùng khóa đang được xử lý.' } };
+      return {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R2CC',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r2cc',
+          invoiceNumber: 'INV-202612-R2CC',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      };
+    },
+    verify: async ({ page, dialog, requests }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+      const reservationsBefore409 = requests.reservationsGet;
+      await dialog.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('alert')).toContainText('vẫn đang được xử lý');
+      const checkAgainBtn = dialog.getByRole('button', { name: 'Kiểm tra lại' });
+      await expect(checkAgainBtn).toBeVisible();
+      assert.equal(
+        requests.reservationsGet,
+        reservationsBefore409,
+        'Must not reload GET /reservations after 409 CONCURRENT_CONFLICT while retrying',
+      );
+
+      await checkAgainBtn.click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+      assert.equal(requests.checkOut.length, 3);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.equal(requests.checkOut[1].key, requests.checkOut[2].key);
+      assert.deepEqual(requests.checkOut[0].body, requests.checkOut[1].body);
+      assert.deepEqual(requests.checkOut[1].body, requests.checkOut[2].body);
+    },
+  });
+
+  // FE07-14 (PR33-R2 + R1: 502 -> 409 CONCURRENT_CONFLICT -> đóng/mở lại modal -> 200 cùng key & body)
+  await runCheckOutScenario('FE07-14 (R2 + R1: 502 -> 409 CONCURRENT_CONFLICT -> đóng/mở lại -> 200)', {
+    reservationId: 'res-r2-r1',
+    reservationCode: 'FE07-R2R1',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r2-r1') }),
+    onCheckOut: (attempt) => {
+      if (attempt === 1) return { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } };
+      if (attempt === 2) return { status: 409, json: { status: 409, code: 'CONCURRENT_CONFLICT', message: 'Giao dịch đang xử lý.' } };
+      return {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R2R1',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r2r1',
+          invoiceNumber: 'INV-202612-R2R1',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      };
+    },
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await dialog.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(dialog.getByRole('button', { name: 'Kiểm tra lại' })).toBeVisible();
+
+      await dialog.getByRole('button', { name: 'Hủy' }).click();
+      await expect(dialog).toBeHidden();
+
+      const reopened = await openCheckOutModal('FE07-R2R1', '201');
+      await expect(reopened).toContainText('chưa có kết quả xác nhận');
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 3);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.equal(requests.checkOut[1].key, requests.checkOut[2].key);
+      assert.deepEqual(requests.checkOut[0].body, requests.checkOut[2].body);
+    },
+  });
+
+  // FE07-15 (PR33-R2: 502 -> 409 INVALID_OPERATION_STATE -> xóa lần gửi, đóng modal, làm mới; mở lại dùng key mới)
+  await runCheckOutScenario('FE07-15 (R2: 502 -> 409 INVALID_OPERATION_STATE -> xóa pending & dùng key mới)', {
+    reservationId: 'res-r2-ios',
+    reservationCode: 'FE07-R2IOS',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-r2-ios') }),
+    onCheckOut: (attempt) => {
+      if (attempt === 1) return { status: 502, json: { code: 'PAYMENT_GATEWAY_ERROR', message: 'Cổng thanh toán lỗi.' } };
+      if (attempt === 2) return { status: 409, json: { status: 409, code: 'INVALID_OPERATION_STATE', message: 'Đơn không còn ở trạng thái CHECKED_IN.' } };
+      return {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-R2IOS',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-r2ios',
+          invoiceNumber: 'INV-202612-R2IOS',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      };
+    },
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+      const getCountBefore = requests.reservationsGet;
+      const reloadPromise = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/reservations');
+      await dialog.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText('Đơn không còn ở trạng thái CHECKED_IN.')).toBeVisible();
+      await reloadPromise;
+      assert.ok(requests.reservationsGet > getCountBefore);
+
+      const reopened = await openCheckOutModal('FE07-R2IOS', '201');
+      await expect(reopened.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+      await reopened.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 3);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
+      assert.notEqual(requests.checkOut[1].key, requests.checkOut[2].key, 'Reopened modal after INVALID_OPERATION_STATE must use a new key');
+    },
+  });
+
+  // FE07-16 (giữ FE07-07: lần gửi đầu tiên nhận 409 CONCURRENT_CONFLICT -> báo lỗi, đóng, làm mới, không giữ pending)
+  await runCheckOutScenario('FE07-16 (lần đầu 409 CONCURRENT_CONFLICT -> như FE07-07, không giữ pending)', {
+    reservationId: 'res-first-cc',
+    reservationCode: 'FE07-1STCC',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-first-cc') }),
+    onCheckOut: () => ({
+      status: 409,
+      json: { status: 409, code: 'CONCURRENT_CONFLICT', message: 'Xung đột phiên bản đơn đặt phòng.' },
+    }),
+    verify: async ({ page, dialog, requests, openCheckOutModal }) => {
+      const getCountBefore = requests.reservationsGet;
+      const reloadPromise = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/reservations');
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByText('Xung đột phiên bản đơn đặt phòng.')).toBeVisible();
+      await reloadPromise;
+      assert.ok(requests.reservationsGet > getCountBefore);
+
+      const reopened = await openCheckOutModal('FE07-1STCC', '201');
+      await expect(reopened.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
     },
   });
 }
