@@ -247,6 +247,10 @@ async function runCheckOutScenario(name, config) {
       const key = request.headers()['idempotency-key'];
       requests.checkOut.push({ pathname, method: request.method(), key, body, attempt });
       const res = await config.onCheckOut(attempt, { key, body });
+      if (res.abort) {
+        // Giả lập mất kết nối giữa chừng: trình duyệt không nhận được phản hồi.
+        return route.abort('failed');
+      }
       if (res.delayMs) {
         await new Promise((resolve) => setTimeout(resolve, res.delayMs));
       }
@@ -403,6 +407,50 @@ async function verifyCheckOutRealApi() {
       assert.equal(requests.checkOut.length, 2);
       assert.equal(requests.checkOut[0].key, requests.checkOut[1].key);
       assert.deepEqual(requests.checkOut[0].body, requests.checkOut[1].body);
+    },
+  });
+
+  // FE07-10 (review FE07-F01): lỗi mạng -> mất mạng rồi có lại -> "Thử lại" vẫn cùng khóa, cùng body,
+  // không tự tải lại interim-balance khi mạng có lại (BR-90, BR-91).
+  await runCheckOutScenario('FE07-10 (mất mạng rồi có lại -> Thử lại vẫn cùng khóa & body)', {
+    reservationId: 'res-offline',
+    reservationCode: 'FE07-OFFLINE',
+    onInterimBalance: () => ({ status: 200, json: oracleToInterimBalance('A', 'res-offline') }),
+    onCheckOut: (attempt) => (attempt === 1
+      ? { abort: true }
+      : {
+        status: 200,
+        json: {
+          reservationCode: 'FE07-OFFLINE',
+          status: 'CHECKED_OUT',
+          invoiceId: 'inv-fe07-offline',
+          invoiceNumber: 'INV-202612-OFF',
+          totalAmount: oracleA.totalAmount,
+          amountDue: oracleA.amountDue,
+          roomStatus: 'CLEANING',
+        },
+      }),
+    verify: async ({ page, dialog, requests }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      const retryBtn = dialog.getByRole('button', { name: 'Thử lại' });
+      await expect(retryBtn).toBeVisible();
+
+      // Mạng rớt rồi có lại: TanStack phát sự kiện online, query số dư không được tự tải lại.
+      await page.context().setOffline(true);
+      await page.waitForTimeout(200);
+      await page.context().setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForTimeout(500);
+
+      assert.equal(requests.interimBalance.length, 1, 'interim-balance must not refetch on reconnect while a retry is pending');
+      await retryBtn.click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.interimBalance.length, 1, 'interim-balance must only be called once');
+      assert.equal(requests.checkOut.length, 2);
+      assert.equal(requests.checkOut[0].key, requests.checkOut[1].key, 'retry after reconnect must reuse the same Idempotency-Key');
+      assert.deepEqual(requests.checkOut[0].body, requests.checkOut[1].body);
+      assert.deepEqual(requests.checkOut[1].body, { paymentAmount: oracleA.amountDue });
     },
   });
 

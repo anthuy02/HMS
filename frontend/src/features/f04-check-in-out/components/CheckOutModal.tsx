@@ -60,6 +60,9 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
     queryFn: () => stayService.getInterimBalance(reservation.id),
     enabled: isOpen && !successResult,
     refetchOnMount: 'always',
+    // BR-91: mạng có lại sau lỗi không được tự tải lại bản xem trước, vì sẽ sinh key mới cho lần "Thử lại".
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -76,6 +79,9 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
     if (!preview || balanceQuery.dataUpdatedAt === 0) return;
 
     const current = attemptRef.current;
+    // BR-90, BR-91: đang chờ "Thử lại" sau 502/504/lỗi mạng thì giữ nguyên key và body của lần gửi dở,
+    // kể cả khi bản xem trước được tải lại vì lý do khác. Chỉ 422 (đã tắt cờ chờ thử lại) mới sinh key mới.
+    if (current && current.reservationId === reservation.id && canRetrySameKey) return;
     if (
       !current ||
       current.reservationId !== reservation.id ||
@@ -89,7 +95,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({ isOpen, reservatio
       };
       setCanRetrySameKey(false);
     }
-  }, [isOpen, preview, balanceQuery.dataUpdatedAt, reservation.id]);
+  }, [isOpen, preview, balanceQuery.dataUpdatedAt, reservation.id, canRetrySameKey]);
 
   // Đóng modal thì bỏ key.
   useEffect(() => {
