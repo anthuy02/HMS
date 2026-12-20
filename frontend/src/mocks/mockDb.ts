@@ -75,7 +75,20 @@ class MockDatabase {
   }
 
   getVouchers(): Voucher[] {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.VOUCHERS) || '[]');
+    const raw = localStorage.getItem(STORAGE_KEYS.VOUCHERS);
+    if (!raw) {
+      this.saveVouchers(SEED_VOUCHERS);
+      return SEED_VOUCHERS;
+    }
+    const parsed = JSON.parse(raw) as Voucher[];
+    if (parsed.length === 0) {
+      this.saveVouchers(SEED_VOUCHERS);
+      return SEED_VOUCHERS;
+    }
+    return parsed.map((v) => ({
+      ...v,
+      maxDiscount: v.maxDiscount ?? null,
+    }));
   }
   saveVouchers(vouchers: Voucher[]) {
     localStorage.setItem(STORAGE_KEYS.VOUCHERS, JSON.stringify(vouchers));
@@ -89,7 +102,12 @@ class MockDatabase {
   }
 
   getHolidays(): Holiday[] {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.HOLIDAYS) || '[]');
+    const raw = localStorage.getItem(STORAGE_KEYS.HOLIDAYS);
+    if (!raw) {
+      this.saveHolidays(SEED_HOLIDAYS);
+      return SEED_HOLIDAYS;
+    }
+    return JSON.parse(raw) as Holiday[];
   }
   saveHolidays(holidays: Holiday[]) {
     localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(holidays));
