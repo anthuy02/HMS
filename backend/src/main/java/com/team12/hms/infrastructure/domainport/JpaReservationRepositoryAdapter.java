@@ -59,7 +59,11 @@ public class JpaReservationRepositoryAdapter implements ReservationRepository {
     @Override
     public Optional<Reservation> findByIdForUpdate(UUID id) {
         lockTimeout.apply(entityManager);
-        return jpa.findByIdForUpdate(id).map(this::toDomain);
+        Optional<ReservationEntity> locked = jpa.findByIdForUpdate(id);
+        // Nếu entity đã nằm trong persistence context (vd: reschedule gọi findById lấy roomTypeId trước khi khóa),
+        // bắt buộc refresh sau khi giữ khóa để không đọc lại bản cũ đã cache (BR-91, BR-92).
+        locked.ifPresent(entityManager::refresh);
+        return locked.map(this::toDomain);
     }
 
     /** BR-61, BR-63: chỉ CONFIRMED / CHECKED_IN có khoảng chiếm phòng giao với {@code period}. */

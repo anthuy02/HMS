@@ -118,7 +118,8 @@ final class BookingFixture {
         app = new ReservationAppService(mock(ReservationPort.class), roomPort, legacyClock, domain, roomTypes, rooms, reservations,
                 payments, responseMeta, createGate,
                 new com.team12.hms.infrastructure.domainport.ReservationTxRunner(tx),
-                new ReservationLifecycleService(reservations, rooms, roomPort));
+                new ReservationLifecycleService(reservations, rooms, roomPort,
+                        new PendingPaymentGuard(payments, idempotency)));
     }
 
     void setNow(String isoInstant) {

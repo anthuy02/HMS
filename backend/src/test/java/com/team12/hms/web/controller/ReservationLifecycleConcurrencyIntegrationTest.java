@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -67,7 +69,9 @@ class ReservationLifecycleConcurrencyIntegrationTest {
 
     private String receptionist;
     private UUID standardId;
+    private UUID deluxeId;
     private UUID room101;
+    private UUID room201;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -76,7 +80,9 @@ class ReservationLifecycleConcurrencyIntegrationTest {
         at(BOOK_DAY, LocalTime.of(9, 0));
         receptionist = login("letan01");
         standardId = jdbc.queryForObject("select room_type_id from room_types where room_type_name = 'STANDARD'", UUID.class);
+        deluxeId = jdbc.queryForObject("select room_type_id from room_types where room_type_name = 'DELUXE'", UUID.class);
         room101 = jdbc.queryForObject("select room_id from rooms where room_number = '101' and not deleted", UUID.class);
+        room201 = jdbc.queryForObject("select room_id from rooms where room_number = '201' and not deleted", UUID.class);
     }
 
     @AfterEach
@@ -263,6 +269,150 @@ class ReservationLifecycleConcurrencyIntegrationTest {
                     assertThat(dbStatus).isEqualTo("CHECKED_IN");
                     assertThat(refundTxCount).isZero();
                     assertThat(rStatus).isEqualTo("OCCUPIED");
+                }
+
+                cleanRound();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ------------------------------------------------------------------ PR32-T1 (R1)
+
+    @Test
+    void pr32T1_concurrentUnassignAndCancel50RoundsNoDeadlockOrOrphanRefund() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < ROUNDS; round++) {
+                at(BOOK_DAY, LocalTime.of(9, 0));
+                UUID resId = createNightly(standardId, D, D.plusDays(1));
+                mvc.perform(post("/reservations/{id}/pre-assign", resId)
+                                .header("Authorization", receptionist)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("roomId", room101.toString()))))
+                        .andExpect(status().isOk());
+
+                String cancelKey = UUID.randomUUID().toString();
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<Integer> unassignFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(delete("/reservations/{id}/pre-assign", resId)
+                                    .header("Authorization", receptionist))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                Future<Integer> cancelFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/reservations/{id}/cancel", resId)
+                                    .header("Authorization", receptionist)
+                                    .header("Idempotency-Key", cancelKey))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                int unassignStatus = unassignFuture.get(20, TimeUnit.SECONDS);
+                int cancelStatus = cancelFuture.get(20, TimeUnit.SECONDS);
+
+                assertThat(unassignStatus)
+                        .as("Vòng %d: DELETE /pre-assign phải trả 200 hoặc 409, không 500", round)
+                        .isIn(200, 409);
+                assertThat(cancelStatus)
+                        .as("Vòng %d: POST /cancel phải trả 200 hoặc 409, không 500", round)
+                        .isIn(200, 409);
+
+                Integer refundForKey = jdbc.queryForObject(
+                        "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_REFUND' and status = 'SUCCEEDED'",
+                        Integer.class, cancelKey);
+                Integer totalRefunds = jdbc.queryForObject(
+                        "select count(*) from payment_transactions where reservation_id = ? and type = 'DEPOSIT_REFUND' and status = 'SUCCEEDED'",
+                        Integer.class, resId);
+                assertThat(totalRefunds).as("Vòng %d: tổng số giao dịch hoàn <= 1", round).isLessThanOrEqualTo(1);
+
+                if (refundForKey != null && refundForKey > 0) {
+                    assertThat(jdbc.queryForObject("select status from reservations where reservation_id = ?", String.class, resId))
+                            .isEqualTo("CANCELLED");
+                    assertThat(jdbc.queryForObject("select deposit_paid from reservations where reservation_id = ?", BigDecimal.class, resId))
+                            .isEqualByComparingTo("0");
+                    assertThat(roomStatus(room101)).isEqualTo("AVAILABLE");
+                    assertThat(jdbc.queryForObject("select assigned_room_id from reservations where reservation_id = ?", UUID.class, resId))
+                            .isNull();
+                }
+                if (cancelStatus == 409) {
+                    assertThat(refundForKey).as("Vòng %d: hủy 409 thì không được có giao dịch hoàn", round).isZero();
+                }
+
+                cleanRound();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ------------------------------------------------------------------ PR32-T2 (R1)
+
+    @Test
+    void pr32T2_concurrentUnassignAndReschedule50RoundsNoDeadlockOrOrphanCharge() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < ROUNDS; round++) {
+                at(BOOK_DAY, LocalTime.of(9, 0));
+                UUID resId = createNightly(deluxeId, D, D.plusDays(1));
+                mvc.perform(post("/reservations/{id}/pre-assign", resId)
+                                .header("Authorization", receptionist)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("roomId", room201.toString()))))
+                        .andExpect(status().isOk());
+
+                String reschedKey = UUID.randomUUID().toString();
+                LocalDate newIn = D.plusDays(2);
+                LocalDate newOut = D.plusDays(4);
+                String reschedBody = json.writeValueAsString(Map.of(
+                        "checkInDate", newIn.toString(),
+                        "checkOutDate", newOut.toString()));
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<Integer> unassignFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(delete("/reservations/{id}/pre-assign", resId)
+                                    .header("Authorization", receptionist))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                Future<Integer> reschedFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(put("/reservations/{id}/reschedule", resId)
+                                    .header("Authorization", receptionist)
+                                    .header("Idempotency-Key", reschedKey)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(reschedBody))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                int unassignStatus = unassignFuture.get(20, TimeUnit.SECONDS);
+                int reschedStatus = reschedFuture.get(20, TimeUnit.SECONDS);
+
+                assertThat(unassignStatus)
+                        .as("Vòng %d: DELETE /pre-assign phải trả 200 hoặc 409, không 500", round)
+                        .isIn(200, 409);
+                assertThat(reschedStatus)
+                        .as("Vòng %d: PUT /reschedule phải trả 200 hoặc 409, không 500", round)
+                        .isIn(200, 409);
+
+                Integer chargeForKey = jdbc.queryForObject(
+                        "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_CHARGE' and status = 'SUCCEEDED'",
+                        Integer.class, reschedKey);
+                if (chargeForKey != null && chargeForKey > 0) {
+                    assertThat(jdbc.queryForObject("select check_in_date from reservations where reservation_id = ?", LocalDate.class, resId))
+                            .as("Vòng %d: đã thu cọc đổi lịch thì đơn phải ở ngày mới", round)
+                            .isEqualTo(newIn);
+                    assertThat(jdbc.queryForObject("select check_out_date from reservations where reservation_id = ?", LocalDate.class, resId))
+                            .isEqualTo(newOut);
+                    assertThat(jdbc.queryForObject("select deposit_paid from reservations where reservation_id = ?", BigDecimal.class, resId))
+                            .isEqualByComparingTo("600000");
+                    assertThat(roomStatus(room201)).isEqualTo("AVAILABLE");
+                    assertThat(jdbc.queryForObject("select assigned_room_id from reservations where reservation_id = ?", UUID.class, resId))
+                            .isNull();
                 }
 
                 cleanRound();

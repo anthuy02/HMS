@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hms.domain.common.ClockProvider;
 import com.team12.hms.application.service.NoShowScanner;
+import com.team12.hms.infrastructure.domainport.JpaReservationRepositoryAdapter;
 import com.team12.hms.infrastructure.payment.MockPaymentGatewayAdapter;
 import com.team12.hms.infrastructure.persistence.entity.RoomEntity;
 import com.team12.hms.infrastructure.persistence.repository.RoomRepository;
@@ -12,10 +13,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -34,10 +37,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -64,6 +71,7 @@ class ReservationLifecycleApiIntegrationTest {
     @Autowired NoShowScanner noShowScanner;
     @Autowired MockPaymentGatewayAdapter paymentGateway;
     @Autowired RoomRepository roomRepository;
+    @SpyBean JpaReservationRepositoryAdapter reservationAdapter;
     @MockBean ClockProvider clock;
 
     private String receptionist;
@@ -94,6 +102,7 @@ class ReservationLifecycleApiIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        Mockito.reset(reservationAdapter);
         paymentGateway.reset();
         when(clock.getBusinessZone()).thenReturn(ZONE);
         at(BOOK_DAY, LocalTime.of(9, 0));
@@ -110,6 +119,7 @@ class ReservationLifecycleApiIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        Mockito.reset(reservationAdapter);
         paymentGateway.reset();
         jdbc.execute("truncate table cleaning_tasks, service_charge_lines, payment_transactions, "
                 + "invoices, reservation_holiday_nights, reservations, idempotency_records cascade");
@@ -752,6 +762,224 @@ class ReservationLifecycleApiIntegrationTest {
                 .andExpect(jsonPath("$.guestEmail").doesNotExist());
         assertThat(jdbc.queryForObject("select guest_email from reservations where reservation_id = ?",
                 String.class, resId)).isNull();
+    }
+
+    // ------------------------------------------------------------------ PR32-T3 (R2)
+
+    @Test
+    void pr32T3_pendingCancelBlocksGuestUpdateAndPreAssignUntilRetryCompletes() throws Exception {
+        at(BOOK_DAY, LocalTime.of(9, 0));
+        UUID resId = createNightly(deluxeId, D, D.plusDays(1), null);
+        assertThat(depositPaid(resId)).isEqualByComparingTo("300000");
+
+        String cancelKey = key();
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (failOnce.compareAndSet(true, false)) {
+                throw new RuntimeException("Simulated step-4 failure during cancel");
+            }
+            return inv.callRealMethod();
+        }).when(reservationAdapter).saveWithVersion(argThat(r -> r != null && resId.equals(r.getId())));
+
+        // Lần hủy đầu: bước 3 hoàn cọc đã commit, bước 4 hỏng -> lỗi 5xx
+        boolean failedAsExpected = false;
+        try {
+            int statusCode = mvc.perform(cancel(resId, cancelKey)).andReturn().getResponse().getStatus();
+            assertThat(statusCode).isGreaterThanOrEqualTo(500);
+            failedAsExpected = true;
+        } catch (jakarta.servlet.ServletException ex) {
+            failedAsExpected = true;
+        }
+        assertThat(failedAsExpected).isTrue();
+        Mockito.reset(reservationAdapter);
+
+        // Đã có đúng 1 giao dịch DEPOSIT_REFUND SUCCEEDED với key K
+        assertThat(jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_REFUND' and status = 'SUCCEEDED'",
+                Integer.class, cancelKey)).isEqualTo(1);
+        long versionBefore = jdbc.queryForObject("select version from reservations where reservation_id = ?", Long.class, resId);
+        String nameBefore = jdbc.queryForObject("select guest_name from reservations where reservation_id = ?", String.class, resId);
+
+        // PUT /guest -> 409, version và tên khách không đổi
+        mvc.perform(updateGuest(resId, receptionist, guestBody("Blocked Name", "0909999999", null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_OPERATION_STATE"));
+        assertThat(jdbc.queryForObject("select version from reservations where reservation_id = ?", Long.class, resId))
+                .isEqualTo(versionBefore);
+        assertThat(jdbc.queryForObject("select guest_name from reservations where reservation_id = ?", String.class, resId))
+                .isEqualTo(nameBefore);
+
+        // POST /pre-assign -> 409
+        UUID room201 = roomId("201");
+        mvc.perform(preAssign(resId, room201))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_OPERATION_STATE"));
+        assertThat(assignedRoom(resId)).isNull();
+        assertThat(roomStatus(room201)).isEqualTo("AVAILABLE");
+
+        // Hủy lại với cùng key K -> 200: CANCELLED, depositPaid = 0, vẫn đúng 1 giao dịch hoàn
+        mvc.perform(cancel(resId, cancelKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundAmount").value(300000))
+                .andExpect(jsonPath("$.depositPaid").value(0));
+        assertThat(reservationStatus(resId)).isEqualTo("CANCELLED");
+        assertThat(depositPaid(resId)).isEqualByComparingTo("0");
+        assertThat(countTx(resId, "DEPOSIT_REFUND", "SUCCEEDED")).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ PR32-T4 (R2)
+
+    @Test
+    void pr32T4_pendingRescheduleBlocksGuestUpdateUntilRetryCompletes() throws Exception {
+        at(BOOK_DAY, LocalTime.of(9, 0));
+        UUID resId = createNightly(deluxeId, D, D.plusDays(1), null);
+        assertThat(depositPaid(resId)).isEqualByComparingTo("300000");
+
+        String reschedKey = key();
+        String body = rescheduleBody(D.plusDays(2), D.plusDays(4), false, null);
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (failOnce.compareAndSet(true, false)) {
+                throw new RuntimeException("Simulated step-4 failure during reschedule");
+            }
+            return inv.callRealMethod();
+        }).when(reservationAdapter).saveWithVersion(argThat(r -> r != null && resId.equals(r.getId())));
+
+        boolean failedAsExpected = false;
+        try {
+            int statusCode = mvc.perform(reschedule(resId, reschedKey, body)).andReturn().getResponse().getStatus();
+            assertThat(statusCode).isGreaterThanOrEqualTo(500);
+            failedAsExpected = true;
+        } catch (jakarta.servlet.ServletException ex) {
+            failedAsExpected = true;
+        }
+        assertThat(failedAsExpected).isTrue();
+        Mockito.reset(reservationAdapter);
+
+        // Giao dịch thu thêm cọc K2 đã commit SUCCEEDED
+        assertThat(jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_CHARGE' and status = 'SUCCEEDED'",
+                Integer.class, reschedKey)).isEqualTo(1);
+
+        // PUT /guest -> 409
+        mvc.perform(updateGuest(resId, receptionist, guestBody("Blocked Name", "0909999999", null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_OPERATION_STATE"));
+
+        // Đổi lịch lại cùng K2 cùng body -> 200, ngày mới, đúng 1 giao dịch DEPOSIT_CHARGE với K2
+        mvc.perform(reschedule(resId, reschedKey, body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkInDate").value(D.plusDays(2).toString()))
+                .andExpect(jsonPath("$.checkOutDate").value(D.plusDays(4).toString()))
+                .andExpect(jsonPath("$.depositPaid").value(600000));
+        assertThat(checkInDate(resId)).isEqualTo(D.plusDays(2));
+        assertThat(checkOutDate(resId)).isEqualTo(D.plusDays(4));
+        assertThat(jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_CHARGE' and status = 'SUCCEEDED'",
+                Integer.class, reschedKey)).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ PR32-T5 (R2)
+
+    @Test
+    void pr32T5_normalReservationAllowsGuestUpdatePreAssignAndUnassign() throws Exception {
+        at(BOOK_DAY, LocalTime.of(9, 0));
+        UUID resId = createNightly(standardId, D, D.plusDays(1), null);
+        UUID room = roomId("101");
+
+        mvc.perform(updateGuest(resId, receptionist, guestBody("Normal Guest", "0905556666", "normal@example.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.guestName").value("Normal Guest"));
+        mvc.perform(preAssign(resId, room))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedRoomId").value(room.toString()));
+        mvc.perform(unassign(resId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedRoomId").doesNotExist());
+    }
+
+    // ------------------------------------------------------------------ PR32-T6 (R3)
+
+    @Test
+    void pr32T6_getReservationAndListReturnPersistedSnapshotFields() throws Exception {
+        at(BOOK_DAY, LocalTime.of(9, 0));
+        UUID resId = createNightly(deluxeId, D, D.plusDays(2), "SALE10");
+
+        // Lần 1: SALE10
+        String byId1 = mvc.perform(get("/reservations/{id}", resId).header("Authorization", receptionist))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode node1 = json.readTree(byId1);
+        assertSnapshotMatchesDb(resId, node1, "SALE10", "PERCENT", new BigDecimal("10"), new BigDecimal("200000"));
+
+        String list1 = mvc.perform(get("/reservations").header("Authorization", receptionist))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode fromList1 = findInArrayById(json.readTree(list1), resId);
+        assertSnapshotMatchesDb(resId, fromList1, "SALE10", "PERCENT", new BigDecimal("10"), new BigDecimal("200000"));
+
+        // Đổi lịch thay sang OFF300K
+        mvc.perform(reschedule(resId, key(), rescheduleBody(D.plusDays(3), D.plusDays(5), true, "OFF300K")))
+                .andExpect(status().isOk());
+
+        // Lần 2: OFF300K
+        String byId2 = mvc.perform(get("/reservations/{id}", resId).header("Authorization", receptionist))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode node2 = json.readTree(byId2);
+        assertSnapshotMatchesDb(resId, node2, "OFF300K", "FIXED", new BigDecimal("300000"), null);
+
+        String list2 = mvc.perform(get("/reservations").header("Authorization", receptionist))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode fromList2 = findInArrayById(json.readTree(list2), resId);
+        assertSnapshotMatchesDb(resId, fromList2, "OFF300K", "FIXED", new BigDecimal("300000"), null);
+    }
+
+    private JsonNode findInArrayById(JsonNode array, UUID id) {
+        for (JsonNode item : array) {
+            if (id.toString().equals(item.get("id").asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("Không tìm thấy đơn " + id + " trong GET /reservations");
+    }
+
+    private void assertSnapshotMatchesDb(UUID resId, JsonNode dto, String expectedCode, String expectedType,
+                                         BigDecimal expectedValue, BigDecimal expectedMaxDiscount) {
+        Map<String, Object> db = jdbc.queryForMap("""
+                select snap_nightly_rate, snap_voucher_code, snap_voucher_type, snap_voucher_value,
+                       snap_voucher_max_discount, snap_deposit_rate_percent, snap_service_fee_rate_percent,
+                       snap_vat_rate_percent, assigned_room_id
+                from reservations where reservation_id = ?
+                """, resId);
+
+        assertThat(dto.get("snapVoucherCode").asText()).isEqualTo(expectedCode).isEqualTo(db.get("snap_voucher_code"));
+        assertThat(dto.get("snapVoucherType").asText()).isEqualTo(expectedType).isEqualTo(db.get("snap_voucher_type"));
+        assertThat(dto.get("snapVoucherValue").decimalValue())
+                .isEqualByComparingTo(expectedValue)
+                .isEqualByComparingTo((BigDecimal) db.get("snap_voucher_value"));
+        if (expectedMaxDiscount == null) {
+            assertThat(dto.get("snapVoucherMaxDiscount").isNull()).isTrue();
+            assertThat(db.get("snap_voucher_max_discount")).isNull();
+        } else {
+            assertThat(dto.get("snapVoucherMaxDiscount").decimalValue())
+                    .isEqualByComparingTo(expectedMaxDiscount)
+                    .isEqualByComparingTo((BigDecimal) db.get("snap_voucher_max_discount"));
+        }
+        assertThat(dto.get("snapNightlyRate").decimalValue()).isEqualByComparingTo((BigDecimal) db.get("snap_nightly_rate"));
+        assertThat(dto.get("snapDepositRatePercent").decimalValue())
+                .isEqualByComparingTo("30")
+                .isEqualByComparingTo((BigDecimal) db.get("snap_deposit_rate_percent"));
+        assertThat(dto.get("snapServiceFeeRatePercent").decimalValue())
+                .isEqualByComparingTo("5")
+                .isEqualByComparingTo((BigDecimal) db.get("snap_service_fee_rate_percent"));
+        assertThat(dto.get("snapVatRatePercent").decimalValue())
+                .isEqualByComparingTo("10")
+                .isEqualByComparingTo((BigDecimal) db.get("snap_vat_rate_percent"));
+        assertThat(dto.get("assignedRoomId").isNull()).isTrue();
+        assertThat(db.get("assigned_room_id")).isNull();
     }
 
     // ------------------------------------------------------------------ helpers

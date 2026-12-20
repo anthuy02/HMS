@@ -31,24 +31,39 @@ public class ReservationLifecycleService {
     private final ReservationRepository domainReservations;
     private final RoomRepository domainRooms;
     private final RoomPort roomPort;
+    private final PendingPaymentGuard pendingPaymentGuard;
     private final BillingService billingService = new BillingService();
 
     public ReservationLifecycleService(ReservationRepository domainReservations,
                                        RoomRepository domainRooms,
-                                       RoomPort roomPort) {
+                                       RoomPort roomPort,
+                                       PendingPaymentGuard pendingPaymentGuard) {
         this.domainReservations = domainReservations;
         this.domainRooms = domainRooms;
         this.roomPort = roomPort;
+        this.pendingPaymentGuard = pendingPaymentGuard;
     }
 
-    /** BR-27, BR-09, BR-92: sửa thông tin khách của đơn CONFIRMED hoặc CHECKED_IN, lưu theo version. */
+    /**
+     * BR-27, BR-09, BR-91, BR-92: sửa thông tin khách của đơn CONFIRMED hoặc CHECKED_IN.
+     * Đọc bản ghi trước rồi khóa đơn ({@code findByIdForUpdate}) để vừa bảo đảm thứ tự khóa đơn trước,
+     * chặn khi có giao dịch tiền dở dang (OPEN-49), vừa phát hiện xung đột version giữa hai lần sửa đồng thời.
+     */
     @Transactional
     public ReservationUseCase.ReservationView updateGuest(UUID reservationId, GuestInfo guestInfo) {
         Objects.requireNonNull(reservationId, "Mã đơn đặt phòng không được null");
         Objects.requireNonNull(guestInfo, "Thông tin khách không được null");
 
-        Reservation res = domainReservations.findById(reservationId)
+        Reservation beforeLock = domainReservations.findById(reservationId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+        Reservation res = domainReservations.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+        if (res.getVersion() != beforeLock.getVersion()) {
+            throw new ConflictException(ErrorCode.CONCURRENT_CONFLICT,
+                    "Đơn đặt phòng vừa được cập nhật đồng thời; vui lòng tải lại và thử lại");
+        }
+        pendingPaymentGuard.ensureNone(reservationId);
+
         res.updateGuest(guestInfo);
         Reservation saved = domainReservations.saveWithVersion(res);
         String roomNumber = saved.getAssignedRoomId() == null ? null
@@ -57,16 +72,19 @@ public class ReservationLifecycleService {
     }
 
     /**
-     * BR-08, BR-65, BR-92: gán trước phòng AVAILABLE cùng loại cho đơn CONFIRMED.
-     * Thứ tự ghi khóa: rooms trước, reservations sau (đồng nhất với CheckInAppService và ReservationService).
+     * BR-08, BR-65, BR-91, BR-92: gán trước phòng AVAILABLE cùng loại cho đơn CONFIRMED.
+     * Thứ tự khóa thống nhất với hms-domain (cancel/reschedule): khóa đơn trước (findByIdForUpdate),
+     * kiểm tra giao dịch tiền dở dang (OPEN-49), rồi mới đọc và cập nhật phòng sau.
      */
     @Transactional
     public ReservationUseCase.ReservationView preAssignRoom(UUID reservationId, UUID roomId) {
         Objects.requireNonNull(reservationId, "Mã đơn đặt phòng không được null");
         Objects.requireNonNull(roomId, "Mã phòng không được null");
 
-        Reservation res = domainReservations.findById(reservationId)
+        Reservation res = domainReservations.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+        pendingPaymentGuard.ensureNone(reservationId);
+
         Room room = domainRooms.findById(roomId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy phòng"));
 
@@ -85,15 +103,18 @@ public class ReservationLifecycleService {
     }
 
     /**
-     * BR-08, BR-65, BR-92: bỏ gán phòng trước của đơn CONFIRMED, trả phòng RESERVED về AVAILABLE.
-     * Thứ tự ghi khóa: rooms trước, reservations sau.
+     * BR-08, BR-65, BR-91, BR-92: bỏ gán phòng trước của đơn CONFIRMED, trả phòng RESERVED về AVAILABLE.
+     * Thứ tự khóa thống nhất với hms-domain (cancel/reschedule): khóa đơn trước (findByIdForUpdate),
+     * kiểm tra giao dịch tiền dở dang (OPEN-49), rồi mới đọc và cập nhật phòng sau.
      */
     @Transactional
     public ReservationUseCase.ReservationView unassignRoom(UUID reservationId) {
         Objects.requireNonNull(reservationId, "Mã đơn đặt phòng không được null");
 
-        Reservation res = domainReservations.findById(reservationId)
+        Reservation res = domainReservations.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy đơn đặt phòng"));
+        pendingPaymentGuard.ensureNone(reservationId);
+
         UUID oldRoomId = res.getAssignedRoomId();
         res.unassignRoom();
 

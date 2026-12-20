@@ -447,13 +447,13 @@ public class ReservationController {
                 r.getDepositPaid(),
                 r.getRoomId(),
                 r.getSnapNightlyRate(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null
+                r.getSnapVoucherCode(),
+                r.getSnapVoucherType(),
+                r.getSnapVoucherValue(),
+                r.getSnapVoucherMaxDiscount(),
+                r.getSnapDepositRatePercent(),
+                r.getSnapServiceFeeRatePercent(),
+                r.getSnapVatRatePercent()
         );
     }
 }
