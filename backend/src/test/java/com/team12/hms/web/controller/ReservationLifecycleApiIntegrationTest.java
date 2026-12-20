@@ -982,6 +982,153 @@ class ReservationLifecycleApiIntegrationTest {
         assertThat(db.get("assigned_room_id")).isNull();
     }
 
+    // ------------------------------------------------------------------ PR32-T7 (R4)
+
+    @Test
+    void pr32T7_pendingCancelSkippedByNoShowScannerAtNightlyDeadline() throws Exception {
+        at(D.minusDays(1), LocalTime.of(14, 0, 0)); // H = 24:00:00 -> hoàn 100% (300.000)
+        UUID resId = createNightly(deluxeId, D, D.plusDays(1), null);
+        assertThat(depositPaid(resId)).isEqualByComparingTo("300000");
+
+        String cancelKey = key();
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (failOnce.compareAndSet(true, false)) {
+                throw new RuntimeException("Simulated step-4 failure during cancel");
+            }
+            return inv.callRealMethod();
+        }).when(reservationAdapter).saveWithVersion(argThat(r -> r != null && resId.equals(r.getId())));
+
+        boolean failedAsExpected = false;
+        try {
+            int statusCode = mvc.perform(cancel(resId, cancelKey)).andReturn().getResponse().getStatus();
+            assertThat(statusCode).isGreaterThanOrEqualTo(500);
+            failedAsExpected = true;
+        } catch (jakarta.servlet.ServletException ex) {
+            failedAsExpected = true;
+        }
+        assertThat(failedAsExpected).isTrue();
+        Mockito.reset(reservationAdapter);
+
+        long versionBefore = jdbc.queryForObject("select version from reservations where reservation_id = ?", Long.class, resId);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_REFUND' and status = 'SUCCEEDED'",
+                Integer.class, cancelKey)).isEqualTo(1);
+
+        // PR32-T7: đặt đồng hồ sang D+1 12:00:00, gọi scanOnce() -> bỏ qua đơn có giao dịch tiền dở dang
+        at(D.plusDays(1), LocalTime.of(12, 0, 0));
+        assertThat(noShowScanner.scanOnce()).isZero();
+        assertThat(reservationStatus(resId)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("select version from reservations where reservation_id = ?", Long.class, resId))
+                .isEqualTo(versionBefore);
+        assertThat(jdbc.queryForObject("select no_show_at from reservations where reservation_id = ?", Timestamp.class, resId))
+                .isNull();
+        assertThat(depositForfeited(resId)).isFalse();
+        assertThat(jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_REFUND' and status = 'SUCCEEDED'",
+                Integer.class, cancelKey)).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ PR32-T8 (R4)
+
+    @Test
+    void pr32T8_pendingCancelSkippedAtNoShowDeadlineThenCompletesOnRetryWithin24hTtl() throws Exception {
+        // Đơn HOURLY bắt đầu D 10:00 (mốc no-show D 11:00). Hủy lần đầu lúc D-1 22:00 (H = 12h -> hoàn 50%),
+        // khoảng cách tới mốc no-show là 13 giờ (< TTL 24 giờ của Idempotency-Key theo BR-90),
+        // nên thử lại cùng key K lúc D 11:00 dùng lockedTimestamp đã chốt và hoàn tất 200.
+        at(D.minusDays(1), LocalTime.of(22, 0, 0));
+        UUID resId = createHourly(deluxeId, D, "10:00", 2); // DELUXE 2h = 300k, cọc 30% = 90k -> hoàn 50% = 45k
+        assertThat(depositPaid(resId)).isEqualByComparingTo("90000");
+
+        String cancelKey = key();
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (failOnce.compareAndSet(true, false)) {
+                throw new RuntimeException("Simulated step-4 failure during hourly cancel");
+            }
+            return inv.callRealMethod();
+        }).when(reservationAdapter).saveWithVersion(argThat(r -> r != null && resId.equals(r.getId())));
+
+        boolean failedAsExpected = false;
+        try {
+            int statusCode = mvc.perform(cancel(resId, cancelKey)).andReturn().getResponse().getStatus();
+            assertThat(statusCode).isGreaterThanOrEqualTo(500);
+            failedAsExpected = true;
+        } catch (jakarta.servlet.ServletException ex) {
+            failedAsExpected = true;
+        }
+        assertThat(failedAsExpected).isTrue();
+        Mockito.reset(reservationAdapter);
+
+        // Tại đúng mốc no-show D 11:00:00 (13h sau lần hủy đầu): scanOnce() phải bỏ qua (trả 0)
+        at(D, LocalTime.of(11, 0, 0));
+        assertThat(noShowScanner.scanOnce()).isZero();
+        assertThat(reservationStatus(resId)).isEqualTo("CONFIRMED");
+
+        // Thử lại hủy cùng key K lúc D 11:00:00 -> 200 (domain dùng lockedTimestamp D-1 22:00), đúng 1 giao dịch hoàn
+        mvc.perform(cancel(resId, cancelKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundAmount").value(45000))
+                .andExpect(jsonPath("$.depositPaid").value(45000));
+        assertThat(reservationStatus(resId)).isEqualTo("CANCELLED");
+        assertThat(depositPaid(resId)).isEqualByComparingTo("45000");
+        assertThat(countTx(resId, "DEPOSIT_REFUND", "SUCCEEDED")).isEqualTo(1);
+
+        // scanOnce() sau đó trả 0
+        assertThat(noShowScanner.scanOnce()).isZero();
+    }
+
+    // ------------------------------------------------------------------ PR32-T13 (R5)
+
+    @Test
+    void pr32T13_pendingCancelBlocksCheckInUntilRetryCompletes() throws Exception {
+        at(D.minusDays(1), LocalTime.of(14, 0, 0)); // H = 24:00:00 -> hoàn 100% (300.000)
+        UUID resId = createNightly(deluxeId, D, D.plusDays(1), null);
+        UUID room201 = roomId("201");
+        mvc.perform(preAssign(resId, room201)).andExpect(status().isOk());
+
+        String cancelKey = key();
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (failOnce.compareAndSet(true, false)) {
+                throw new RuntimeException("Simulated step-4 failure during cancel");
+            }
+            return inv.callRealMethod();
+        }).when(reservationAdapter).saveWithVersion(argThat(r -> r != null && resId.equals(r.getId())));
+
+        boolean failedAsExpected = false;
+        try {
+            int statusCode = mvc.perform(cancel(resId, cancelKey)).andReturn().getResponse().getStatus();
+            assertThat(statusCode).isGreaterThanOrEqualTo(500);
+            failedAsExpected = true;
+        } catch (jakarta.servlet.ServletException ex) {
+            failedAsExpected = true;
+        }
+        assertThat(failedAsExpected).isTrue();
+        Mockito.reset(reservationAdapter);
+
+        // Chuyển đồng hồ vào cửa sổ check-in (D 00:00:00, 10h sau lần hủy đầu -> vẫn trong TTL 24h của BR-90)
+        at(D, LocalTime.of(0, 0, 0));
+        mvc.perform(checkIn(resId, null, key()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_OPERATION_STATE"));
+        assertThat(reservationStatus(resId)).isEqualTo("CONFIRMED");
+        assertThat(roomStatus(room201)).isEqualTo("RESERVED");
+        assertThat(assignedRoom(resId)).isEqualTo(room201);
+
+        // Hủy lại với cùng key K -> 200, hoàn tất hủy và trả phòng về AVAILABLE
+        mvc.perform(cancel(resId, cancelKey))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundAmount").value(300000))
+                .andExpect(jsonPath("$.depositPaid").value(0));
+        assertThat(reservationStatus(resId)).isEqualTo("CANCELLED");
+        assertThat(roomStatus(room201)).isEqualTo("AVAILABLE");
+        assertThat(assignedRoom(resId)).isNull();
+        assertThat(countTx(resId, "DEPOSIT_REFUND", "SUCCEEDED")).isEqualTo(1);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private UUID createNightly(UUID roomTypeId, LocalDate checkIn, LocalDate checkOut, String voucher) throws Exception {

@@ -2,6 +2,7 @@ package com.team12.hms.web.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hms.domain.common.ClockProvider;
+import com.team12.hms.application.service.NoShowScanner;
 import com.team12.hms.infrastructure.domainport.JpaReservationRepositoryAdapter;
 import com.team12.hms.infrastructure.domainport.JpaRoomRepositoryAdapter;
 import org.junit.jupiter.api.AfterEach;
@@ -63,6 +64,7 @@ class ReservationLifecycleConcurrencyIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
+    @Autowired NoShowScanner noShowScanner;
     @MockBean ClockProvider clock;
     @SpyBean JpaRoomRepositoryAdapter roomAdapter;
     @SpyBean JpaReservationRepositoryAdapter reservationAdapter;
@@ -413,6 +415,221 @@ class ReservationLifecycleConcurrencyIntegrationTest {
                     assertThat(roomStatus(room201)).isEqualTo("AVAILABLE");
                     assertThat(jdbc.queryForObject("select assigned_room_id from reservations where reservation_id = ?", UUID.class, resId))
                             .isNull();
+                }
+
+                cleanRound();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ------------------------------------------------------------------ PR32-T10 (R4)
+
+    @Test
+    void pr32T10_concurrentCancelAndNoShowScanner50Rounds() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        ThreadLocal<Instant> perThreadClock = new ThreadLocal<>();
+        AtomicReference<Instant> defaultClock = new AtomicReference<>(BOOK_DAY.atTime(9, 0).atZone(ZONE).toInstant());
+        when(clock.now()).thenAnswer(inv -> {
+            Instant specific = perThreadClock.get();
+            return specific != null ? specific : defaultClock.get();
+        });
+
+        try {
+            Instant cancelInstant = D.plusDays(1).atTime(11, 59, 59).atZone(ZONE).toInstant();
+            Instant scannerInstant = D.plusDays(1).atTime(12, 0, 0).atZone(ZONE).toInstant();
+
+            for (int round = 0; round < ROUNDS; round++) {
+                defaultClock.set(BOOK_DAY.atTime(9, 0).atZone(ZONE).toInstant());
+                UUID resId = createNightly(standardId, D, D.plusDays(1));
+                mvc.perform(post("/reservations/{id}/pre-assign", resId)
+                                .header("Authorization", receptionist)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("roomId", room101.toString()))))
+                        .andExpect(status().isOk());
+
+                CyclicBarrier start = new CyclicBarrier(2);
+                Future<Integer> cancelFuture = pool.submit(() -> {
+                    perThreadClock.set(cancelInstant);
+                    try {
+                        start.await(10, TimeUnit.SECONDS);
+                        return mvc.perform(post("/reservations/{id}/cancel", resId)
+                                        .header("Authorization", receptionist)
+                                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                                .andReturn().getResponse().getStatus();
+                    } finally {
+                        perThreadClock.remove();
+                    }
+                });
+
+                Future<Integer> scanFuture = pool.submit(() -> {
+                    perThreadClock.set(scannerInstant);
+                    try {
+                        start.await(10, TimeUnit.SECONDS);
+                        return noShowScanner.scanOnce();
+                    } finally {
+                        perThreadClock.remove();
+                    }
+                });
+
+                int cancelStatus = cancelFuture.get(20, TimeUnit.SECONDS);
+                int scanned = scanFuture.get(20, TimeUnit.SECONDS);
+
+                assertThat(cancelStatus)
+                        .as("Vòng %d: POST /cancel phải trả 200 hoặc 409, không 500", round)
+                        .isIn(200, 409);
+                assertThat(scanned).as("Vòng %d: scanOnce trả 0 hoặc 1", round).isIn(0, 1);
+
+                String dbStatus = jdbc.queryForObject(
+                        "select status from reservations where reservation_id = ?", String.class, resId);
+                if (cancelStatus == 200) {
+                    assertThat(dbStatus).isEqualTo("CANCELLED");
+                    assertThat(scanned).isZero();
+                } else {
+                    assertThat(dbStatus).isEqualTo("NO_SHOW");
+                    assertThat(scanned).isEqualTo(1);
+                }
+                assertThat(roomStatus(room101)).isEqualTo("AVAILABLE");
+                assertThat(jdbc.queryForObject(
+                        "select assigned_room_id from reservations where reservation_id = ?", UUID.class, resId))
+                        .isNull();
+                Integer refundCount = jdbc.queryForObject(
+                        "select count(*) from payment_transactions where reservation_id = ? and type = 'DEPOSIT_REFUND'",
+                        Integer.class, resId);
+                assertThat(refundCount).isZero();
+
+                cleanRound();
+            }
+        } finally {
+            pool.shutdownNow();
+            at(BOOK_DAY, LocalTime.of(9, 0));
+        }
+    }
+
+    // ------------------------------------------------------------------ PR32-T11 (R5)
+
+    @Test
+    void pr32T11_concurrentCheckInAndUnassignPreAssignedRoom50Rounds() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < ROUNDS; round++) {
+                at(BOOK_DAY, LocalTime.of(9, 0));
+                UUID resId = createNightly(standardId, D, D.plusDays(1));
+                mvc.perform(post("/reservations/{id}/pre-assign", resId)
+                                .header("Authorization", receptionist)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("roomId", room101.toString()))))
+                        .andExpect(status().isOk());
+
+                at(D, LocalTime.of(14, 0));
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<Integer> checkInFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/reservations/{id}/check-in", resId)
+                                    .header("Authorization", receptionist)
+                                    .header("Idempotency-Key", UUID.randomUUID().toString()))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                Future<Integer> unassignFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(delete("/reservations/{id}/pre-assign", resId)
+                                    .header("Authorization", receptionist))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                int checkInStatus = checkInFuture.get(20, TimeUnit.SECONDS);
+                int unassignStatus = unassignFuture.get(20, TimeUnit.SECONDS);
+
+                assertThat(checkInStatus).as("Vòng %d: không có 500 ở check-in", round).isLessThan(500);
+                assertThat(unassignStatus).as("Vòng %d: không có 500 ở unassign", round).isLessThan(500);
+
+                String dbStatus = jdbc.queryForObject(
+                        "select status from reservations where reservation_id = ?", String.class, resId);
+                UUID dbRoom = jdbc.queryForObject(
+                        "select assigned_room_id from reservations where reservation_id = ?", UUID.class, resId);
+
+                if (checkInStatus == 200) {
+                    assertThat(unassignStatus).isEqualTo(409);
+                    assertThat(dbStatus).isEqualTo("CHECKED_IN");
+                    assertThat(dbRoom).isEqualTo(room101);
+                    assertThat(roomStatus(room101)).isEqualTo("OCCUPIED");
+                } else {
+                    assertThat(unassignStatus).isEqualTo(200);
+                    assertThat(checkInStatus).isBetween(400, 499);
+                    assertThat(dbStatus).isEqualTo("CONFIRMED");
+                    assertThat(dbRoom).isNull();
+                    assertThat(roomStatus(room101)).isEqualTo("AVAILABLE");
+                }
+
+                cleanRound();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ------------------------------------------------------------------ PR32-T12 (R5)
+
+    @Test
+    void pr32T12_concurrentCheckInAndCancelWithPreAssignedRoomAt0100DayD50Rounds() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < ROUNDS; round++) {
+                at(BOOK_DAY, LocalTime.of(9, 0));
+                UUID resId = createNightly(standardId, D, D.plusDays(1));
+                mvc.perform(post("/reservations/{id}/pre-assign", resId)
+                                .header("Authorization", receptionist)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("roomId", room101.toString()))))
+                        .andExpect(status().isOk());
+
+                // 01:00 ngày D: trong cửa sổ check-in [00:00, D+1 12:00) và H = 13h -> hoàn 50%
+                at(D, LocalTime.of(1, 0));
+                CyclicBarrier start = new CyclicBarrier(2);
+
+                Future<Integer> checkInFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/reservations/{id}/check-in", resId)
+                                    .header("Authorization", receptionist)
+                                    .header("Idempotency-Key", UUID.randomUUID().toString()))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                Future<Integer> cancelFuture = pool.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/reservations/{id}/cancel", resId)
+                                    .header("Authorization", receptionist)
+                                    .header("Idempotency-Key", UUID.randomUUID().toString()))
+                            .andReturn().getResponse().getStatus();
+                });
+
+                int checkInStatus = checkInFuture.get(20, TimeUnit.SECONDS);
+                int cancelStatus = cancelFuture.get(20, TimeUnit.SECONDS);
+
+                assertThat(List.of(checkInStatus, cancelStatus))
+                        .as("Vòng %d: đúng 1 bên 200 và 1 bên 409, không 500", round)
+                        .containsExactlyInAnyOrder(200, 409);
+
+                String dbStatus = jdbc.queryForObject(
+                        "select status from reservations where reservation_id = ?", String.class, resId);
+                Integer refundCount = jdbc.queryForObject(
+                        "select count(*) from payment_transactions where reservation_id = ? and type = 'DEPOSIT_REFUND' and status = 'SUCCEEDED'",
+                        Integer.class, resId);
+
+                if (cancelStatus == 200) {
+                    assertThat(dbStatus).isEqualTo("CANCELLED");
+                    assertThat(refundCount).isEqualTo(1);
+                    assertThat(roomStatus(room101)).isEqualTo("AVAILABLE");
+                    assertThat(jdbc.queryForObject(
+                            "select assigned_room_id from reservations where reservation_id = ?", UUID.class, resId))
+                            .isNull();
+                } else {
+                    assertThat(dbStatus).isEqualTo("CHECKED_IN");
+                    assertThat(refundCount).isZero();
+                    assertThat(roomStatus(room101)).isEqualTo("OCCUPIED");
                 }
 
                 cleanRound();
