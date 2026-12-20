@@ -1374,9 +1374,49 @@ paths:
         '403': { description: Chỉ MANAGER được sửa }
         '404': { description: Không tìm thấy voucher }
 
-  /reports/revenue:
+  /reports/room-status:
     get:
-      summary: Báo cáo tổng hợp doanh thu theo kỳ T <= 366 ngày [F07 - BR-120..123]
+      summary: Current room status, excluding deleted rooms [BR-120]
+      responses:
+        '200':
+          description: Counts by status and total.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, reserved, occupied, cleaning, outOfService, total]
+                properties:
+                  available: { type: integer, format: int64 }
+                  reserved: { type: integer, format: int64 }
+                  occupied: { type: integer, format: int64 }
+                  cleaning: { type: integer, format: int64 }
+                  outOfService: { type: integer, format: int64 }
+                  total: { type: integer, format: int64 }
+        '403': { description: Insufficient role permissions }
+
+  /reports/today-operations:
+    get:
+      summary: Today operations [BR-124]
+      description: Expected arrivals and departures exclude canceled and no-show reservations; cancellations use the event time in Asia/Ho_Chi_Minh.
+      responses:
+        '200':
+          description: Results use Asia/Ho_Chi_Minh business time.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, expectedCheckIn, expectedCheckOut, cancelledToday]
+                properties:
+                  date: { type: string, format: date }
+                  expectedCheckIn: { type: integer, format: int64 }
+                  expectedCheckOut: { type: integer, format: int64 }
+                  cancelledToday: { type: integer, format: int64 }
+        '403': { description: Insufficient role permissions }
+
+  /reports/bookings:
+    get:
+      summary: Bookings, cancellations and no-shows [BR-121, BR-123]
+      description: Inclusive dates in Asia/Ho_Chi_Minh; cancellation rate is a percentage rounded to one decimal place.
       parameters:
         - name: from
           in: query
@@ -1388,13 +1428,69 @@ paths:
           schema: { type: string, format: date }
       responses:
         '200':
-          description: Thống kê doanh thu, tách riêng dòng tiền hoàn và cọc mất
-        '403':
-          description: Lễ tân và Nhân viên dọn phòng không được xem doanh thu (BR-124)
+          description: Results use Asia/Ho_Chi_Minh business time.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, bookings, cancellations, noShows, cancellationRate, daily]
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  bookings: { type: integer, format: int64 }
+                  cancellations: { type: integer, format: int64 }
+                  noShows: { type: integer, format: int64 }
+                  cancellationRate: { type: number }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, bookings, cancellations, noShows]
+                      properties:
+                        date: { type: string, format: date }
+                        bookings: { type: integer, format: int64 }
+                        cancellations: { type: integer, format: int64 }
+                        noShows: { type: integer, format: int64 }
+        '400': { description: Invalid or missing dates, or period exceeds 366 days inclusive }
+        '403': { description: Insufficient role permissions }
 
-  /reports/today-operations:
+  /reports/revenue:
     get:
-      summary: Bảng phân bổ vận hành hôm nay cho Lễ tân [F07 - BR-124]
+      summary: Revenue, refunds and forfeited deposits [BR-122, BR-123]
+      description: Revenue uses ISSUED invoices by checkout time. Successful refunds and forfeited deposits are separate. occupancyRate is the current occupied-room percentage, not a historical period rate.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
       responses:
         '200':
-          description: Số đơn dự kiến check-in, check-out, và hủy trong ngày
+          description: Results use Asia/Ho_Chi_Minh business time.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, totalRevenue, totalRefunds, totalForfeitedDeposits, occupancyRate, daily]
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  totalRevenue: { type: number }
+                  totalRefunds: { type: number }
+                  totalForfeitedDeposits: { type: number }
+                  occupancyRate: { type: number }
+                  daily:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, revenue, refunds, forfeitedDeposits]
+                      properties:
+                        date: { type: string, format: date }
+                        revenue: { type: number }
+                        refunds: { type: number }
+                        forfeitedDeposits: { type: number }
+        '400': { description: Invalid or missing dates, or period exceeds 366 days inclusive }
+        '403': { description: Insufficient role permissions }
