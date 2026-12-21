@@ -13,13 +13,13 @@ const browser = await chromium.launch();
 const today = '2026-12-21';
 const roomStatus = { available: 4, reserved: 3, occupied: 2, cleaning: 1, outOfService: 1, total: 11 };
 
-async function session(role) {
+async function session(role, dailyRevenue = 0) {
   const page = await browser.newPage({ timezoneId: 'UTC' });
   // 21/12 in Viet Nam is still 20/12 in the browser's timezone.
   await page.clock.setFixedTime(new Date('2026-12-20T17:01:00Z'));
   await page.addInitScript((currentRole) => {
     localStorage.setItem('token', 'test-token');
-    localStorage.setItem('currentUser', JSON.stringify({ id: currentRole, username: 'test', fullName: 'Test', role: currentRole, isActive: true }));
+    localStorage.setItem('currentUser', JSON.stringify({ id: currentRole, username: 'test', fullName: `Test ${currentRole}`, role: currentRole, isActive: true }));
   }, role);
   const calls = [];
   await page.route('**/api/reports/**', async (route) => {
@@ -40,7 +40,7 @@ async function session(role) {
       return route.fulfill({ json: { from, to, ...counts, cancellationRate: empty ? 0 : 28.6, daily: [{ date: from, ...counts }] } });
     }
     assert.ok(url.pathname.endsWith('/revenue'));
-    const money = { revenue: empty ? 0 : 3500000, refunds: empty ? 0 : 200000, forfeitedDeposits: empty ? 0 : 90000 };
+    const money = { revenue: empty ? dailyRevenue : 3500000, refunds: empty ? 0 : 200000, forfeitedDeposits: empty ? 0 : 90000 };
     return route.fulfill({ json: {
       from, to, totalRevenue: money.revenue, totalRefunds: money.refunds, totalForfeitedDeposits: money.forfeitedDeposits,
       occupancyRate: 18.2, daily: [{ date: from, ...money }],
@@ -68,6 +68,9 @@ try {
   await expect(totals.getByText('Tổng doanh thu', { exact: true }).locator('..')).toContainText('3.500.000');
   await expect(totals.getByText('Tiền hoàn', { exact: true }).locator('..')).toContainText('200.000');
   await expect(totals.getByText('Cọc mất', { exact: true }).locator('..')).toContainText('90.000');
+  const occupancy = page.getByRole('region', { name: 'Tình trạng phòng hiện tại' });
+  await expect(occupancy.getByText('Tỷ lệ phòng đang có khách hiện tại').locator('..')).toContainText('18,2%');
+  await expect(page.getByRole('region', { name: 'Tình hình đặt phòng' })).not.toContainText('Tỷ lệ phòng đang có khách hiện tại');
   await expect(page.getByRole('table').getByRole('row').last()).toContainText('21/12/2026');
   assert.equal(calls.filter((c) => c.path.endsWith('/bookings') || c.path.endsWith('/revenue')).length, 2);
   for (const call of calls.filter((c) => c.path.endsWith('/bookings') || c.path.endsWith('/revenue'))) {
@@ -92,19 +95,41 @@ try {
   await expect(page.getByRole('status').filter({ hasText: 'Kỳ đã chọn không có dữ liệu phát sinh' })).toBeVisible();
   await expect(totals.getByText('Tổng doanh thu', { exact: true }).locator('..')).toContainText(/0\s*₫/);
   assert.equal(calls.filter((c) => c.params.from === today && c.params.to === today).length, 2);
+
+  // Re-render after crossing into the next business week. Presets still use the date on mount.
+  await page.clock.setFixedTime(new Date('2026-12-27T17:01:00Z'));
+  await page.getByRole('button', { name: 'Tuần này', exact: true }).click();
+  await expect(page.getByRole('button', { name: '21/12/2026 – 27/12/2026', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Hôm nay', exact: true }).click();
+  await expect(page.getByRole('button', { name: '21/12/2026 – 21/12/2026', exact: true })).toBeVisible();
+  assert.ok(!calls.some((c) => c.params.from === '2026-12-28'));
   await page.close();
 
-  const admin = await session('ADMIN');
-  await admin.page.goto(`${appUrl}/reports`);
-  await expect(admin.page.getByText('Tổng doanh thu', { exact: true })).toBeVisible();
-  assert.ok(admin.calls.some((c) => c.path.endsWith('/revenue')));
-  await admin.page.close();
+  for (const role of ['ADMIN', 'MANAGER']) {
+    const overview = await session(role, 1234567);
+    await overview.page.goto(`${appUrl}/overview`);
+    await expect(overview.page.getByRole('heading', { name: 'Tổng quan', exact: true })).toBeVisible();
+    await expect(overview.page.getByText(`Xin chào, Test ${role}`, { exact: false })).toContainText('21/12/2026');
+    await expect(overview.page.getByText('Tổng số phòng', { exact: true }).locator('..')).toContainText('11');
+    await expect(overview.page.getByText('Dự kiến check-out', { exact: true }).locator('..')).toContainText('6');
+    await expect(overview.page.getByRole('region', { name: 'Doanh thu hôm nay' })).toContainText('1.234.567');
+    assert.deepEqual(overview.calls.map(({ path }) => path).sort(), [
+      '/api/reports/revenue', '/api/reports/room-status', '/api/reports/today-operations',
+    ]);
+    assert.deepEqual(overview.calls.find(({ path }) => path.endsWith('/revenue')).params, { from: today, to: today });
+    if (role === 'ADMIN') {
+      await overview.page.getByRole('link', { name: 'Xem báo cáo theo kỳ' }).click();
+      await expect(overview.page.getByText('Tổng doanh thu', { exact: true })).toBeVisible();
+    }
+    await overview.page.close();
+  }
 
   const reception = await session('RECEPTIONIST');
   await reception.page.goto(`${appUrl}/overview`);
   await expect(reception.page.getByRole('heading', { name: 'Vận hành hôm nay' })).toBeVisible();
   await expect(reception.page.getByText('Dự kiến check-in', { exact: true }).locator('..')).toContainText('8');
   await expect(reception.page.getByText('Đơn hủy hôm nay', { exact: true }).locator('..')).toContainText('2');
+  await expect(reception.page.getByRole('heading', { name: 'Doanh thu hôm nay' })).toHaveCount(0);
   await reception.page.goto(`${appUrl}/reports/shift?from=2020-01-01&to=2020-01-02`);
   await expect(reception.page.getByText('21/12/2026', { exact: false })).toBeVisible();
   await expect(reception.page.getByText('Tổng số phòng', { exact: true }).locator('..')).toContainText('11');
@@ -125,7 +150,7 @@ try {
   assert.deepEqual(housekeeper.calls, []);
   await housekeeper.page.close();
 
-  console.log('PASS FE-10: VN date, 366/367-day bounds, 3 money totals, export, empty period, and role-scoped requests.');
+  console.log('PASS FE-10: VN date, 366/367-day bounds, stable presets, 3 money totals, export, empty period, and overview by role.');
 } finally {
   await browser.close();
   await server.close();

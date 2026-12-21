@@ -3,7 +3,6 @@ import { createBrowserRouter } from 'react-router-dom';
 import { MainLayout } from '../components/layout/MainLayout';
 import { ProtectedRoute } from '../components/guards/ProtectedRoute';
 import { RoleHome } from '../components/guards/RoleHome';
-import { useAuth } from './providers/AuthProvider';
 import { ROUTE_ROLES } from '../utils/rbac';
 
 // F01
@@ -33,12 +32,6 @@ import { ServiceCatalogPage } from '../features/f06-service-housekeeping/pages/S
 import { ExecutiveDashboardPage } from '../features/f07-reports/pages/ExecutiveDashboardPage';
 import { ShiftAllocationBoard } from '../features/f07-reports/pages/ShiftAllocationBoard';
 import { SystemSettingsPage } from '../features/f07-reports/pages/SystemSettingsPage';
-import { OverviewPage } from '../features/overview/pages/OverviewPage';
-
-function OverviewForRole() {
-  const { role } = useAuth();
-  return role === 'RECEPTIONIST' ? <ShiftAllocationBoard /> : <OverviewPage />;
-}
 
 export const router = createBrowserRouter([
   {
@@ -65,7 +58,7 @@ export const router = createBrowserRouter([
         path: 'overview',
         element: (
           <ProtectedRoute allowedRoles={ROUTE_ROLES.overview}>
-            <OverviewForRole />
+            <ShiftAllocationBoard overview />
           </ProtectedRoute>
         ),
       },

@@ -39,7 +39,7 @@ export function ExecutiveDashboardPage() {
   const [preset, setPreset] = useState<PeriodPreset>('WEEK');
   const [customPeriod, setCustomPeriod] = useState<ReportPeriod | null>(null);
   const [page, setPage] = useState(1);
-  const today = businessDateISO();
+  const [today] = useState(businessDateISO);
   const presets = getPresetPeriods(today);
   const period = customPeriod ?? presets[preset];
   const validPeriod = isValidReportPeriod(period);
@@ -153,7 +153,6 @@ export function ExecutiveDashboardPage() {
                   ['Đơn hủy', bookings.cancellations.toLocaleString('vi-VN')],
                   ['No-show', bookings.noShows.toLocaleString('vi-VN')],
                   ['Tỷ lệ hủy', `${bookings.cancellationRate.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`],
-                  ['Tỷ lệ phòng đang có khách hiện tại', `${revenue.occupancyRate.toLocaleString('vi-VN')}%`],
                 ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
               </dl>
             </section>

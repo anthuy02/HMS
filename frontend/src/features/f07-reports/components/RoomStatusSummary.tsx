@@ -11,6 +11,8 @@ const roomStates = [
 ] satisfies [keyof RoomStatusReport, RoomStatus][];
 
 export function RoomStatusSummary({ rooms }: { rooms: RoomStatusReport }) {
+  const occupancy = rooms.total > 0 ? rooms.occupied / rooms.total : 0;
+
   return (
     <section className="hms-report-panel hms-fade-up" aria-labelledby="room-status-heading">
       <h2 id="room-status-heading">Tình trạng phòng hiện tại</h2>
@@ -24,6 +26,10 @@ export function RoomStatusSummary({ rooms }: { rooms: RoomStatusReport }) {
         <div>
           <dt>Tổng số phòng</dt>
           <dd>{rooms.total.toLocaleString('vi-VN')}</dd>
+        </div>
+        <div>
+          <dt>Tỷ lệ phòng đang có khách hiện tại</dt>
+          <dd>{occupancy.toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 1 })}</dd>
         </div>
       </dl>
     </section>
