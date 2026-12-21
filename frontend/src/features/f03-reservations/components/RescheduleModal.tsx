@@ -13,6 +13,7 @@ import {
   RescheduleVoucherMode,
 } from '../../../types/reservation.types';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import { classifyActionFailure, describeKeptFailure } from '../reservationActionOutcome';
 import {
   isPendingReservationActionExpired,
   StoredReservationActionAttempt,
@@ -322,32 +323,25 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
       onClose();
     } catch (err: unknown) {
       const { status, code, message } = extractApiError(err);
+      // Quy tắc chốt ở PR #37: chỉ xóa lần gửi khi có 2xx, hết 24 giờ, hoặc lần gửi đầu gặp lỗi chắc chắn xảy ra
+      // trước bước tiền (xem reservationActionOutcome.ts). Thay cho các nhánh liệt kê từng mã của vòng trước.
+      const decision = classifyActionFailure({ status, code, wasUncertain });
 
-      if (status === 409 && code === 'CONCURRENT_CONFLICT' && wasUncertain) {
-        // R3: Đang thử lại nhận 409 CONCURRENT_CONFLICT -> giữ bản ghi, không đóng modal, nút "Kiểm tra lại"
+      if (decision.keep) {
         setHasUncertainAttempt(true);
-        setRetryMode('in_progress');
+        setRetryMode(decision.retryMode);
         onPendingAction(attemptSnapshot);
-        setApiError(
-          message || 'Yêu cầu đổi lịch trước vẫn đang được xử lý. Vui lòng kiểm tra lại sau ít giây.',
-        );
-      } else if (status === 409 && code === 'ROOM_NOT_AVAILABLE' && wasUncertain) {
-        // Review PR #37 vòng 2: thử lại nhận hết phòng ở bước (1). Theo OPEN-47, tiền chênh lệch có thể đã được xử lý
-        // ở lần gửi trước nên máy chủ không tự hoàn; key mới sẽ bị OPEN-49 chặn. Giữ key, body và bản ghi để thử lại.
-        setHasUncertainAttempt(true);
-        setRetryMode('retry');
-        onPendingAction(attemptSnapshot);
-        setApiError(
-          `${message} Giao dịch tiền của lần đổi lịch trước có thể đã được xử lý nên không tạo yêu cầu mới. `
-            + 'Bấm "Thử lại" khi kỳ mới có phòng trống, hoặc báo Quản lý đối soát.',
-        );
-        notify({
-          title: 'Đổi lịch chưa hoàn tất',
-          message,
-          type: 'error',
-        });
+        const keptMessage = describeKeptFailure(decision, status, message, 'đổi lịch');
+        setApiError(keptMessage);
+        if (decision.reason !== 'in_progress') {
+          notify({
+            title: 'Đổi lịch chưa hoàn tất',
+            message: keptMessage,
+            type: 'error',
+          });
+        }
       } else if (status === 409) {
-        // Lần gửi đầu nhận 409 bất kể code, hoặc thử lại nhận 409 khác CONCURRENT_CONFLICT / ROOM_NOT_AVAILABLE
+        // Lần gửi đầu nhận 409 xảy ra trước bước tiền (INVALID_OPERATION_STATE, ROOM_NOT_AVAILABLE)
         onPendingActionResolved(reservation.id);
         setHasUncertainAttempt(false);
         setRetryMode('none');
@@ -360,19 +354,8 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
           message,
           type: 'error',
         });
-      } else if (status === undefined || status >= 500) {
-        // Lỗi mạng, timeout, 5xx -> giữ bản ghi và hiện nút "Thử lại"
-        setHasUncertainAttempt(true);
-        setRetryMode('retry');
-        onPendingAction(attemptSnapshot);
-        setApiError(message);
-        notify({
-          title: 'Lỗi đổi lịch đặt phòng',
-          message,
-          type: 'error',
-        });
       } else {
-        // 400, 404, 422 (kể cả IDEMPOTENCY_PAYLOAD_MISMATCH) -> xóa bản ghi, sinh key mới
+        // Lần gửi đầu nhận 400, 403, 404, 422 kiểm dữ liệu (trước bước tiền) -> xóa bản ghi, sinh key mới
         onPendingActionResolved(reservation.id);
         setHasUncertainAttempt(false);
         setRetryMode('none');

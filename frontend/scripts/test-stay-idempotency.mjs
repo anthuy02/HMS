@@ -1545,6 +1545,13 @@ try {
         };
         const reply = (json, status = 200) => route.fulfill({ status, headers, json });
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        if (pathname.endsWith('/auth/login') && request.method() === 'POST') {
+          // Đăng nhập lại cùng tài khoản sau 401 (RA-16, RA-17).
+          return reply({
+            token: 'test-token-relogin',
+            user: { id: 'receptionist', username: 'letan01', fullName: 'Lễ tân', role: 'RECEPTIONIST', active: true },
+          });
+        }
         if (pathname.endsWith('/rooms')) return reply([]);
         if (pathname.endsWith('/room-types')) {
           return reply([{ id: 'rt-standard', name: 'Standard', baseNightlyRate: 600000, maxCapacity: 2 }]);
@@ -1813,21 +1820,23 @@ try {
             },
           }),
       verify: async ({ page, requests, openRowAction }) => {
+        // Quy tắc chốt ở PR #37: 409 CONCURRENT_CONFLICT ngay lần đầu vẫn giữ key (lỗi khóa lạc quan ở bước lưu có thể
+        // xảy ra sau khi đã ghi giao dịch tiền), modal không đóng, "Kiểm tra lại" gửi cùng key.
         await openRowAction('RA05', 'Hủy đơn');
-        let dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA05/ });
+        const dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA05/ });
         await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
-        await expect(dialog).toBeHidden();
-        const storedAfter409 = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
-        assert.equal(storedAfter409, null);
+        await expect(dialog.getByRole('button', { name: 'Kiểm tra lại' })).toBeVisible();
+        const storedAfter409 = JSON.parse(await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY) || '[]');
+        assert.equal(storedAfter409.length, 1);
+        assert.equal(storedAfter409[0].key, requests.cancel[0].key);
 
-        await openRowAction('RA05', 'Hủy đơn');
-        dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA05/ });
-        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await dialog.getByRole('button', { name: 'Kiểm tra lại' }).click();
         await expect(dialog).toBeHidden();
 
         assert.equal(requests.cancel.length, 2);
-        assert.notEqual(requests.cancel[0].key, requests.cancel[1].key);
-        return `2 cancel requests, keys=${requests.cancel[0].key} -> ${requests.cancel[1].key}`;
+        assert.equal(requests.cancel[0].key, requests.cancel[1].key);
+        assert.equal(await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY), null);
+        return `2 cancel requests, same key=${requests.cancel[0].key}`;
       },
     });
 
@@ -1901,21 +1910,24 @@ try {
         await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
         await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
 
+        // Quy tắc chốt ở PR #37 (đổi kỳ vọng RA-07): thử lại nhận 409 INVALID_OPERATION_STATE vẫn giữ key, body, savedAt.
         await dialog.getByRole('button', { name: 'Thử lại' }).click();
-        await expect(dialog).toBeHidden();
-        await expect(page.getByText(/Đơn đang có giao dịch tiền chưa hoàn tất/)).toBeVisible();
-        const storedAfter409 = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
-        assert.equal(storedAfter409, null);
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toContainText('Đơn đang có giao dịch tiền chưa hoàn tất');
+        await expect(dialog).toContainText(/đối soát/);
+        const storedAfter409 = JSON.parse(await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY) || '[]');
+        assert.equal(storedAfter409.length, 1);
+        assert.equal(storedAfter409[0].key, requests.cancel[0].key);
+        await dialog.getByRole('button', { name: 'Giữ đơn' }).click();
 
         await openRowAction('RA07', 'Hủy đơn');
         dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA07/ });
-        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
         await expect(dialog).toBeHidden();
 
         assert.equal(requests.cancel.length, 3);
-        assert.equal(requests.cancel[0].key, requests.cancel[1].key);
-        assert.notEqual(requests.cancel[1].key, requests.cancel[2].key);
-        return `3 cancel requests, keys=${requests.cancel[0].key} -> ${requests.cancel[2].key}`;
+        assert.equal(new Set(requests.cancel.map((r) => r.key)).size, 1, 'All three cancel requests must share the key');
+        return `3 cancel requests, same key=${requests.cancel[0].key}`;
       },
     });
 
@@ -2174,6 +2186,209 @@ try {
         return `2 cancel requests across F5, key=${requests.cancel[0].key}`;
       },
     });
+
+    // =========================================================================
+    // RA-T1..T4 (quy tắc chốt với An Thùy ở PR #37): bảng phân loại phản hồi lỗi × {lần gửi đầu, thử lại}
+    // cho hủy và đổi lịch. Thử lại: mọi lỗi đều giữ key, body, savedAt. Lần đầu: chỉ xóa khi hợp đồng BE xác định
+    // lỗi xảy ra trước bước tiền. 401 kiểm riêng ở RA-16, RA-17 vì nó đưa về trang đăng nhập.
+    // =========================================================================
+    const RA_TABLE_RESPONSES = [
+      { label: '400', status: 400, code: 'INVALID_REQUEST_BODY', firstKeeps: false },
+      { label: '403', status: 403, code: 'FORBIDDEN_ACTION', firstKeeps: false },
+      { label: '404', status: 404, code: 'ENTITY_NOT_FOUND', firstKeeps: false },
+      { label: '409 INVALID_OPERATION_STATE', status: 409, code: 'INVALID_OPERATION_STATE', firstKeeps: false },
+      { label: '409 ROOM_NOT_AVAILABLE', status: 409, code: 'ROOM_NOT_AVAILABLE', firstKeeps: false },
+      { label: '409 thiếu code', status: 409, firstKeeps: true },
+      { label: '409 CONCURRENT_CONFLICT', status: 409, code: 'CONCURRENT_CONFLICT', firstKeeps: true },
+      { label: '409 DUPLICATE_ENTITY', status: 409, code: 'DUPLICATE_ENTITY', firstKeeps: true },
+      { label: '422 INVALID_VOUCHER', status: 422, code: 'INVALID_VOUCHER', firstKeeps: false },
+      { label: '422 IDEMPOTENCY_PAYLOAD_MISMATCH', status: 422, code: 'IDEMPOTENCY_PAYLOAD_MISMATCH', firstKeeps: false },
+      { label: '422 INVALID_PAYMENT_AMOUNT', status: 422, code: 'INVALID_PAYMENT_AMOUNT', firstKeeps: true },
+      { label: '422 thiếu code', status: 422, firstKeeps: true },
+      { label: '500', status: 500, firstKeeps: true },
+      { label: 'mất mạng', abort: true, firstKeeps: true },
+    ];
+
+    const raSuccessJson = (action, id, resCode) => (action === 'cancel'
+      ? { reservationId: id, status: 'CANCELLED', refundAmount: 360000, depositPaid: 0, depositForfeited: false, cancelledAt: '2026-12-21T04:00:00Z' }
+      : {
+          id, reservationCode: resCode, bookingType: 'NIGHTLY', roomTypeId: 'rt-standard', roomTypeName: 'Standard',
+          guestName: 'Nguyễn Văn Khách', guestPhone: '0901234567', checkInDate: '2027-06-15', checkOutDate: '2027-06-17',
+          status: 'CONFIRMED', depositRequired: 360000, depositPaid: 360000, assignedRoomId: null,
+        });
+    const raLabels = (action) => (action === 'cancel'
+      ? { rowButton: 'Hủy đơn', confirm: 'Xác nhận Hủy phòng', close: 'Giữ đơn', dialog: (c) => new RegExp(`Xác Nhận Hủy Đơn ${c}`) }
+      : { rowButton: 'Đổi lịch', confirm: 'Xác nhận đổi lịch', close: 'Hủy', dialog: (c) => new RegExp(`Đổi lịch đặt phòng - ${c}`) });
+    const readRaStored = async (page, id) => {
+      const list = JSON.parse(await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY) || '[]');
+      return list.find((item) => item.reservationId === id) ?? null;
+    };
+
+    for (const [tableCode, action, phase, prefix] of [
+      ['RA-T1', 'cancel', 'first', 'CF'],
+      ['RA-T2', 'cancel', 'retry', 'CR'],
+      ['RA-T3', 'reschedule', 'first', 'SF'],
+      ['RA-T4', 'reschedule', 'retry', 'SR'],
+    ]) {
+      const rows = RA_TABLE_RESPONSES.map((resp, i) => ({
+        ...resp,
+        id: `${prefix.toLowerCase()}-${i + 1}`,
+        resCode: `${prefix}${String(i + 1).padStart(2, '0')}`,
+      }));
+      const errorAt = phase === 'first' ? 1 : 2;
+      const counts = new Map();
+      const outcome = (targetId) => {
+        const n = (counts.get(targetId) ?? 0) + 1;
+        counts.set(targetId, n);
+        const row = rows.find((r) => r.id === targetId);
+        if (phase === 'retry' && n === 1) return { status: 502, json: { code: 'PAYMENT_GATEWAY_FAILED', message: 'Cổng thanh toán lỗi.' } };
+        if (n === errorAt) {
+          if (row.abort) return { abort: true };
+          const message = `Lỗi bảng ${row.label}.`;
+          return { status: row.status, json: row.code ? { code: row.code, message } : { message } };
+        }
+        return { status: 200, json: raSuccessJson(action, row.id, row.resCode) };
+      };
+
+      await runReservationActionScenario(tableCode, {
+        reservations: rows.map((r) => ({ id: r.id, reservationCode: r.resCode })),
+        onCancel: action === 'cancel' ? (_n, targetId) => outcome(targetId) : undefined,
+        onReschedule: action === 'reschedule' ? (_n, targetId) => outcome(targetId) : undefined,
+        verify: async ({ page, requests }) => {
+          const labels = raLabels(action);
+          const search = page.getByPlaceholder('Tìm kiếm mã, khách hàng...');
+          const sentFor = (id) => requests[action].filter((r) => r.reservationId === id);
+          const openRow = async (resCode) => {
+            await search.fill(resCode);
+            const row = page.locator('tbody tr').filter({ hasText: resCode });
+            await expect(row).toBeVisible();
+            await row.getByRole('button', { name: labels.rowButton, exact: true }).click();
+            const dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+            await expect(dialog).toBeVisible();
+            return dialog;
+          };
+          const closeIfOpen = async (dialog) => {
+            if (await dialog.isVisible()) {
+              await dialog.getByRole('button', { name: labels.close, exact: true }).click();
+              await expect(dialog).toBeHidden();
+            }
+          };
+          // Phản hồi đã xử lý xong khi modal đóng, hoặc nút chính có lại tên và bấm được (Button đang gửi thì bị khóa, mất chữ).
+          const actionButtonName = new RegExp(`^(Thử lại|Kiểm tra lại|${labels.confirm})$`);
+          const waitSettled = async (dialog) => {
+            await expect.poll(async () => {
+              if (!(await dialog.isVisible())) return true;
+              const button = dialog.getByRole('button', { name: actionButtonName });
+              return (await button.count()) > 0 && (await button.first().isEnabled());
+            }).toBe(true);
+          };
+
+          const mismatches = [];
+          for (const row of rows) {
+            const expectKeep = phase === 'retry' ? true : row.firstKeeps;
+            let dialog = await openRow(row.resCode);
+            await dialog.getByRole('button', { name: labels.confirm }).click();
+            let savedAtBefore = null;
+            if (phase === 'retry') {
+              await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+              savedAtBefore = (await readRaStored(page, row.id))?.savedAt ?? null;
+              await dialog.getByRole('button', { name: 'Thử lại' }).click();
+            }
+            await expect.poll(() => sentFor(row.id).length).toBe(errorAt);
+            await waitSettled(dialog);
+
+            const stored = await readRaStored(page, row.id);
+            const first = sentFor(row.id)[0];
+            if ((stored !== null) !== expectKeep) {
+              mismatches.push(`${row.label}: cần ${expectKeep ? 'giữ' : 'xóa'} nhưng đã ${stored ? 'giữ' : 'xóa'}`);
+              await closeIfOpen(dialog);
+              continue;
+            }
+            if (stored) {
+              if (stored.key !== first.key) mismatches.push(`${row.label}: key đổi`);
+              if (savedAtBefore !== null && stored.savedAt !== savedAtBefore) mismatches.push(`${row.label}: savedAt đổi`);
+              if (action === 'reschedule' && JSON.stringify(stored.body) !== first.rawBody) mismatches.push(`${row.label}: body đổi`);
+              // Đóng, mở lại rồi gửi tiếp: phải dùng đúng key và body cũ, nhận 200 thì xóa bản ghi.
+              await closeIfOpen(dialog);
+              dialog = await openRow(row.resCode);
+              await dialog.getByRole('button', { name: /^(Thử lại|Kiểm tra lại)$/ }).click();
+              await expect(dialog).toBeHidden();
+              const all = sentFor(row.id);
+              if (new Set(all.map((r) => r.key)).size !== 1) mismatches.push(`${row.label}: lần gửi tiếp dùng key khác`);
+              if (new Set(all.map((r) => r.rawBody)).size !== 1) mismatches.push(`${row.label}: lần gửi tiếp dùng body khác`);
+              if (await readRaStored(page, row.id)) mismatches.push(`${row.label}: 200 nhưng chưa xóa bản ghi`);
+            } else {
+              // Lỗi trước bước tiền ở lần đầu: lần gửi kế tiếp dùng key mới.
+              await closeIfOpen(dialog);
+              dialog = await openRow(row.resCode);
+              await dialog.getByRole('button', { name: labels.confirm }).click();
+              await expect(dialog).toBeHidden();
+              const all = sentFor(row.id);
+              if (all.length !== 2 || all[0].key === all[1].key) mismatches.push(`${row.label}: lần gửi sau không dùng key mới`);
+            }
+          }
+          if (mismatches.length > 0) {
+            throw new Error(`${tableCode} (${action}, ${phase}) sai ${mismatches.length} ô: ${mismatches.join('; ')}`);
+          }
+          return `${rows.length} phản hồi, ${action}, ${phase === 'first' ? 'lần gửi đầu' : 'thử lại sau 502'}`;
+        },
+      });
+    }
+
+    // RA-16 (đổi lịch: 502 -> Thử lại -> 401 -> đăng nhập lại -> 200) và RA-17 (hủy: 401 ngay lần đầu -> đăng nhập lại
+    // -> 200). Key, body và savedAt phải giữ nguyên qua trang đăng nhập.
+    for (const [code, action, phase] of [['RA-16', 'reschedule', 'retry'], ['RA-17', 'cancel', 'first']]) {
+      const id = code.toLowerCase();
+      const resCode = code.replace('-', '');
+      let n = 0;
+      const outcome = () => {
+        n += 1;
+        if (phase === 'retry' && n === 1) return { status: 502, json: { code: 'PAYMENT_GATEWAY_FAILED', message: 'Cổng thanh toán lỗi.' } };
+        if ((phase === 'retry' && n === 2) || (phase === 'first' && n === 1)) {
+          return { status: 401, json: { code: 'UNAUTHORIZED', message: 'Phiên đăng nhập đã hết hạn.' } };
+        }
+        return { status: 200, json: raSuccessJson(action, id, resCode) };
+      };
+      await runReservationActionScenario(code, {
+        reservations: [{ id, reservationCode: resCode }],
+        onCancel: action === 'cancel' ? () => outcome() : undefined,
+        onReschedule: action === 'reschedule' ? () => outcome() : undefined,
+        verify: async ({ page, requests, openRowAction }) => {
+          const labels = raLabels(action);
+          await openRowAction(resCode, labels.rowButton);
+          let dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: labels.confirm }).click();
+          let savedAtBefore = null;
+          if (phase === 'retry') {
+            await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+            savedAtBefore = (await readRaStored(page, id))?.savedAt ?? null;
+            await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          }
+          await page.waitForURL(/\/login/);
+          const stored = await readRaStored(page, id);
+          assert.ok(stored, '401 must keep the pending attempt');
+          assert.equal(stored.key, requests[action][0].key);
+          if (savedAtBefore !== null) assert.equal(stored.savedAt, savedAtBefore);
+          if (action === 'reschedule') assert.equal(JSON.stringify(stored.body), requests[action][0].rawBody);
+
+          await page.locator('input[name="username"]').fill('letan01');
+          await page.locator('input[type="password"]').fill('Hotel@2026');
+          await page.locator('button[type="submit"]').click();
+          await page.waitForURL(/\/reservations/);
+          await openRowAction(resCode, labels.rowButton);
+          dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          await expect(dialog).toBeHidden();
+
+          const all = requests[action];
+          assert.equal(all.length, phase === 'retry' ? 3 : 2);
+          assert.equal(new Set(all.map((r) => r.key)).size, 1, 'All requests must share the key across re-login');
+          assert.equal(new Set(all.map((r) => r.rawBody)).size, 1, 'All requests must share the body across re-login');
+          assert.equal(await readRaStored(page, id), null);
+          return `${all.length} ${action} requests across re-login, key=${all[0].key}`;
+        },
+      });
+    }
   } else for (const type of ['check-in', 'check-out']) {
     await page.evaluate((value) => { window.stayTestCalls = []; window.renderStayTest(value, 'A'); }, type);
     const firstButton = type === 'check-in'

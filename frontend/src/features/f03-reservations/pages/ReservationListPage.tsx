@@ -17,6 +17,7 @@ import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { exportToExcel } from '../../../utils/exportExcel';
+import { classifyActionFailure, describeKeptFailure } from '../reservationActionOutcome';
 import {
   isPendingReservationActionExpired,
   pendingReservationActionStorage,
@@ -289,17 +290,21 @@ export const ReservationListPage: React.FC = () => {
       });
     } catch (err: unknown) {
       const { status, code, message } = extractApiError(err, 'Không thể hủy đơn đặt phòng.');
+      // Quy tắc chốt ở PR #37: chỉ xóa lần gửi khi có 2xx, hết 24 giờ, hoặc lần gửi đầu gặp lỗi chắc chắn xảy ra
+      // trước bước tiền (xem reservationActionOutcome.ts).
+      const decision = classifyActionFailure({ status, code, wasUncertain });
 
-      if (status === 409 && code === 'CONCURRENT_CONFLICT' && wasUncertain) {
-        // R3: Đang thử lại nhận 409 CONCURRENT_CONFLICT -> giữ bản ghi, không đóng modal, nút "Kiểm tra lại"
-        setCancelHasUncertain(true);
-        setCancelRetryMode('in_progress');
+      if (decision.keep) {
         rememberPendingAction(attemptSnapshot);
-        setCancelError(
-          message || 'Yêu cầu hủy trước vẫn đang được xử lý. Vui lòng kiểm tra lại sau ít giây.',
-        );
+        setCancelHasUncertain(true);
+        setCancelRetryMode(decision.retryMode);
+        const keptMessage = describeKeptFailure(decision, status, message, 'hủy');
+        setCancelError(keptMessage);
+        if (decision.reason !== 'in_progress') {
+          notify({ title: 'Lỗi khi hủy đơn', message: keptMessage, type: 'error' });
+        }
       } else if (status === 409) {
-        // Lần gửi đầu nhận 409 bất kể code, hoặc thử lại nhận 409 khác CONCURRENT_CONFLICT
+        // Lần gửi đầu nhận 409 xảy ra trước bước tiền (INVALID_OPERATION_STATE, ROOM_NOT_AVAILABLE)
         clearPendingAction(cancelRes.id);
         cancelAttemptRef.current = null;
         setCancelHasUncertain(false);
@@ -309,15 +314,8 @@ export const ReservationListPage: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: ['rooms'] });
         setCancelRes(null);
         setCancelError(null);
-      } else if (status === undefined || status >= 500) {
-        // Lỗi mạng, timeout, 5xx -> giữ bản ghi, hiện nút "Thử lại"
-        setCancelHasUncertain(true);
-        setCancelRetryMode('retry');
-        rememberPendingAction(attemptSnapshot);
-        setCancelError(message);
-        notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
       } else {
-        // 400, 404, 422 -> xóa bản ghi, sinh key mới
+        // Lần gửi đầu nhận 400, 403, 404, 422 kiểm dữ liệu (trước bước tiền) -> xóa bản ghi, sinh key mới
         clearPendingAction(cancelRes.id);
         cancelAttemptRef.current = {
           reservationId: cancelRes.id,
