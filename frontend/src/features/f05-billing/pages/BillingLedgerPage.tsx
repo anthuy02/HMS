@@ -1,16 +1,17 @@
-import { useMockApi } from '../../../api/config';
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { Eye, Printer } from 'lucide-react';
 import { renderQueryState } from '../../../components/common/queryState';
 import { billingService } from '../../../api/services/billing.service';
 import { Invoice } from '../../../types/billing.types';
 import { InvoicePrintView } from '../components/InvoicePrintView';
-import { PaymentModal } from '../components/PaymentModal';
-import { Modal, ModalSection } from '../../../components/common/Modal';
-import { SearchInput, LuxurySelect, LuxuryInput } from '../../../components/common/FormControls';
-import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
+import {
+  formatDateTimeVNUtc7,
+  formatVnd,
+  getSettlementBranch,
+} from '../components/InvoiceBreakdownTable';
+import { SearchInput, LuxurySelect } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
 import { DataTable } from '../../../components/common/DataTable';
 import type { Column } from '../../../components/common/DataTable';
@@ -18,310 +19,52 @@ import { PageHeader } from '../../../components/common/PageHeader';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { exportToExcel } from '../../../utils/exportExcel';
 
-type LedgerInvoice = Invoice & { roomTypeLabel?: string; stayDurationLabel?: string; displayStatus?: string };
-
-// Figma Seed Invoices (node 39-1820)
-const FIGMA_DEFAULT_INVOICES: LedgerInvoice[] = [
-  {
-    id: 'inv-123',
-    invoiceNumber: 'HD00123',
-    reservationId: 'res-123',
-    roomNumber: '101',
-    roomTypeLabel: 'Standard',
-    guestName: 'Nguyễn Văn A',
-    bookingType: 'NIGHTLY',
-    checkInDate: '2026-10-28',
-    checkOutDate: '2026-10-31',
-    stayDurationLabel: '3 đêm',
-    items: [{ id: '1', description: 'Tiền phòng Standard (3 đêm)', quantity: 3, unitPrice: 1000000, total: 3000000, type: 'ROOM' }],
-    roomCharge: 3000000,
-    holidaySurcharge: 0,
-    earlyCheckInSurcharge: 0,
-    lateCheckOutSurcharge: 0,
-    extraAdultSurcharge: 0,
-    extraChildSurcharge: 0,
-    discount: 0,
-    serviceFeeBase: 3000000,
-    serviceFee: 150000,
-    extraServicesTotal: 0,
-    taxableAmount: 3150000,
-    vatAmount: 97000,
-    totalAmount: 3247000,
-    depositPaid: 3247000,
-    amountDue: 0,
-    status: 'ISSUED',
-    displayStatus: 'Đã thanh toán',
-    payments: [],
-    createdAt: '2026-10-28T09:00:00Z',
-  },
-  {
-    id: 'inv-122',
-    invoiceNumber: 'HD00122',
-    reservationId: 'res-122',
-    roomNumber: '205',
-    roomTypeLabel: 'Deluxe',
-    guestName: 'Trần Thị B',
-    bookingType: 'NIGHTLY',
-    checkInDate: '2026-10-28',
-    checkOutDate: '2026-10-30',
-    stayDurationLabel: '2 đêm',
-    items: [{ id: '1', description: 'Tiền phòng Deluxe (2 đêm)', quantity: 2, unitPrice: 1000000, total: 2000000, type: 'ROOM' }],
-    roomCharge: 2000000,
-    holidaySurcharge: 0,
-    earlyCheckInSurcharge: 0,
-    lateCheckOutSurcharge: 0,
-    extraAdultSurcharge: 0,
-    extraChildSurcharge: 0,
-    discount: 0,
-    serviceFeeBase: 2000000,
-    serviceFee: 100000,
-    extraServicesTotal: 0,
-    taxableAmount: 2100000,
-    vatAmount: 50000,
-    totalAmount: 2150000,
-    depositPaid: 600000,
-    amountDue: 1550000,
-    status: 'DRAFT',
-    displayStatus: 'Chờ quyết toán',
-    payments: [],
-    createdAt: '2026-10-28T10:30:00Z',
-  },
-  {
-    id: 'inv-121',
-    invoiceNumber: 'HD00121',
-    reservationId: 'res-121',
-    roomNumber: '302',
-    roomTypeLabel: 'Suite',
-    guestName: 'Lê Minh C',
-    bookingType: 'HOURLY',
-    checkInDate: '2026-10-27',
-    checkOutDate: '2026-10-27',
-    stayDurationLabel: 'Theo giờ',
-    items: [{ id: '1', description: 'Thuê phòng Suite theo giờ (5h)', quantity: 1, unitPrice: 4000000, total: 4000000, type: 'ROOM' }],
-    roomCharge: 4000000,
-    holidaySurcharge: 0,
-    earlyCheckInSurcharge: 0,
-    lateCheckOutSurcharge: 0,
-    extraAdultSurcharge: 0,
-    extraChildSurcharge: 0,
-    discount: 0,
-    serviceFeeBase: 4000000,
-    serviceFee: 200000,
-    extraServicesTotal: 0,
-    taxableAmount: 4200000,
-    vatAmount: 300000,
-    totalAmount: 4500000,
-    depositPaid: 4500000,
-    amountDue: 0,
-    status: 'ISSUED',
-    displayStatus: 'Đã thanh toán',
-    payments: [],
-    createdAt: '2026-10-27T14:00:00Z',
-  },
-  {
-    id: 'inv-120',
-    invoiceNumber: 'HD00120',
-    reservationId: 'res-120',
-    roomNumber: '118',
-    roomTypeLabel: 'Standard',
-    guestName: 'Phạm Thị D',
-    bookingType: 'NIGHTLY',
-    checkInDate: '2026-10-27',
-    checkOutDate: '2026-10-28',
-    stayDurationLabel: '1 đêm',
-    items: [{ id: '1', description: 'Tiền phòng Standard (1 đêm)', quantity: 1, unitPrice: 1350000, total: 1350000, type: 'ROOM' }],
-    roomCharge: 1350000,
-    holidaySurcharge: 0,
-    earlyCheckInSurcharge: 0,
-    lateCheckOutSurcharge: 0,
-    extraAdultSurcharge: 0,
-    extraChildSurcharge: 0,
-    discount: 0,
-    serviceFeeBase: 1350000,
-    serviceFee: 67500,
-    extraServicesTotal: 0,
-    taxableAmount: 1417500,
-    vatAmount: 82500,
-    totalAmount: 1500000,
-    depositPaid: 1500000,
-    amountDue: 0,
-    status: 'ISSUED',
-    displayStatus: 'Đã thanh toán',
-    payments: [],
-    createdAt: '2026-10-27T16:20:00Z',
-  },
-  {
-    id: 'inv-119',
-    invoiceNumber: 'HD00119',
-    reservationId: 'res-119',
-    roomNumber: '201',
-    roomTypeLabel: 'Deluxe',
-    guestName: 'Hoàng Anh E',
-    bookingType: 'NIGHTLY',
-    checkInDate: '2026-10-26',
-    checkOutDate: '2026-10-28',
-    stayDurationLabel: '2 đêm',
-    items: [{ id: '1', description: 'Tiền phòng Deluxe (2 đêm - Hủy phòng)', quantity: 2, unitPrice: 1500000, total: 3000000, type: 'ROOM' }],
-    roomCharge: 3000000,
-    holidaySurcharge: 0,
-    earlyCheckInSurcharge: 0,
-    lateCheckOutSurcharge: 0,
-    extraAdultSurcharge: 0,
-    extraChildSurcharge: 0,
-    discount: 0,
-    serviceFeeBase: 3000000,
-    serviceFee: 0,
-    extraServicesTotal: 0,
-    taxableAmount: 3000000,
-    vatAmount: 0,
-    totalAmount: 3000000,
-    depositPaid: 0,
-    amountDue: 0,
-    status: 'DRAFT',
-    displayStatus: 'Đã hủy',
-    payments: [],
-    createdAt: '2026-10-26T11:00:00Z',
-  },
-  {
-    id: 'inv-118',
-    invoiceNumber: 'HD00118',
-    reservationId: 'res-118',
-    roomNumber: '303',
-    roomTypeLabel: 'Suite',
-    guestName: 'Mai Phương F',
-    bookingType: 'NIGHTLY',
-    checkInDate: '2026-10-25',
-    checkOutDate: '2026-10-28',
-    stayDurationLabel: '3 đêm',
-    items: [{ id: '1', description: 'Tiền phòng Suite (3 đêm)', quantity: 3, unitPrice: 900000, total: 2700000, type: 'ROOM' }],
-    roomCharge: 2700000,
-    holidaySurcharge: 0,
-    earlyCheckInSurcharge: 0,
-    lateCheckOutSurcharge: 0,
-    extraAdultSurcharge: 0,
-    extraChildSurcharge: 0,
-    discount: 0,
-    serviceFeeBase: 2700000,
-    serviceFee: 135000,
-    extraServicesTotal: 0,
-    taxableAmount: 2835000,
-    vatAmount: 15000,
-    totalAmount: 2850000,
-    depositPaid: 2850000,
-    amountDue: 0,
-    status: 'ISSUED',
-    displayStatus: 'Đã thanh toán',
-    payments: [],
-    createdAt: '2026-10-25T15:45:00Z',
-  },
-];
-
 export const BillingLedgerPage: React.FC = () => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { notify } = useNotification();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('ALL');
-  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedBranch, setSelectedBranch] = useState<'ALL' | 'COLLECT' | 'EVEN' | 'REFUND'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-
-  // Modals
   const [printingInvoice, setPrintingInvoice] = useState<Invoice | null>(null);
-  const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
-  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
-  const [editDiscountPercent, setEditDiscountPercent] = useState<number>(0);
-  const [initialDiscountPercent, setInitialDiscountPercent] = useState<number>(0);
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; openUp: boolean }>({ top: 0, left: 0, openUp: false });
-  const menuPopoverRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!activeMenuId) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (menuPopoverRef.current && !menuPopoverRef.current.contains(e.target as Node)) {
-        setActiveMenuId(null);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveMenuId(null);
-    };
-    const handleClose = () => setActiveMenuId(null);
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleKey);
-    window.addEventListener('scroll', handleClose, true);
-    window.addEventListener('resize', handleClose);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('scroll', handleClose, true);
-      window.removeEventListener('resize', handleClose);
-    };
-  }, [activeMenuId]);
 
   const invoicesQuery = useQuery({
     queryKey: ['invoices'],
     queryFn: billingService.getInvoices,
   });
-  const { data: dbInvoices = [] } = invoicesQuery;
+  const { data: invoices = [] } = invoicesQuery;
 
-  // Merge DB and Figma default invoices
-  const allInvoices = useMemo<LedgerInvoice[]>(() => {
-    if (!useMockApi) return dbInvoices;
-    if (dbInvoices.length > 0) {
-      const merged: LedgerInvoice[] = [...dbInvoices];
-      // ensure we have standard figma invoices if not in DB
-      for (const fig of FIGMA_DEFAULT_INVOICES) {
-        if (!merged.some((inv) => inv.id === fig.id || inv.invoiceNumber === fig.invoiceNumber)) {
-          merged.push(fig);
-        }
-      }
-      return merged;
-    }
-    return FIGMA_DEFAULT_INVOICES;
-  }, [dbInvoices]);
-
-  // Filtered
   const filteredInvoices = useMemo(() => {
-    return allInvoices.filter((inv) => {
-      const q = searchTerm.toLowerCase().trim();
+    const q = searchTerm.toLowerCase().trim();
+    return invoices.filter((inv) => {
       const matchSearch =
         !q ||
         inv.invoiceNumber.toLowerCase().includes(q) ||
+        (inv.reservationCode || '').toLowerCase().includes(q) ||
         inv.guestName.toLowerCase().includes(q) ||
         inv.roomNumber.toLowerCase().includes(q);
 
-      const statusLabel =
-        inv.displayStatus || (inv.status === 'ISSUED' ? 'Đã thanh toán' : 'Chờ quyết toán');
+      const branch = getSettlementBranch(inv.amountDue);
+      const matchBranch = selectedBranch === 'ALL' || branch.kind === selectedBranch;
 
-      const matchStatus =
-        selectedStatus === 'ALL' ||
-        (selectedStatus === 'PAID' && statusLabel === 'Đã thanh toán') ||
-        (selectedStatus === 'PENDING' && statusLabel === 'Chờ quyết toán') ||
-        (selectedStatus === 'CANCELLED' && statusLabel === 'Đã hủy');
-
-      const matchDate =
-        !selectedDate ||
-        inv.checkInDate === selectedDate ||
-        inv.checkOutDate === selectedDate;
-
-      return matchSearch && matchStatus && matchDate;
+      return matchSearch && matchBranch;
     });
-  }, [allInvoices, searchTerm, selectedStatus, selectedDate]);
+  }, [invoices, searchTerm, selectedBranch]);
 
   const handleExportReport = () => {
     exportToExcel(
       'so-cai-hoa-don-hms',
       'Sổ cái Hóa đơn & Quyết toán',
       [
-        { header: 'Mã Hóa Đơn', accessor: (inv) => inv.invoiceNumber },
+        { header: 'Số hóa đơn', accessor: (inv) => inv.invoiceNumber },
+        { header: 'Mã đơn', accessor: (inv) => inv.reservationCode || inv.reservationId },
         { header: 'Phòng', accessor: (inv) => `P.${inv.roomNumber}` },
-        { header: 'Khách Hàng', accessor: (inv) => inv.guestName },
-        { header: 'Ngày Check-in', accessor: (inv) => inv.checkInDate },
-        { header: 'Tổng Tiền (VNĐ)', accessor: (inv) => inv.totalAmount, isNumeric: true },
-        { header: 'Còn Phải Thu (VNĐ)', accessor: (inv) => inv.amountDue, isNumeric: true },
-        { header: 'Trạng Thái', accessor: (inv) => inv.displayStatus || (inv.status === 'ISSUED' ? 'Đã thanh toán' : 'Chờ quyết toán') },
+        { header: 'Khách', accessor: (inv) => inv.guestName },
+        { header: 'Tổng (VNĐ)', accessor: (inv) => inv.totalAmount, isNumeric: true },
+        { header: 'Cọc (VNĐ)', accessor: (inv) => inv.depositPaid, isNumeric: true },
+        { header: 'Số dư sau cọc (VNĐ)', accessor: (inv) => inv.amountDue, isNumeric: true },
+        { header: 'Quyết toán', accessor: (inv) => getSettlementBranch(inv.amountDue).ledgerTag },
+        { header: 'Ngày phát hành', accessor: (inv) => formatDateTimeVNUtc7(inv.issuedAt || inv.createdAt) },
       ],
       filteredInvoices
     );
@@ -332,242 +75,130 @@ export const BillingLedgerPage: React.FC = () => {
     });
   };
 
-  const handleSaveEditInvoice = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingInvoice) return;
-    setSavingEdit(true);
-    try {
-      await billingService.applyDiscount(editingInvoice.id, editDiscountPercent);
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      notify({
-        title: 'Đã chỉnh sửa hóa đơn',
-        message: `Cập nhật chiết khấu ${editDiscountPercent}% cho hóa đơn ${editingInvoice.invoiceNumber}.`,
-        type: 'success',
-        addToCenter: true,
-      });
-      setEditingInvoice(null);
-    } catch (err: any) {
-      notify({ title: 'Không thể chỉnh sửa', message: err.message || 'Lỗi cập nhật chiết khấu hóa đơn.', type: 'error' });
-    } finally {
-      setSavingEdit(false);
-    }
-  };
-
-  const renderStatusBadge = (inv: LedgerInvoice) => {
-    const statusLabel =
-      inv.displayStatus || (inv.status === 'ISSUED' ? 'Đã thanh toán' : 'Chờ quyết toán');
-
-    if (statusLabel === 'Đã thanh toán') {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            padding: '4px 12px',
-            backgroundColor: '#dcfce7',
-            color: '#15803d',
-            borderRadius: '6px',
-            fontSize: '12px',
-            fontWeight: 600,
-          }}
-        >
-          Đã thanh toán
-        </span>
-      );
-    } else if (statusLabel === 'Chờ quyết toán') {
-      return (
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            padding: '4px 12px',
-            backgroundColor: '#fef3c7',
-            color: '#b45309',
-            borderRadius: '6px',
-            fontSize: '12px',
-            fontWeight: 600,
-          }}
-        >
-          Chờ quyết toán
-        </span>
-      );
-    } else {
-      return (
-        <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>
-          {statusLabel}
-        </span>
-      );
-    }
-  };
-
-  const columns: Column<LedgerInvoice>[] = [
+  const columns: Column<Invoice>[] = [
     {
-      key: 'invoiceNumber', header: 'Mã hóa đơn & phòng', width: '22%',
+      key: 'invoiceNumber',
+      header: 'Số hóa đơn',
       render: (inv) => (
-        <>
-          <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#362118' }}>{inv.invoiceNumber}</div>
-          <div style={{ fontSize: '12px', color: '#8c7e74', marginTop: '2px' }}>
-            P.{inv.roomNumber} - {inv.roomTypeLabel || 'Standard'}
-          </div>
-        </>
+        <button
+          type="button"
+          onClick={() => navigate(`/billing/${encodeURIComponent(inv.id)}`)}
+          style={{
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            color: '#362118',
+            fontWeight: 700,
+            fontSize: '14px',
+            cursor: 'pointer',
+            textDecoration: 'underline',
+            textUnderlineOffset: '3px',
+          }}
+        >
+          {inv.invoiceNumber}
+        </button>
       ),
     },
     {
-      key: 'guestName', header: 'Khách hàng', width: '20%',
+      key: 'reservationCode',
+      header: 'Mã đơn',
+      render: (inv) => <span style={{ fontWeight: 600, color: '#5c4638' }}>{inv.reservationCode || inv.reservationId}</span>,
+    },
+    {
+      key: 'roomNumber',
+      header: 'Phòng',
+      render: (inv) => <span>P.{inv.roomNumber}</span>,
+    },
+    {
+      key: 'guestName',
+      header: 'Khách',
       render: (inv) => <strong style={{ fontSize: '14px', color: '#362118' }}>{inv.guestName}</strong>,
     },
     {
-      key: 'stay', header: 'Ngày lập / Kỳ lưu trú', width: '20%',
+      key: 'totalAmount',
+      header: 'Tổng',
+      align: 'right',
       render: (inv) => (
-        <>
-          <div>{inv.checkInDate ? inv.checkInDate.split('-').reverse().join('/') : '28/10/2026'}</div>
-          <div style={{ fontSize: '12px', color: '#8c7e74', marginTop: '2px' }}>
-            {inv.stayDurationLabel || (inv.bookingType === 'HOURLY' ? 'Theo giờ' : '1 đêm')}
+        <strong style={{ fontSize: '14px', color: '#362118', fontVariantNumeric: 'tabular-nums' }}>
+          {formatVnd(inv.totalAmount)}
+        </strong>
+      ),
+    },
+    {
+      key: 'depositPaid',
+      header: 'Cọc',
+      align: 'right',
+      render: (inv) => (
+        <span style={{ fontSize: '13.5px', color: '#15803d', fontVariantNumeric: 'tabular-nums' }}>
+          {formatVnd(inv.depositPaid)}
+        </span>
+      ),
+    },
+    {
+      key: 'amountDue',
+      header: 'Số dư sau cọc',
+      align: 'right',
+      render: (inv) => {
+        const branch = getSettlementBranch(inv.amountDue);
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '3px' }}>
+            <strong style={{ fontSize: '13.5px', color: branch.color, fontVariantNumeric: 'tabular-nums' }}>
+              {formatVnd(Math.abs(inv.amountDue))}
+            </strong>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                backgroundColor: branch.bgColor,
+                color: branch.color,
+                border: `1px solid ${branch.borderColor}`,
+              }}
+            >
+              {branch.ledgerTag}
+            </span>
           </div>
-        </>
+        );
+      },
+    },
+    {
+      key: 'issuedAt',
+      header: 'Ngày phát hành',
+      render: (inv) => (
+        <span style={{ fontSize: '13px', color: '#5c4638', whiteSpace: 'nowrap' }}>
+          {formatDateTimeVNUtc7(inv.issuedAt || inv.createdAt)}
+        </span>
       ),
     },
     {
-      key: 'totalAmount', header: 'Tổng tiền', width: '17%',
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
       render: (inv) => (
-        <strong style={{ fontSize: '14.5px', color: '#362118' }}>{inv.totalAmount.toLocaleString('vi-VN')} đ</strong>
-      ),
-    },
-    { key: 'status', header: 'Trạng thái', width: '11%', render: renderStatusBadge },
-    {
-      key: 'actions', header: 'Thao tác', width: '10%', align: 'right',
-      render: (inv) => (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
-          {/* Print Button */}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
           <Button
-            onClick={() => setPrintingInvoice(inv)}
+            type="button"
+            variant="ghost"
+            size="icon"
+            title="Xem chi tiết hóa đơn"
+            aria-label={`Xem chi tiết ${inv.invoiceNumber}`}
+            onClick={() => navigate(`/billing/${encodeURIComponent(inv.id)}`)}
+          >
+            <Eye size={16} />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             title="In hóa đơn"
-            variant="ghost"
-            size="icon"
-            type="button"
+            aria-label={`In hóa đơn ${inv.invoiceNumber}`}
+            onClick={() => setPrintingInvoice(inv)}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="6 9 6 2 18 2 18 9"></polyline>
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-              <rect x="6" y="14" width="12" height="8"></rect>
-            </svg>
+            <Printer size={16} />
           </Button>
-
-          {/* Edit Invoice Button */}
-          <Button
-            onClick={() => {
-              setEditingInvoice(inv);
-              setEditDiscountPercent(0);
-              setInitialDiscountPercent(0);
-            }}
-            title="Chỉnh sửa hóa đơn"
-            variant="ghost"
-            size="icon"
-            type="button"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-            </svg>
-          </Button>
-
-          {/* More Menu Button */}
-          <Button
-            onClick={(e) => {
-              if (activeMenuId === inv.id) {
-                setActiveMenuId(null);
-                return;
-              }
-              const rect = e.currentTarget.getBoundingClientRect();
-              const spaceBelow = window.innerHeight - rect.bottom;
-              const openUp = spaceBelow < 110 && rect.top > 110;
-              setMenuPos({
-                top: openUp ? rect.top - 6 : rect.bottom + 6,
-                left: Math.min(rect.right, window.innerWidth - 12),
-                openUp,
-              });
-              setActiveMenuId(inv.id);
-            }}
-            title="Tùy chọn khác"
-            variant="ghost"
-            size="icon"
-            type="button"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="5" r="1.5"></circle>
-              <circle cx="12" cy="12" r="1.5"></circle>
-              <circle cx="12" cy="19" r="1.5"></circle>
-            </svg>
-          </Button>
-
-          {/* Portal Popover Menu (never clipped or overlapped by rows) */}
-          {activeMenuId === inv.id &&
-            createPortal(
-              <div
-                ref={menuPopoverRef}
-                className="hms-fade-in"
-                style={{
-                  position: 'fixed',
-                  top: `${menuPos.top}px`,
-                  left: `${menuPos.left}px`,
-                  transform: menuPos.openUp ? 'translate(-100%, -100%)' : 'translateX(-100%)',
-                  backgroundColor: '#fdfbf7',
-                  border: '1px solid #dfd5c5',
-                  borderRadius: '10px',
-                  boxShadow: '0 14px 32px rgba(48, 25, 16, 0.16)',
-                  padding: '6px',
-                  zIndex: 2500,
-                  minWidth: '195px',
-                  textAlign: 'left',
-                }}
-              >
-                <button
-                  onClick={() => {
-                    setActiveMenuId(null);
-                    navigate(`/billing/${inv.id}`);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    background: 'none',
-                    border: 'none',
-                    borderRadius: '6px',
-                    fontSize: '12.5px',
-                    color: '#482e24',
-                    fontWeight: 600,
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f5efe6')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                >
-                  Xem chi tiết bảng kê
-                </button>
-                <button
-                  onClick={() => {
-                    setPayingInvoice(inv);
-                    setActiveMenuId(null);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    background: 'none',
-                    border: 'none',
-                    borderRadius: '6px',
-                    fontSize: '12.5px',
-                    color: '#15803d',
-                    fontWeight: 600,
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#eaf6ee')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                >
-                  Thu tiền / Quyết toán
-                </button>
-              </div>,
-              document.body
-            )}
         </div>
       ),
     },
@@ -588,10 +219,9 @@ export const BillingLedgerPage: React.FC = () => {
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
       <PageHeader
         title="Hóa đơn / Quyết toán"
-        subtitle="Sổ cái theo dõi doanh thu, quyết toán công nợ và lịch sử thanh toán hóa đơn."
+        subtitle="Sổ cái hóa đơn đã phát hành (chỉ đọc theo BR-54)."
       />
 
-      {/* Control Bar: Search + Filters + Export */}
       <div
         className="hms-fade-up"
         style={{
@@ -608,41 +238,27 @@ export const BillingLedgerPage: React.FC = () => {
             setSearchTerm(val);
             setCurrentPage(1);
           }}
-          placeholder="Tìm kiếm theo mã hóa đơn, tên khách, số phòng..."
+          placeholder="Tìm kiếm theo số hóa đơn, mã đơn, tên khách, số phòng..."
         />
 
         <LuxurySelect
           variant="filter"
-          value={selectedStatus}
+          value={selectedBranch}
           onChange={(e) => {
-            setSelectedStatus(e.target.value);
+            setSelectedBranch(e.target.value as 'ALL' | 'COLLECT' | 'EVEN' | 'REFUND');
             setCurrentPage(1);
           }}
           containerStyle={{ minWidth: '190px' }}
           options={[
-            { value: 'ALL', label: 'Tất cả' },
-            { value: 'PAID', label: 'Đã thanh toán' },
-            { value: 'PENDING', label: 'Chờ quyết toán' },
-            { value: 'CANCELLED', label: 'Đã hủy' },
+            { value: 'ALL', label: 'Tất cả quyết toán' },
+            { value: 'COLLECT', label: 'Đã thu' },
+            { value: 'EVEN', label: 'Không phát sinh' },
+            { value: 'REFUND', label: 'Đã hoàn' },
           ]}
         />
 
-        {/* Date Filter */}
-        <LuxuryDatePicker
-          variant="filter"
-          value={selectedDate}
-          onChange={(val) => {
-            setSelectedDate(val);
-            setCurrentPage(1);
-          }}
-          allowClear
-          placeholder="Tất cả ngày"
-          containerStyle={{ minWidth: '170px' }}
-          style={{ backgroundColor: '#faf7f2', border: '1px solid #e6dfd3' }}
-        />
-
-        {/* Export Report Button */}
         <button
+          type="button"
           onClick={handleExportReport}
           style={{
             display: 'inline-flex',
@@ -656,17 +272,9 @@ export const BillingLedgerPage: React.FC = () => {
             color: '#482e24',
             fontWeight: 600,
             cursor: 'pointer',
-            transition: 'background-color 0.15s ease',
           }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#fdfbf7')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#ffffff')}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
-          </svg>
-          <span>Xuất báo cáo</span>
+          Xuất báo cáo
         </button>
       </div>
 
@@ -676,75 +284,8 @@ export const BillingLedgerPage: React.FC = () => {
         currentPage={currentPage}
         onPageChange={setCurrentPage}
         itemLabel="hóa đơn"
-        emptyMessage={allInvoices.length ? "Không tìm thấy hóa đơn phù hợp." : "Chưa có hóa đơn."}
+        emptyMessage={invoices.length ? 'Không tìm thấy hóa đơn phù hợp.' : 'Chưa có hóa đơn đã phát hành.'}
       />
-
-      {/* Edit Invoice Modal (Chỉnh sửa chiết khấu) */}
-      <Modal
-        isOpen={Boolean(editingInvoice)}
-        onClose={() => setEditingInvoice(null)}
-        title={`Chỉnh sửa Hóa đơn ${editingInvoice?.invoiceNumber || ''}`}
-        badge="EDIT INVOICE"
-        subtitle={`Khách hàng: ${editingInvoice?.guestName || ''} • P.${editingInvoice?.roomNumber || ''}`}
-        maxWidth="460px"
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                const targetId = editingInvoice?.id;
-                setEditingInvoice(null);
-                if (targetId) navigate(`/billing/${targetId}`);
-              }}
-            >
-              Mở trang chi tiết
-            </Button>
-            <div style={{ flex: 1 }} />
-            <Button type="button" variant="outline" onClick={() => setEditingInvoice(null)}>
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              form="billing-edit-form"
-              variant="primary"
-              isLoading={savingEdit}
-              disabled={savingEdit || editDiscountPercent === initialDiscountPercent}
-            >
-              Lưu chỉnh sửa
-            </Button>
-          </>
-        }
-      >
-        <form id="billing-edit-form" onSubmit={handleSaveEditInvoice}>
-          <ModalSection title="Điều chỉnh tỷ lệ chiết khấu">
-            <LuxuryInput
-              label="Mức chiết khấu %"
-              requiredMark
-              type="number"
-              min={0}
-              max={100}
-              required
-              value={editDiscountPercent}
-              onChange={(e) => setEditDiscountPercent(Number(e.target.value))}
-            />
-          </ModalSection>
-        </form>
-      </Modal>
-
-      {/* Payment Modal */}
-      {payingInvoice && (
-        <PaymentModal
-          isOpen={true}
-          invoice={payingInvoice}
-          onClose={() => setPayingInvoice(null)}
-          onSuccess={() => {
-            setPayingInvoice(null);
-            queryClient.invalidateQueries({ queryKey: ['invoices'] });
-          }}
-        />
-      )}
     </div>
   );
 };
