@@ -3,17 +3,23 @@ import { AuthError, ConflictError, DISABLED_MESSAGE, LOCK_MINUTES, lockedMessage
 import { normalizePassword } from '../utils/passwordPolicy';
 import { User, LoginCredentials, AuthResponse, Role } from '../types/rbac.types';
 import { Room, RoomStatus, RoomType, RoomTypeDto, RoomPayload, RoomTypePayload, CleaningTask } from '../types/room.types';
-import { Reservation, AvailabilityQuery, BookingType } from '../types/reservation.types';
+import { Reservation, AvailabilityQuery, RescheduleRequestBody, UpdateGuestInput } from '../types/reservation.types';
 import { Invoice, InvoiceItem, PaymentRecord, PaymentMethod } from '../types/billing.types';
 import { SystemConfig, Holiday, ServiceCatalogItem, Voucher } from '../types/systemConfig.types';
 import {
   validateNightlyDates,
   validateHourlyBooking,
-  calculateCancellationRefundRatio,
   calculateEarlyCheckInFee,
   calculateLateCheckOutFee,
 } from '../utils/dateValidation';
 import { calculateFullInvoice } from '../utils/invoiceCalculator';
+import {
+  cancelReservationAction,
+  preAssignRoomAction,
+  rescheduleReservationAction,
+  unassignRoomAction,
+  updateGuestAction,
+} from './mockReservationActions';
 
 interface MockHttpError extends Error {
   status: number;
@@ -628,288 +634,21 @@ export const mockHandlers = {
   },
 
   // Đổi lịch đơn theo đêm (BR-25)
-  rescheduleReservation: async (
-    reservationId: string,
-    newCheckIn: string,
-    newCheckOut: string
-  ): Promise<Reservation> => {
-    const reservations = mockDb.getReservations();
-    const res = reservations.find((r) => r.id === reservationId);
-    if (!res) throw new Error('Không tìm thấy đơn đặt phòng.');
-
-    if (res.bookingType !== 'NIGHTLY') {
-      throw new Error('Quy tắc [BR-25]: Chỉ đơn đặt phòng theo đêm (NIGHTLY) mới được phép đổi lịch.');
-    }
-
-    if (res.status !== 'CONFIRMED') {
-      throw new Error('Quy tắc [BR-25]: Chỉ đơn ở trạng thái CONFIRMED mới được đổi lịch.');
-    }
-
-    // Kiểm tra H >= 24h
-    const refundInfo = calculateCancellationRefundRatio(res.checkInDate);
-    if (refundInfo.hoursRemaining < 24.0) {
-      throw new Error('Quy tắc [BR-25]: Đổi lịch phải thực hiện trước ít nhất 24 giờ so với 14:00 ngày nhận phòng cũ.');
-    }
-
-    const v = validateNightlyDates(newCheckIn, newCheckOut);
-    if (!v.isValid) throw new Error(v.error);
-
-    // Bỏ gán phòng cũ (nếu có)
-    const rooms = mockDb.getRooms();
-    if (res.roomId) {
-      const oldRoom = rooms.find((r) => r.id === res.roomId);
-      if (oldRoom && oldRoom.status === 'RESERVED') {
-        oldRoom.status = 'AVAILABLE';
-        oldRoom.assignedReservationId = undefined;
-      }
-    }
-
-    // Cập nhật ngày và tính cọc chênh lệch
-    const nights = v.nights || 1;
-    const newRoomCharge = nights * res.snapNightlyRate;
-    const newDepositRequired = Math.round((newRoomCharge * res.snapDepositRatePercent) / 100);
-
-    res.checkInDate = newCheckIn;
-    res.checkOutDate = newCheckOut;
-    res.depositRequired = newDepositRequired;
-    res.depositPaid = newDepositRequired; // điều chỉnh chênh lệch qua gateway
-    res.roomId = undefined;
-    res.roomNumber = undefined;
-
-    mockDb.saveRooms(rooms);
-    mockDb.saveReservations(reservations);
-    return res;
-  },
+  rescheduleReservation: (id: string, body: RescheduleRequestBody, idempotencyKey?: string) =>
+    rescheduleReservationAction(id, body, idempotencyKey),
 
   // Hủy đơn đặt phòng kèm hoàn cọc theo mốc (BR-21, BR-22, BR-23)
-  cancelReservation: async (reservationId: string): Promise<{ reservation: Reservation; refundAmount: number; refundPercentLabel: string }> => {
-    const reservations = mockDb.getReservations();
-    const res = reservations.find((r) => r.id === reservationId);
-    if (!res) throw new Error('Không tìm thấy đơn đặt phòng.');
-
-    if (res.status !== 'CONFIRMED') {
-      throw new Error(`Quy tắc [BR-23]: Chỉ có thể hủy đơn ở trạng thái CONFIRMED (Trạng thái hiện tại: ${res.status}).`);
-    }
-
-    const refundCalc = calculateCancellationRefundRatio(res.checkInDate);
-    const refundAmount = Math.round(res.depositPaid * refundCalc.refundRatio);
-
-    res.status = 'CANCELLED';
-    res.cancelledAt = new Date().toISOString();
-    res.depositRefunded = refundAmount;
-
-    // Trả phòng RESERVED về AVAILABLE (BR-08)
-    if (res.roomId) {
-      const rooms = mockDb.getRooms();
-      const room = rooms.find((r) => r.id === res.roomId);
-      if (room && room.status === 'RESERVED') {
-        room.status = 'AVAILABLE';
-        room.assignedReservationId = undefined;
-        mockDb.saveRooms(rooms);
-      }
-    }
-
-    mockDb.saveReservations(reservations);
-    return { reservation: res, refundAmount, refundPercentLabel: refundCalc.refundPercentLabel };
-  },
+  cancelReservation: (id: string, idempotencyKey?: string) =>
+    cancelReservationAction(id, idempotencyKey),
 
   // Cập nhật thông tin khách đại diện (BR-27)
-  updateGuestProfile: async (
-    reservationId: string,
-    guestInfo: { fullName: string; phone: string; email?: string }
-  ): Promise<Reservation> => {
-    const reservations = mockDb.getReservations();
-    const res = reservations.find((r) => r.id === reservationId);
-    if (!res) throw new Error('Không tìm thấy đơn đặt phòng.');
+  updateGuest: (id: string, body: UpdateGuestInput) => updateGuestAction(id, body),
+  updateGuestProfile: (id: string, guestInfo: { fullName: string; phone: string; email?: string }) =>
+    updateGuestAction(id, { guestName: guestInfo.fullName, guestPhone: guestInfo.phone, guestEmail: guestInfo.email }),
 
-    if (res.status !== 'CONFIRMED' && res.status !== 'CHECKED_IN') {
-      throw new Error('Quy tắc [BR-27]: Chỉ được sửa thông tin khách đối với đơn CONFIRMED hoặc CHECKED_IN.');
-    }
-
-    const name = (guestInfo.fullName || '').trim();
-    if (!name || name.length > 100) throw new Error('Tên khách hàng từ 1 đến 100 ký tự (BR-09).');
-    const phone = (guestInfo.phone || '').trim();
-    if (!/^\d{9,11}$/.test(phone)) throw new Error('Số điện thoại gồm 9 đến 11 chữ số (BR-09).');
-
-    res.guestInfo = {
-      fullName: name,
-      phone,
-      email: guestInfo.email?.trim(),
-    };
-
-    mockDb.saveReservations(reservations);
-    return res;
-  },
-
-  // Cập nhật đầy đủ thông tin đơn đặt phòng (Chế độ Sửa giống form Tạo đặt phòng)
-  updateReservation: async (
-    reservationId: string,
-    data: {
-      bookingType: BookingType;
-      roomType: Room['type'];
-      guestInfo: { fullName: string; phone: string; email?: string };
-      checkInDate: string;
-      checkOutDate: string;
-      hourlyStartTime?: string;
-      hourlyDurationHours?: number;
-      adultCount: number;
-      child6to11Count: number;
-      childUnder6Count: number;
-      guestCount: number;
-      vipGuest?: boolean;
-      snapVoucherCode?: string;
-      snapVoucherType?: 'PERCENT' | 'FIXED';
-      snapVoucherValue?: number;
-      snapVoucherMaxDiscount?: number;
-      notes?: string;
-    }
-  ): Promise<Reservation> => {
-    const reservations = mockDb.getReservations();
-    const res = reservations.find((r) => r.id === reservationId);
-    if (!res) throw new Error('Không tìm thấy đơn đặt phòng.');
-
-    if (res.status === 'CANCELLED' || res.status === 'CHECKED_OUT') {
-      throw new Error('Không thể chỉnh sửa đơn đặt phòng đã hủy hoặc đã trả phòng.');
-    }
-
-    const name = (data.guestInfo.fullName || '').trim();
-    if (!name || name.length > 100) {
-      throw new Error('Quy tắc [BR-09]: Tên khách hàng bắt buộc và dài từ 1 đến 100 ký tự.');
-    }
-    const phone = (data.guestInfo.phone || '').trim();
-    if (!/^\d{9,11}$/.test(phone)) {
-      throw new Error('Quy tắc [BR-09]: Số điện thoại phải gồm 9 đến 11 chữ số.');
-    }
-
-    let nights = 1;
-    if (data.bookingType === 'NIGHTLY') {
-      const v = validateNightlyDates(data.checkInDate, data.checkOutDate);
-      if (!v.isValid) throw new Error(v.error);
-      nights = v.nights || 1;
-    } else {
-      const v = validateHourlyBooking(
-        data.checkInDate,
-        data.hourlyStartTime || '09:00',
-        data.hourlyDurationHours || 2,
-        data.guestCount
-      );
-      if (!v.isValid) throw new Error(v.error);
-    }
-
-    const rooms = mockDb.getRooms();
-    const categoryRoom = rooms.find((r) => r.type === data.roomType && r.pricePerNight > 0);
-    const rate = categoryRoom?.pricePerNight || res.snapNightlyRate;
-
-    // Nếu thay đổi hạng phòng khi đơn đang CONFIRMED & đã gán phòng khác hạng
-    if (res.status === 'CONFIRMED' && res.roomType !== data.roomType && res.roomId) {
-      const oldRoom = rooms.find((r) => r.id === res.roomId);
-      if (oldRoom && oldRoom.status === 'RESERVED') {
-        oldRoom.status = 'AVAILABLE';
-        oldRoom.assignedReservationId = undefined;
-      }
-      const nextRoom = rooms.find((r) => r.type === data.roomType && r.status === 'AVAILABLE');
-      if (nextRoom) {
-        nextRoom.status = 'RESERVED';
-        nextRoom.assignedReservationId = res.id;
-        res.roomId = nextRoom.id;
-        res.roomNumber = nextRoom.roomNumber;
-      } else {
-        res.roomId = undefined;
-        res.roomNumber = undefined;
-      }
-      mockDb.saveRooms(rooms);
-    }
-
-    let subtotal = 0;
-    if (data.bookingType === 'NIGHTLY') {
-      subtotal = nights * rate;
-    } else {
-      const duration = data.hourlyDurationHours || 2;
-      const ratio = duration <= 3 ? 0.3 : Math.min(1.0, 0.3 + (duration - 3) * 0.1);
-      subtotal = Math.round(rate * ratio);
-    }
-
-    const vipDiscount =
-      data.bookingType === 'NIGHTLY' && Boolean(data.vipGuest) && nights >= 3
-        ? Math.round(subtotal * 0.1)
-        : 0;
-    let voucherDiscount = 0;
-    if (data.snapVoucherCode && data.snapVoucherValue) {
-      if (data.snapVoucherType === 'PERCENT') {
-        const raw = Math.round((subtotal * data.snapVoucherValue) / 100);
-        voucherDiscount = data.snapVoucherMaxDiscount ? Math.min(raw, data.snapVoucherMaxDiscount) : raw;
-      } else {
-        voucherDiscount = Math.min(subtotal, data.snapVoucherValue);
-      }
-    }
-    const afterDiscount = Math.max(0, subtotal - Math.min(subtotal, vipDiscount + voucherDiscount));
-    const depositRequired = Math.round((afterDiscount * (res.snapDepositRatePercent || 30)) / 100);
-
-    res.bookingType = data.bookingType;
-    res.roomType = data.roomType;
-    res.guestInfo = {
-      fullName: name,
-      phone,
-      email: data.guestInfo.email?.trim() || undefined,
-    };
-    res.checkInDate = data.checkInDate;
-    res.checkOutDate = data.bookingType === 'HOURLY' ? data.checkInDate : data.checkOutDate;
-    res.hourlyStartTime = data.bookingType === 'HOURLY' ? data.hourlyStartTime : undefined;
-    res.hourlyDurationHours = data.bookingType === 'HOURLY' ? data.hourlyDurationHours : undefined;
-    res.adultCount = data.adultCount;
-    res.child6to11Count = data.child6to11Count;
-    res.childUnder6Count = data.childUnder6Count;
-    res.guestCount = data.guestCount;
-    res.vipGuest = Boolean(data.vipGuest);
-    res.snapNightlyRate = rate;
-    res.snapVoucherCode = data.snapVoucherCode;
-    res.snapVoucherType = data.snapVoucherType;
-    res.snapVoucherValue = data.snapVoucherValue;
-    res.snapVoucherMaxDiscount = data.snapVoucherMaxDiscount;
-    res.totalPrice = afterDiscount;
-    res.depositRequired = depositRequired;
-    res.notes = data.notes?.trim() || undefined;
-
-    mockDb.saveReservations(reservations);
-    return res;
-  },
-
-  // Gán phòng trước cho đơn CONFIRMED (BR-08)
-  preAssignRoom: async (reservationId: string, roomId: string): Promise<Reservation> => {
-    const reservations = mockDb.getReservations();
-    const res = reservations.find((r) => r.id === reservationId);
-    if (!res) throw new Error('Không tìm thấy đơn đặt phòng.');
-
-    const rooms = mockDb.getRooms();
-    const targetRoom = rooms.find((r) => r.id === roomId);
-    if (!targetRoom) throw new Error('Phòng không tồn tại.');
-
-    if (targetRoom.status !== 'AVAILABLE') {
-      throw new Error(`Phòng ${targetRoom.roomNumber} đang ở trạng thái ${targetRoom.status}, không thể gán.`);
-    }
-
-    if (targetRoom.type !== res.roomType) {
-      throw new Error(`Phòng ${targetRoom.roomNumber} (${targetRoom.type}) không khớp loại phòng đã đặt (${res.roomType}).`);
-    }
-
-    // Nếu trước đó đã gán phòng khác -> giải phóng phòng cũ
-    if (res.roomId) {
-      const oldRoom = rooms.find((r) => r.id === res.roomId);
-      if (oldRoom && oldRoom.status === 'RESERVED') {
-        oldRoom.status = 'AVAILABLE';
-        oldRoom.assignedReservationId = undefined;
-      }
-    }
-
-    res.roomId = targetRoom.id;
-    res.roomNumber = targetRoom.roomNumber;
-    targetRoom.status = 'RESERVED';
-    targetRoom.assignedReservationId = res.id;
-
-    mockDb.saveRooms(rooms);
-    mockDb.saveReservations(reservations);
-    return res;
-  },
+  // Gán / bỏ gán phòng trước cho đơn CONFIRMED (BR-08)
+  preAssignRoom: (id: string, roomId: string) => preAssignRoomAction(id, roomId),
+  unassignRoom: (id: string) => unassignRoomAction(id),
 
   // ==========================================
   // [F04] Check-in / Check-out (BR-80..84, BR-10, BR-11)
