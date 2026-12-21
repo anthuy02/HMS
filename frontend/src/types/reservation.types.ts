@@ -17,6 +17,7 @@ export interface Reservation {
   roomType: RoomType;
   roomTypeId?: string;
   roomId?: string; // Physical room assigned (nullable until pre-assign or check-in)
+  assignedRoomId?: string;
   roomNumber?: string;
   guestInfo: GuestInfo;
   checkInDate: string;    // YYYY-MM-DD
@@ -71,4 +72,34 @@ export interface RoomTypeAvailability {
   maxCapacity: number;
   baseNightlyRate: number;
   availableCount: number;
+}
+
+export interface CancelReservationResponse {
+  reservationId: string;
+  status: 'CANCELLED';
+  refundAmount: number;
+  depositPaid: number;
+  depositForfeited: boolean;
+  cancelledAt: string;
+}
+
+export type RescheduleVoucherMode = 'KEEP' | 'REMOVE' | 'CUSTOM';
+
+export interface RescheduleReservationInput {
+  checkInDate: string;
+  checkOutDate: string;
+  voucherMode: RescheduleVoucherMode;
+  voucherCode?: string;
+}
+
+export interface RescheduleRequestBody {
+  checkInDate: string;
+  checkOutDate: string;
+  voucherCode?: string;
+}
+
+export interface UpdateGuestInput {
+  guestName: string;
+  guestPhone: string;
+  guestEmail?: string;
 }
