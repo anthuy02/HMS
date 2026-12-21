@@ -1285,6 +1285,16 @@ async function verifyCheckOutRealApi() {
       await expect(dialog.getByText(/Không lưu được thông tin lần check-out/)).toBeVisible();
       assert.equal(requests.checkOut.length, 0, 'no request may be sent when the attempt cannot be persisted');
 
+      // Review PR #33 vòng 4: storage vẫn lỗi, bấm lần hai cũng phải bị chặn. Lần gửi chưa từng đi không được
+      // biến thành "chưa rõ kết quả" (không có thông báo, nút không chuyển sang "Thử lại").
+      await expect(dialog.getByText(/chưa có kết quả xác nhận/)).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByText(/Không lưu được thông tin lần check-out/)).toBeVisible();
+      await page.waitForTimeout(300);
+      assert.equal(requests.checkOut.length, 0, 'second click must also be blocked while storage keeps failing');
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+
       await page.evaluate(() => { Storage.prototype.setItem = window.__origSetItem; });
       await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
       await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();

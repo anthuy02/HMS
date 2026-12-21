@@ -135,9 +135,14 @@ export const FrontDeskOperationPage: React.FC = () => {
   };
 
   // Trả về false khi không ghi được sessionStorage để CheckOutModal chặn lần gửi mới (review PR #33).
+  // Chỉ đưa lần gửi vào pendingCheckOuts khi đã lưu được: nếu không, modal sẽ coi một lần gửi chưa từng đi
+  // là "chưa rõ kết quả" và lần bấm sau đi qua nhánh thử lại, bỏ qua điều kiện chặn (review PR #33 vòng 4).
+  // Lần gửi đang dở thì đã được lưu ở bước write-ahead trước đó, nên state giữ nguyên vẫn còn nó.
   const rememberUncertainCheckOut = (attempt: CheckOutAttempt): boolean => {
     const { items, persisted } = pendingCheckOutStorage.save(currentUserId, attempt);
-    setPendingCheckOuts(items);
+    if (persisted) {
+      setPendingCheckOuts(items);
+    }
     return persisted;
   };
 
