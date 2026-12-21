@@ -1,8 +1,8 @@
+import { isAxiosError } from 'axios';
 import { useMockApi as isMock } from '../config';
 import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
-import { Invoice, PaymentMethod } from '../../types/billing.types';
-import { getIdempotencyHeaders } from '../idempotencyHelper';
+import { Invoice } from '../../types/billing.types';
 
 export const billingService = {
   getInvoices: async (): Promise<Invoice[]> => {
@@ -13,38 +13,20 @@ export const billingService = {
 
   getInvoiceById: async (invoiceId: string): Promise<Invoice | null> => {
     if (isMock) return mockHandlers.getInvoiceById(invoiceId);
-    const res = await axiosClient.get<Invoice>(`/invoices/${invoiceId}`);
-    return { ...res.data, items: res.data.items ?? [], payments: res.data.payments ?? [] };
+    try {
+      const res = await axiosClient.get<Invoice>(`/invoices/${invoiceId}`);
+      return res.data;
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 404) {
+        return null;
+      }
+      throw error;
+    }
   },
 
   getInvoiceByReservation: async (reservationId: string): Promise<Invoice | null> => {
     if (isMock) return mockHandlers.getInvoiceByReservation(reservationId);
     const invoices = await billingService.getInvoices();
-    const invoice = invoices.find((item) => item.reservationId === reservationId);
-    return invoice ? billingService.getInvoiceById(invoice.id) : null;
-  },
-
-  applyDiscount: async (invoiceId: string, discountPercent: number): Promise<Invoice> => {
-    if (isMock) return mockHandlers.applyDiscount(invoiceId, discountPercent);
-    const res = await axiosClient.post<Invoice>(`/invoices/${invoiceId}/discount`, { discountPercent });
-    return res.data;
-  },
-
-  payInvoice: async (
-    invoiceId: string,
-    amount: number,
-    method: PaymentMethod,
-    idempotencyKey: string,
-    note?: string
-  ): Promise<Invoice> => {
-    if (isMock) {
-      return mockHandlers.payInvoice(invoiceId, amount, method, idempotencyKey, note);
-    }
-    const res = await axiosClient.post<Invoice>(
-      `/invoices/${invoiceId}/pay`,
-      { amount, method, note },
-      { headers: getIdempotencyHeaders(idempotencyKey) }
-    );
-    return res.data;
+    return invoices.find((item) => item.reservationId === reservationId) ?? null;
   },
 };

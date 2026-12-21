@@ -292,6 +292,6 @@ class ReservationControllerWebTest {
         mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1)).andExpect(status().isCreated());
         mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1)).andExpect(status().isCreated());
         verify(useCase, org.mockito.Mockito.times(2)).createReservation(any(), any(), eq(K1));
-        verify(useCase, never()).cancelReservation(any());
+        verify(useCase, never()).cancelReservation(any(), any(), any());
     }
 }

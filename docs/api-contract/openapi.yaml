@@ -681,27 +681,50 @@ paths:
 
   /reservations/{id}/reschedule:
     put:
-      summary: Đổi lịch đơn đặt phòng NIGHTLY khi H >= 24h [F03 - BR-25]
+      summary: Đổi lịch đơn đặt phòng NIGHTLY khi H >= 24h [F03 - BR-25, BR-55, BR-90]
       description: >
+        Chỉ đổi khoảng ngày (checkInDate, checkOutDate) và tùy chọn voucherCode.
         Bỏ trường voucherCode để giữ và kiểm tra lại mã cũ. Gửi chuỗi rỗng để gỡ,
-        hoặc mã mới để thay. Giá trị null trả 422.
+        hoặc mã mới để thay. Giá trị null hoặc trường ngoài danh sách cho phép trả 422.
       parameters:
         - name: id
           in: path
           required: true
           schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [checkInDate, checkOutDate]
+              additionalProperties: false
+              properties:
+                checkInDate: { type: string, format: date }
+                checkOutDate: { type: string, format: date }
+                voucherCode: { type: string, description: 'Bỏ trường để giữ mã cũ, chuỗi rỗng để gỡ, mã mới để thay; null trả 422' }
       responses:
         '200':
-          description: Đổi lịch thành công, tự động điều chỉnh cọc
+          description: Đổi lịch thành công, chốt lại snapshot giá, tự động điều chỉnh cọc và bỏ gán phòng
+        '400':
+          description: Thiếu hoặc sai định dạng Idempotency-Key, hoặc thân yêu cầu không phải JSON hợp lệ
+        '401':
+          description: Thiếu hoặc sai Bearer token
+        '403':
+          description: Chỉ MANAGER và RECEPTIONIST được đổi lịch
+        '404':
+          description: Không tìm thấy đơn đặt phòng
         '409':
-          description: H < 24h hoặc khoảng ngày mới không còn phòng trống
+          description: Đơn không ở trạng thái CONFIRMED, khoảng ngày mới không còn phòng trống hoặc xung đột đồng thời
         '422':
-          description: Dữ liệu đổi lịch không hợp lệ, voucher không hợp lệ hoặc voucherCode là null
+          description: Đơn HOURLY, H < 24h (OPEN-19), ngày không hợp lệ, có trường cấm, voucher không hợp lệ, voucherCode là null hoặc cùng Idempotency-Key khác nội dung
+        '502':
+          description: Cổng thanh toán thất bại khi thu/hoàn chênh lệch cọc (PAYMENT_GATEWAY_FAILED), giữ nguyên lịch và cọc cũ
 
   /reservations/{id}/cancel:
     post:
-      summary: Hủy đơn đặt phòng và tính toán hoàn cọc theo H [F03 - BR-21, BR-22]
+      summary: Hủy đơn đặt phòng và tính toán hoàn cọc theo H [F03 - BR-21, BR-22, BR-23, BR-24, BR-90]
       parameters:
         - name: id
           in: path
@@ -710,9 +733,121 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       responses:
         '200':
-          description: Hủy đơn thành công, trả về tỷ lệ hoàn cọc (100%, 50%, 0%)
+          description: Hủy đơn thành công, hoàn cọc theo H (100%, 50%, 0%) và trả phòng RESERVED về AVAILABLE
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reservationId, status, refundAmount, depositPaid, depositForfeited, cancelledAt]
+                properties:
+                  reservationId: { type: string, format: uuid }
+                  status: { type: string, enum: [CANCELLED] }
+                  refundAmount: { type: number, description: 'Số tiền của giao dịch DEPOSIT_REFUND thành công, 0 nếu không hoàn' }
+                  depositPaid: { type: number, description: 'Số tiền cọc đã thu còn lại sau khi hủy' }
+                  depositForfeited: { type: boolean }
+                  cancelledAt: { type: string, format: date-time }
+        '400':
+          description: Thiếu hoặc sai định dạng Idempotency-Key (UUID)
+        '401':
+          description: Thiếu hoặc sai Bearer token
+        '403':
+          description: Chỉ MANAGER và RECEPTIONIST được hủy đơn
+        '404':
+          description: Không tìm thấy đơn đặt phòng
         '409':
-          description: Đơn không còn cho phép hủy, gồm trường hợp đã đến mốc no-show
+          description: Đơn không ở trạng thái CONFIRMED, đã đến mốc no-show (BR-24) hoặc xung đột đồng thời
+        '422':
+          description: Cùng Idempotency-Key nhưng khác nội dung yêu cầu
+        '502':
+          description: Cổng thanh toán hoàn cọc thất bại (PAYMENT_GATEWAY_FAILED)
+
+  /reservations/{id}/guest:
+    put:
+      summary: Cập nhật thông tin khách cho đơn CONFIRMED hoặc CHECKED_IN [F03 - BR-27, BR-09, BR-92]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guestName, guestPhone]
+              additionalProperties: false
+              properties:
+                guestName: { type: string, minLength: 1, maxLength: 100 }
+                guestPhone: { type: string, pattern: '^[0-9]{9,11}$' }
+                guestEmail: { type: string, nullable: true, maxLength: 100, description: 'Email rỗng hoặc toàn khoảng trắng được chuẩn hóa về null (OPEN-42)' }
+      responses:
+        '200':
+          description: Cập nhật thông tin khách thành công, không thay đổi giá, cọc, snapshot hay trạng thái
+        '400':
+          description: Thân yêu cầu thiếu hoặc không phải JSON hợp lệ
+        '401':
+          description: Thiếu hoặc sai Bearer token
+        '403':
+          description: Chỉ MANAGER và RECEPTIONIST được sửa thông tin khách
+        '404':
+          description: Không tìm thấy đơn đặt phòng
+        '409':
+          description: Đơn đang ở trạng thái CHECKED_OUT, CANCELLED, NO_SHOW hoặc xung đột cập nhật đồng thời (BR-92)
+        '422':
+          description: Thông tin khách vi phạm BR-09 hoặc yêu cầu chứa trường cấm (roomTypeId, adultCount, ngày...)
+
+  /reservations/{id}/pre-assign:
+    post:
+      summary: Gán trước một phòng AVAILABLE cùng loại cho đơn CONFIRMED [F03 - BR-08, BR-65, BR-92]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roomId]
+              additionalProperties: false
+              properties:
+                roomId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Gán phòng thành công, phòng chuyển AVAILABLE -> RESERVED
+        '400':
+          description: Thân yêu cầu thiếu hoặc không phải JSON hợp lệ
+        '401':
+          description: Thiếu hoặc sai Bearer token
+        '403':
+          description: Chỉ MANAGER và RECEPTIONIST được gán phòng
+        '404':
+          description: Không tìm thấy đơn đặt phòng hoặc phòng
+        '409':
+          description: Đơn không CONFIRMED, đơn đã có phòng, phòng khác loại/đã xóa mềm/không AVAILABLE hoặc xung đột đồng thời
+        '422':
+          description: Thiếu hoặc sai định dạng roomId, hoặc chứa trường không hợp lệ
+    delete:
+      summary: Bỏ gán phòng trước của đơn CONFIRMED [F03 - BR-08, BR-65, BR-92]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Bỏ gán phòng thành công, assignedRoomId = null và phòng chuyển RESERVED -> AVAILABLE
+        '401':
+          description: Thiếu hoặc sai Bearer token
+        '403':
+          description: Chỉ MANAGER và RECEPTIONIST được bỏ gán phòng
+        '404':
+          description: Không tìm thấy đơn đặt phòng
+        '409':
+          description: Đơn không CONFIRMED, đơn chưa có phòng gán hoặc xung đột đồng thời
 
   # ============================================================================
   # MODULE 4: FRONT DESK CHECK-IN / CHECK-OUT [F04]

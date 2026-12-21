@@ -57,7 +57,16 @@ public class ReservationDtos {
             String status,
             BigDecimal totalPrice,
             BigDecimal depositRequired,
-            BigDecimal depositPaid
+            BigDecimal depositPaid,
+            UUID assignedRoomId,
+            BigDecimal snapNightlyRate,
+            String snapVoucherCode,
+            String snapVoucherType,
+            BigDecimal snapVoucherValue,
+            BigDecimal snapVoucherMaxDiscount,
+            BigDecimal snapDepositRatePercent,
+            BigDecimal snapServiceFeeRatePercent,
+            BigDecimal snapVatRatePercent
     ) {}
 
     public record AvailabilityResponse(
@@ -73,9 +82,9 @@ public class ReservationDtos {
     public record CancelReservationResponse(
             UUID reservationId,
             String status,
-            double hoursRemaining,
-            int refundPercent,
             BigDecimal refundAmount,
-            BigDecimal forfeitedAmount
+            BigDecimal depositPaid,
+            boolean depositForfeited,
+            Instant cancelledAt
     ) {}
 }
