@@ -182,6 +182,22 @@ class ServiceHkApiIntegrationTest {
     }
 
     @Test
+    void invalidCleaningTaskTransitionReturns409WithIllegalStateTransitionCode() throws Exception {
+        UUID room = room("CLEANING");
+        UUID task = task(room);
+        String housekeeperToken = login("donphong01");
+
+        mvc.perform(update(task, housekeeperToken, "IN_PROGRESS")).andExpect(status().isOk());
+        mvc.perform(update(task, housekeeperToken, "DONE")).andExpect(status().isOk());
+
+        // BR-112: nhiệm vụ đã DONE không thể chuyển lại IN_PROGRESS -> 409 ILLEGAL_STATE_TRANSITION
+        mvc.perform(update(task, housekeeperToken, "IN_PROGRESS"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ILLEGAL_STATE_TRANSITION"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    @Test
     void concurrentClaimAndConcurrentCompletionEachAllowExactlyOneUpdate() throws Exception {
         UUID room = room("CLEANING");
         UUID task = task(room);

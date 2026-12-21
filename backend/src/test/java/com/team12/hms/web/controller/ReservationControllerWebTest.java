@@ -220,6 +220,17 @@ class ReservationControllerWebTest {
     }
 
     @Test
+    void legacyRoomNotAvailableExceptionIs409WithRoomNotAvailableCode() throws Exception {
+        login(Role.RECEPTIONIST);
+        when(useCase.createReservation(any(), any(), anyString()))
+                .thenThrow(new com.team12.hms.domain.common.DomainExceptions.RoomNotAvailableException("Hết phòng (lớp cũ)"));
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"))
+                .andExpect(jsonPath("$.message").value("Hết phòng (lớp cũ)"));
+    }
+
+    @Test
     void gatewayFailureIs502() throws Exception {
         login(Role.MANAGER);
         when(useCase.createReservation(any(), any(), anyString())).thenThrow(new PaymentGatewayException("Gateway lỗi"));
