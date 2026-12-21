@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { fieldLabelStyle } from './FormControls';
+import { businessDateISO } from '../../utils/businessDate';
 
 // ─────────────────────────────────────────────────────────────
 // Safe Local Date Helpers (ISO YYYY-MM-DD <-> dd/mm/yyyy)
@@ -40,11 +41,6 @@ export function formatIsoToDisplayVN(iso?: string): string {
   const parsed = parseIsoDate(iso);
   if (!parsed) return '';
   return `${String(parsed.day).padStart(2, '0')}/${String(parsed.month).padStart(2, '0')}/${parsed.year}`;
-}
-
-function getTodayIsoVN(): string {
-  const now = new Date();
-  return toIsoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
 function getDaysInMonth(year: number, month: number): number {
@@ -158,7 +154,7 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
   onClear,
   onClose,
 }) => {
-  const todayIso = useMemo(() => todayDate ?? getTodayIsoVN(), [todayDate]);
+  const todayIso = useMemo(() => todayDate ?? businessDateISO(), [todayDate]);
   const initialRefIso = selectedDate || rangeStart || todayIso;
   const initialParsed = parseIsoDate(initialRefIso) || parseIsoDate(todayIso)!;
 
@@ -241,7 +237,7 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
     draftStart && previewEnd && previewEnd < draftStart ? draftStart : previewEnd;
 
   return (
-    <div style={{ width: '296px', userSelect: 'none' }}>
+    <div style={{ width: '296px', maxWidth: '100%', userSelect: 'none' }}>
       {/* Optional quick presets in range mode */}
       {mode === 'range' && presets && presets.length > 0 && (
         <div
@@ -477,6 +473,9 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
                   key={cell.iso}
                   type="button"
                   disabled={cell.disabled}
+                  data-calendar-day
+                  aria-pressed={isSolidSelected}
+                  aria-current={isToday ? 'date' : undefined}
                   onMouseEnter={(e) => {
                     if (mode === 'range' && pickingEnd && !cell.disabled) {
                       setHoverIso(cell.iso);
@@ -609,9 +608,10 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
 
 function useCalendarPopover() {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; openUp: boolean }>({
+  const [pos, setPos] = useState({
     top: 0,
     left: 0,
+    maxHeight: 365,
     openUp: false,
   });
 
@@ -625,13 +625,14 @@ function useCalendarPopover() {
     const popoverWidth = 324;
     const estimatedHeight = 365;
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+    const openUp = spaceBelow < estimatedHeight && rect.top > spaceBelow;
     const maxLeft = Math.max(12, window.innerWidth - popoverWidth - 12);
     const left = Math.min(Math.max(12, rect.left), maxLeft);
 
     setPos({
       top: openUp ? rect.top - 6 : rect.bottom + 6,
       left,
+      maxHeight: Math.max(0, (openUp ? rect.top : spaceBelow) - 18),
       openUp,
     });
   };
@@ -639,6 +640,10 @@ function useCalendarPopover() {
   useEffect(() => {
     if (!open) return;
     updatePosition();
+    const firstControl = popoverRef.current?.querySelector<HTMLButtonElement>('[data-calendar-day][aria-pressed="true"]:enabled')
+      ?? popoverRef.current?.querySelector<HTMLButtonElement>('[data-calendar-day][aria-current="date"]:enabled')
+      ?? popoverRef.current?.querySelector<HTMLButtonElement>('button:enabled');
+    firstControl?.focus();
 
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -679,6 +684,10 @@ function useCalendarPopover() {
     triggerRef,
     popoverRef,
     updatePosition,
+    closePopover: () => {
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
   };
 }
 
@@ -717,7 +726,7 @@ export const LuxuryDatePicker: React.FC<LuxuryDatePickerProps> = ({
   containerStyle,
   style,
 }) => {
-  const { open, setOpen, pos, containerRef, triggerRef, popoverRef, updatePosition } =
+  const { open, setOpen, pos, containerRef, triggerRef, popoverRef, updatePosition, closePopover } =
     useCalendarPopover();
   const isFilter = variant === 'filter';
   const formatted = displayText || formatIsoToDisplayVN(value);
@@ -755,7 +764,6 @@ export const LuxuryDatePicker: React.FC<LuxuryDatePickerProps> = ({
           fontSize: isFilter ? '13px' : '13.5px',
           fontWeight: isFilter ? 500 : 400,
           color: formatted ? '#362118' : '#8c7a6b',
-          outline: 'none',
           cursor: disabled ? 'not-allowed' : 'pointer',
           boxSizing: 'border-box',
           display: 'flex',
@@ -784,6 +792,9 @@ export const LuxuryDatePicker: React.FC<LuxuryDatePickerProps> = ({
               top: `${pos.top}px`,
               left: `${pos.left}px`,
               transform: pos.openUp ? 'translateY(-100%)' : 'none',
+              width: 'min(324px, calc(100vw - 24px))',
+              maxHeight: `${pos.maxHeight}px`,
+              overflowY: 'auto',
               backgroundColor: '#ffffff',
               border: '1px solid #e2d7c6',
               borderRadius: '14px',
@@ -800,7 +811,7 @@ export const LuxuryDatePicker: React.FC<LuxuryDatePickerProps> = ({
               allowClear={allowClear}
               onSelectSingle={onChange}
               onClear={() => onChange('')}
-              onClose={() => setOpen(false)}
+              onClose={closePopover}
             />
           </div>,
           triggerRef.current?.closest('dialog[open]') ?? document.body
@@ -846,7 +857,7 @@ export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
   containerStyle,
   style,
 }) => {
-  const { open, setOpen, pos, containerRef, triggerRef, popoverRef, updatePosition } =
+  const { open, setOpen, pos, containerRef, triggerRef, popoverRef, updatePosition, closePopover } =
     useCalendarPopover();
   const isFilter = variant === 'filter';
 
@@ -885,7 +896,6 @@ export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
           fontSize: '13px',
           fontWeight: 500,
           color: formattedLabel ? '#482e24' : '#8c7a6b',
-          outline: 'none',
           cursor: 'pointer',
           boxSizing: 'border-box',
           display: 'flex',
@@ -931,6 +941,9 @@ export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
               top: `${pos.top}px`,
               left: `${pos.left}px`,
               transform: pos.openUp ? 'translateY(-100%)' : 'none',
+              width: 'min(324px, calc(100vw - 24px))',
+              maxHeight: `${pos.maxHeight}px`,
+              overflowY: 'auto',
               backgroundColor: '#ffffff',
               border: '1px solid #e2d7c6',
               borderRadius: '14px',
@@ -950,7 +963,7 @@ export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
               presets={presets}
               onSelectRange={(start, end) => onChange({ startDate: start, endDate: end })}
               onClear={() => onChange({ startDate: '', endDate: '' })}
-              onClose={() => setOpen(false)}
+              onClose={closePopover}
             />
           </div>,
           triggerRef.current?.closest('dialog[open]') ?? document.body

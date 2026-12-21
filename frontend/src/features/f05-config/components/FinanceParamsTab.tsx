@@ -110,19 +110,19 @@ export const FinanceParamsTab: React.FC = () => {
             Tham số Cọc / Phí dịch vụ / Thuế VAT
           </h3>
           <p style={{ fontSize: '13px', color: '#73675e', margin: 0 }}>
-            Thay đổi chỉ áp dụng cho đơn tạo sau (BR-55).
+            Thay đổi chỉ áp dụng cho các đơn tạo sau khi cập nhật.
           </p>
         </div>
         {configQuery.data?.updatedAt && (
           <div style={{ fontSize: '12.5px', color: '#786c65', backgroundColor: '#faf7f2', padding: '6px 12px', borderRadius: '8px', border: '1px solid #ede4d5' }}>
-            Cập nhật lần cuối (UTC+7): <strong>{formatUpdatedAtVN(configQuery.data.updatedAt)}</strong>
+            Cập nhật lần cuối theo giờ Việt Nam <strong>{formatUpdatedAtVN(configQuery.data.updatedAt)}</strong>
           </div>
         )}
       </div>
 
       {!canEdit && (
         <p role="status" style={{ margin: '0 0 18px', fontSize: '13px', color: '#73675e', padding: '10px 14px', backgroundColor: '#faf7f2', borderRadius: '8px', border: '1px solid #ede4d5' }}>
-          Chế độ chỉ xem. Chỉ Quản trị viên (ADMIN) mới được phép thay đổi tham số hệ thống.
+          Chỉ ADMIN được thay đổi tham số hệ thống.
         </p>
       )}
 

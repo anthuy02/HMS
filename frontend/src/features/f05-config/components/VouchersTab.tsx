@@ -167,7 +167,7 @@ export const VouchersTab: React.FC = () => {
             Danh sách Voucher khuyến mãi
           </h3>
           <p style={{ fontSize: '13px', color: '#73675e', margin: 0 }}>
-            Voucher đã gắn vào đơn giữ điều kiện lúc đặt (BR-55).
+            Voucher đã áp dụng giữ nguyên điều kiện tại thời điểm đặt phòng.
           </p>
         </div>
 
@@ -188,7 +188,7 @@ export const VouchersTab: React.FC = () => {
 
       {!canEdit && (
         <p role="status" style={{ margin: '0 0 18px', fontSize: '13px', color: '#73675e', padding: '10px 14px', backgroundColor: '#faf7f2', borderRadius: '8px', border: '1px solid #ede4d5' }}>
-          Chế độ chỉ xem. Chỉ Quản lý (MANAGER) mới được phép tạo hoặc chỉnh sửa voucher.
+          Chỉ MANAGER được tạo hoặc chỉnh sửa voucher.
         </p>
       )}
 

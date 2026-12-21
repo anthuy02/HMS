@@ -5,6 +5,7 @@ import { reportQueryKeys, reportService } from '../../../api/services/report.ser
 import { Button } from '../../../components/common/Button';
 import { LuxuryDateRangePicker, formatIsoToDisplayVN } from '../../../components/common/CalendarPicker';
 import { DataTable, type Column } from '../../../components/common/DataTable';
+import { CurrencyDisplay } from '../../../components/common/CurrencyDisplay';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { renderQueryState } from '../../../components/common/queryState';
 import { SegmentedControl } from '../../../components/common/SegmentedControl';
@@ -14,6 +15,7 @@ import { exportToExcel } from '../../../utils/exportExcel';
 import { formatCurrencyVND } from '../../../utils/formatters';
 import { RevenueChart } from '../components/RevenueChart';
 import { RoomStatusSummary } from '../components/RoomStatusSummary';
+import { CountUpNumber } from '../components/CountUpNumber';
 import { getPresetPeriods, isValidReportPeriod, type PeriodPreset } from '../reportPeriod';
 import '../report.css';
 
@@ -30,9 +32,9 @@ const DAILY_COLUMNS: Column<DailyRow>[] = [
   { key: 'bookings', header: 'Lượt đặt', align: 'right', render: (row) => row.bookings },
   { key: 'cancellations', header: 'Đơn hủy', align: 'right', render: (row) => row.cancellations },
   { key: 'noShows', header: 'No-show', align: 'right', render: (row) => row.noShows },
-  { key: 'revenue', header: 'Doanh thu', align: 'right', render: (row) => formatCurrencyVND(row.revenue) },
-  { key: 'refunds', header: 'Tiền hoàn', align: 'right', render: (row) => formatCurrencyVND(row.refunds) },
-  { key: 'forfeited', header: 'Cọc mất', align: 'right', render: (row) => formatCurrencyVND(row.forfeitedDeposits) },
+  { key: 'revenue', header: 'Doanh thu', align: 'right', render: (row) => <CurrencyDisplay amount={row.revenue} color="inherit" isBold={false} fontSize="inherit" /> },
+  { key: 'refunds', header: 'Tiền hoàn', align: 'right', render: (row) => <CurrencyDisplay amount={row.refunds} color="inherit" isBold={false} fontSize="inherit" /> },
+  { key: 'forfeited', header: 'Cọc mất', align: 'right', render: (row) => <CurrencyDisplay amount={row.forfeitedDeposits} color="inherit" isBold={false} fontSize="inherit" /> },
 ];
 
 export function ExecutiveDashboardPage() {
@@ -95,7 +97,7 @@ export function ExecutiveDashboardPage() {
   };
 
   return (
-    <div className="hms-report-page">
+    <div className="hms-report-page hms-executive-report">
       <PageHeader title="Báo cáo" subtitle="Doanh thu, tình hình đặt phòng và trạng thái phòng theo giờ Việt Nam (UTC+7)." />
       <div className="hms-report-controls hms-fade-up">
         <SegmentedControl
@@ -135,17 +137,19 @@ export function ExecutiveDashboardPage() {
               { label: 'Tổng doanh thu', value: revenue.totalRevenue },
               { label: 'Tiền hoàn', value: revenue.totalRefunds },
               { label: 'Cọc mất', value: revenue.totalForfeitedDeposits },
-            ].map(({ label, value }) => (
-              <div key={label} className="hms-report-panel hms-fade-up">
+            ].map(({ label, value }, index) => (
+              <div key={label} className="hms-report-panel hms-card-interactive hms-fade-up" style={{ animationDelay: `${index * 45}ms` }}>
                 <p className="hms-report-total-label">{label}</p>
-                <strong className="hms-report-total-value">{formatCurrencyVND(value)}</strong>
+                <strong className="hms-report-total-value">
+                  <CountUpNumber target={value} delay={index * 45} format={formatCurrencyVND} />
+                </strong>
               </div>
             ))}
           </div>
           {!hasActivity && <p className="hms-report-message" role="status">Kỳ đã chọn không có dữ liệu phát sinh.</p>}
           <div className="hms-report-grid">
             <RevenueChart daily={revenue.daily} />
-            <section className="hms-report-panel hms-fade-up" aria-labelledby="booking-report-heading">
+            <section className="hms-report-panel hms-card-interactive hms-fade-up" aria-labelledby="booking-report-heading" style={{ animationDelay: '165ms' }}>
               <h2 id="booking-report-heading">Tình hình đặt phòng</h2>
               <dl className="hms-report-list">
                 {[
@@ -165,7 +169,7 @@ export function ExecutiveDashboardPage() {
           )}
         </>
       )}
-      {roomState ?? (roomsQuery.data && <RoomStatusSummary rooms={roomsQuery.data} />)}
+      {roomState ?? (roomsQuery.data && <RoomStatusSummary rooms={roomsQuery.data} className="hms-card-interactive hms-report-room-status" />)}
     </div>
   );
 }

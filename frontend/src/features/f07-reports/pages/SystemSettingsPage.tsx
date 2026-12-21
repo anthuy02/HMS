@@ -9,11 +9,12 @@ import { useNotification } from '../../../app/providers/NotificationProvider';
 import { FinanceParamsTab } from '../../f05-config/components/FinanceParamsTab';
 import { HolidaysTab } from '../../f05-config/components/HolidaysTab';
 import { VouchersTab } from '../../f05-config/components/VouchersTab';
+import './SystemSettingsPage.css';
 
 const OPTIONS_STORAGE_KEY = 'hms_user_preferences_v1';
 
 type SettingsTab = 'HOTEL' | 'FINANCE' | 'HOLIDAYS' | 'VOUCHERS' | 'ACCOUNT' | 'ROLES' | 'OPTIONS';
-type RbacPermission = 'Có' | 'Xem' | 'Hạn chế (BR-124)' | 'Không';
+type RbacPermission = 'Có' | 'Xem' | 'Hạn chế' | 'Không';
 
 interface RbacMatrixRow {
   fn: string;
@@ -23,7 +24,7 @@ interface RbacMatrixRow {
   housekeeper: RbacPermission;
 }
 
-// Chép đúng Ma trận Phân quyền Chuẩn (RBAC Matrix v1.2) trong docs/Business_Rules_v1.2.md
+// Quyền theo ma trận RBAC trong docs/BR_v1.2.md.
 const RBAC_MATRIX: RbacMatrixRow[] = [
   {
     fn: 'Đăng nhập, đăng xuất',
@@ -33,80 +34,80 @@ const RBAC_MATRIX: RbacMatrixRow[] = [
     housekeeper: 'Có',
   },
   {
-    fn: 'Quản lý tài khoản, vai trò, phân quyền [F01]',
+    fn: 'Quản lý tài khoản, vai trò, phân quyền',
     admin: 'Có',
     manager: 'Không',
     receptionist: 'Không',
     housekeeper: 'Không',
   },
   {
-    fn: 'Cấu hình hệ thống (ngày lễ, cọc, phí, VAT) và danh mục dịch vụ',
+    fn: 'Cấu hình ngày lễ, cọc, phí, VAT và danh mục dịch vụ',
     admin: 'Có',
     manager: 'Xem',
     receptionist: 'Xem',
     housekeeper: 'Không',
   },
   {
-    fn: 'Tạo, sửa, xóa phòng & loại phòng; đặt OUT_OF_SERVICE [F02]',
+    fn: 'Tạo, sửa, xóa phòng và loại phòng, đưa phòng vào bảo trì',
     admin: 'Có',
     manager: 'Có',
     receptionist: 'Xem',
     housekeeper: 'Xem',
   },
   {
-    fn: 'Thiết lập giá phòng, voucher khuyến mãi [F02, F05]',
+    fn: 'Thiết lập giá phòng, voucher khuyến mãi',
     admin: 'Xem',
     manager: 'Có',
     receptionist: 'Xem',
     housekeeper: 'Không',
   },
   {
-    fn: 'Xem trạng thái và sơ đồ phòng [F02]',
+    fn: 'Xem trạng thái và sơ đồ phòng',
     admin: 'Có',
     manager: 'Có',
     receptionist: 'Có',
     housekeeper: 'Có',
   },
   {
-    fn: 'Tìm phòng, đặt phòng, hủy, đổi lịch, gán phòng, sửa thông tin khách [F03]',
+    fn: 'Tìm phòng, đặt phòng, hủy, đổi lịch, gán phòng, sửa thông tin khách',
     admin: 'Không',
     manager: 'Có',
     receptionist: 'Có',
     housekeeper: 'Không',
   },
   {
-    fn: 'Check-in, check-out [F04]',
+    fn: 'Check-in, check-out',
     admin: 'Không',
     manager: 'Có',
     receptionist: 'Có',
     housekeeper: 'Không',
   },
   {
-    fn: 'Thêm dịch vụ, ghi nhận thanh toán, xem số dư, xuất hóa đơn [F05]',
+    fn: 'Thêm dịch vụ, ghi nhận thanh toán, xem số dư, xuất hóa đơn',
     admin: 'Không',
     manager: 'Có',
     receptionist: 'Có',
     housekeeper: 'Không',
   },
   {
-    fn: 'Giao nhiệm vụ dọn phòng [F06]',
+    fn: 'Giao nhiệm vụ dọn phòng',
     admin: 'Không',
     manager: 'Có',
     receptionist: 'Có',
     housekeeper: 'Không',
   },
   {
-    fn: 'Xem nhiệm vụ dọn phòng; cập nhật trạng thái dọn (CLEANING -> AVAILABLE) [F06]',
+    fn: 'Xem nhiệm vụ dọn phòng và cập nhật phòng đã dọn xong',
     admin: 'Không',
     manager: 'Xem',
     receptionist: 'Xem',
     housekeeper: 'Có',
   },
   {
-    fn: 'Dashboard và Báo cáo [F07]',
+    fn: 'Dashboard và Báo cáo',
     admin: 'Có',
     manager: 'Có',
-    receptionist: 'Hạn chế (BR-124)',
+    receptionist: 'Hạn chế',
     housekeeper: 'Không',
   },
 ];
@@ -115,7 +116,7 @@ function renderRbacBadge(permission: RbacPermission) {
   const styles: Record<RbacPermission, { bg: string; color: string; border: string }> = {
     'Có': { bg: '#dcfce7', color: '#15803d', border: '#86efac' },
     'Xem': { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },
-    'Hạn chế (BR-124)': { bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
+    'Hạn chế': { bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
     'Không': { bg: '#f1f5f9', color: '#64748b', border: '#cbd5e1' },
   };
   const s = styles[permission];
@@ -336,7 +337,7 @@ export const SystemSettingsPage: React.FC = () => {
 
         {/* Tab 1: Thông tin khách sạn */}
         {activeTab === 'HOTEL' && (
-          <div style={{ padding: '28px 32px 10px' }}>
+          <div className="hms-hotel-settings">
             <h3
               style={{
                 fontSize: '16px',
@@ -369,13 +370,13 @@ export const SystemSettingsPage: React.FC = () => {
             <form onSubmit={handleSaveHotelInfo}>
               {currentRole !== 'ADMIN' && (
                 <p role="status" style={{ margin: '0 0 16px', fontSize: '13px', color: '#73675e' }}>
-                  Bạn chỉ có quyền xem thông tin khách sạn. Chỉ ADMIN được chỉnh sửa.
+                  Chỉ ADMIN được chỉnh sửa thông tin khách sạn.
                 </p>
               )}
               <fieldset disabled={currentRole !== 'ADMIN'} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                   {/* Tên khách sạn */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                  <div className="hms-hotel-settings-row">
                     <label htmlFor="hotel-name" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
                       Tên khách sạn
                     </label>
@@ -392,14 +393,13 @@ export const SystemSettingsPage: React.FC = () => {
                         backgroundColor: '#ffffff',
                         fontSize: '14px',
                         color: '#482e24',
-                        outline: 'none',
                         boxSizing: 'border-box',
                       }}
                     />
                   </div>
 
                   {/* Địa chỉ */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                  <div className="hms-hotel-settings-row">
                     <label htmlFor="hotel-address" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
                       Địa chỉ
                     </label>
@@ -416,14 +416,13 @@ export const SystemSettingsPage: React.FC = () => {
                         backgroundColor: '#ffffff',
                         fontSize: '14px',
                         color: '#482e24',
-                        outline: 'none',
                         boxSizing: 'border-box',
                       }}
                     />
                   </div>
 
                   {/* Điện thoại */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                  <div className="hms-hotel-settings-row">
                     <label htmlFor="hotel-phone" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
                       Điện thoại
                     </label>
@@ -440,14 +439,13 @@ export const SystemSettingsPage: React.FC = () => {
                         backgroundColor: '#ffffff',
                         fontSize: '14px',
                         color: '#482e24',
-                        outline: 'none',
                         boxSizing: 'border-box',
                       }}
                     />
                   </div>
 
                   {/* Email */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                  <div className="hms-hotel-settings-row">
                     <label htmlFor="hotel-email" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
                       Email
                     </label>
@@ -464,18 +462,17 @@ export const SystemSettingsPage: React.FC = () => {
                         backgroundColor: '#ffffff',
                         fontSize: '14px',
                         color: '#482e24',
-                        outline: 'none',
                         boxSizing: 'border-box',
                       }}
                     />
                   </div>
 
                   {/* Logo */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                  <div className="hms-hotel-settings-row">
                     <span style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
                       Logo
                     </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
                       <div
                         style={{
                           width: '74px',
@@ -547,7 +544,7 @@ export const SystemSettingsPage: React.FC = () => {
         {/* Tab 5: Tài khoản */}
         {activeTab === 'ACCOUNT' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '24px' }}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -641,9 +638,9 @@ export const SystemSettingsPage: React.FC = () => {
               </div>
 
               <div style={{ padding: '14px 16px', backgroundColor: '#fdfbf7', borderRadius: '10px', border: '1px solid #ebd9c8' }}>
-                <div style={{ fontWeight: 600, color: '#482e24', fontSize: '13.5px' }}>Bảo vệ tài khoản Quản trị viên</div>
+                <div style={{ fontWeight: 600, color: '#482e24', fontSize: '13.5px' }}>Bảo vệ tài khoản ADMIN</div>
                 <div style={{ fontSize: '12.5px', color: '#786c65', marginTop: '4px' }}>
-                  Administrator không được tự vô hiệu hóa tài khoản của chính mình và hệ thống luôn duy trì ít nhất 01 tài khoản ADMIN hoạt động.
+                  ADMIN không thể tự vô hiệu hóa tài khoản của mình. Hệ thống luôn duy trì ít nhất một tài khoản ADMIN đang hoạt động.
                 </div>
               </div>
             </div>
@@ -658,11 +655,11 @@ export const SystemSettingsPage: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <ShieldCheck size={18} color="#95785c" />
                   <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#362118', margin: 0 }}>
-                    Ma trận Phân quyền Vai trò RBAC (BR v1.2)
+                    Ma trận phân quyền RBAC
                   </h3>
                 </div>
                 <p style={{ fontSize: '12px', color: '#786c65', margin: '4px 0 0' }}>
-                  Có = Đọc và Ghi; Xem = Chỉ đọc (BR-79); Hạn chế = Xem giới hạn (BR-124); Không = Cấm (403).
+                  Có = Đọc và ghi · Xem = Chỉ đọc · Hạn chế = Xem giới hạn · Không = Không có quyền
                 </p>
               </div>
 
@@ -683,7 +680,7 @@ export const SystemSettingsPage: React.FC = () => {
                       cursor: 'pointer',
                     }}
                   >
-                    {r === 'ALL' ? 'Tất cả Role' : r}
+                    {r === 'ALL' ? 'Tất cả vai trò' : r}
                   </button>
                 ))}
               </div>
@@ -695,9 +692,9 @@ export const SystemSettingsPage: React.FC = () => {
                   <tr style={{ backgroundColor: '#ede6da', textAlign: 'left' }}>
                     <th style={{ padding: '11px 14px', color: '#6d5b52', fontWeight: 700 }}>Hành động nghiệp vụ</th>
                     <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'ADMIN' ? '#e5d8c5' : 'transparent' }}>ADMIN</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'MANAGER' ? '#e5d8c5' : 'transparent' }}>QUẢN LÝ (MANAGER)</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'RECEPTIONIST' ? '#e5d8c5' : 'transparent' }}>LỄ TÂN (RECEPTIONIST)</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'HOUSEKEEPER' ? '#e5d8c5' : 'transparent' }}>DỌN PHÒNG (HOUSEKEEPER)</th>
+                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'MANAGER' ? '#e5d8c5' : 'transparent' }}>MANAGER</th>
+                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'RECEPTIONIST' ? '#e5d8c5' : 'transparent' }}>RECEPTIONIST</th>
+                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'HOUSEKEEPER' ? '#e5d8c5' : 'transparent' }}>HOUSEKEEPER</th>
                   </tr>
                 </thead>
                 <tbody>

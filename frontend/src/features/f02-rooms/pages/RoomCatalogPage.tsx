@@ -502,6 +502,7 @@ export const RoomCatalogPage: React.FC = () => {
                 overflow: 'hidden',
               }}
             >
+              <div className="hms-table-scroll" role="region" aria-label="Danh sách phòng" tabIndex={0}>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#ede6da' }}>
@@ -875,6 +876,7 @@ export const RoomCatalogPage: React.FC = () => {
                   )}
                 </tbody>
               </table>
+              </div>
 
               <Pagination
                 currentPage={safePage}

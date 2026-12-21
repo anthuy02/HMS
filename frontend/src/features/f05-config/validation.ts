@@ -118,7 +118,7 @@ export function validateHolidayForm(input: HolidayFormInput): ValidationResult<H
   } else if (!MONTH_DAY_RE.test(monthDay)) {
     fieldErrors.monthDay = 'Ngày lễ phải theo định dạng MM-dd (ví dụ: 09-02).';
   } else if (monthDay === '02-29') {
-    fieldErrors.monthDay = 'Không hỗ trợ ngày 02-29 làm ngày lễ hằng năm (BR-89).';
+    fieldErrors.monthDay = 'Không hỗ trợ ngày 02-29 làm ngày lễ hằng năm.';
   } else {
     const month = Number(monthDay.slice(0, 2));
     const day = Number(monthDay.slice(3, 5));

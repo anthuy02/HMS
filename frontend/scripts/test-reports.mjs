@@ -22,6 +22,13 @@ async function session(role, dailyRevenue = 0) {
     localStorage.setItem('currentUser', JSON.stringify({ id: currentRole, username: 'test', fullName: `Test ${currentRole}`, role: currentRole, isActive: true }));
   }, role);
   const calls = [];
+  await page.route('**/api/reservations', (route) => {
+    calls.push({ path: new URL(route.request().url()).pathname, params: {} });
+    assert.equal(role, 'MANAGER');
+    return route.fulfill({ json: [{ id: 'r1', reservationCode: 'DP-TEST', bookingType: 'NIGHTLY',
+      roomTypeName: 'STANDARD', guestName: 'Khách thử', guestPhone: '0901234567',
+      checkInDate: today, checkOutDate: '2026-12-22', status: 'CONFIRMED' }] });
+  });
   await page.route('**/api/reports/**', async (route) => {
     const url = new URL(route.request().url());
     assert.equal(route.request().method(), 'GET');
@@ -35,15 +42,17 @@ async function session(role, dailyRevenue = 0) {
     assert.match(from ?? '', /^\d{4}-\d{2}-\d{2}$/);
     assert.match(to ?? '', /^\d{4}-\d{2}-\d{2}$/);
     const empty = from === to;
+    const overview = from === '2026-12-15' && to === today;
     if (url.pathname.endsWith('/bookings')) {
       const counts = { bookings: empty ? 0 : 7, cancellations: empty ? 0 : 2, noShows: empty ? 0 : 1 };
-      return route.fulfill({ json: { from, to, ...counts, cancellationRate: empty ? 0 : 28.6, daily: [{ date: from, ...counts }] } });
+      return route.fulfill({ json: { from, to, ...counts, cancellationRate: empty ? 0 : 28.6,
+        daily: overview ? [{ date: today, bookings: 3, cancellations: 1, noShows: 0 }] : [{ date: from, ...counts }] } });
     }
     assert.ok(url.pathname.endsWith('/revenue'));
     const money = { revenue: empty ? dailyRevenue : 3500000, refunds: empty ? 0 : 200000, forfeitedDeposits: empty ? 0 : 90000 };
     return route.fulfill({ json: {
       from, to, totalRevenue: money.revenue, totalRefunds: money.refunds, totalForfeitedDeposits: money.forfeitedDeposits,
-      occupancyRate: 18.2, daily: [{ date: from, ...money }],
+      occupancyRate: 18.2, daily: overview ? [{ date: from, ...money }, { date: today, ...money, revenue: dailyRevenue }] : [{ date: from, ...money }],
     } });
   });
   return { page, calls };
@@ -108,18 +117,27 @@ try {
   for (const role of ['ADMIN', 'MANAGER']) {
     const overview = await session(role, 1234567);
     await overview.page.goto(`${appUrl}/overview`);
-    await expect(overview.page.getByRole('heading', { name: 'Tổng quan', exact: true })).toBeVisible();
-    await expect(overview.page.getByText(`Xin chào, Test ${role}`, { exact: false })).toContainText('21/12/2026');
-    await expect(overview.page.getByText('Tổng số phòng', { exact: true }).locator('..')).toContainText('11');
-    await expect(overview.page.getByText('Dự kiến check-out', { exact: true }).locator('..')).toContainText('6');
+    await expect(overview.page.getByRole('heading', { name: `Xin chào, Test ${role}!`, exact: true })).toBeVisible();
+    await expect(overview.page.getByRole('button', { name: 'Làm mới dữ liệu Tổng quan' }).locator('time')).toHaveAttribute('datetime', today);
+    await expect(overview.page.getByRole('region', { name: 'Tổng số phòng' })).toContainText('11');
+    await expect(overview.page.getByRole('region', { name: 'Đặt phòng hôm nay', exact: true })).toContainText('3');
     await expect(overview.page.getByRole('region', { name: 'Doanh thu hôm nay' })).toContainText('1.234.567');
+    await expect(overview.page.getByRole('img', { name: 'Biểu đồ doanh thu 7 ngày' }).locator('path.hms-line-draw')).toBeVisible();
+    await expect(overview.page.locator('.hms-donut-sweep')).toHaveCount(5);
     assert.deepEqual(overview.calls.map(({ path }) => path).sort(), [
-      '/api/reports/revenue', '/api/reports/room-status', '/api/reports/today-operations',
+      '/api/reports/bookings', '/api/reports/revenue', '/api/reports/room-status', '/api/reports/today-operations',
+      ...(role === 'MANAGER' ? ['/api/reservations'] : []),
     ]);
-    assert.deepEqual(overview.calls.find(({ path }) => path.endsWith('/revenue')).params, { from: today, to: today });
+    assert.deepEqual(overview.calls.find(({ path }) => path.endsWith('/revenue')).params, { from: '2026-12-15', to: today });
     if (role === 'ADMIN') {
+      await expect(overview.page.getByText('Dự kiến check-out', { exact: true }).locator('..')).toContainText('6');
+      await expect(overview.page.getByRole('table', { name: 'Số đơn đặt phòng theo ngày' })).toBeVisible();
       await overview.page.getByRole('link', { name: 'Xem báo cáo theo kỳ' }).click();
       await expect(overview.page.getByText('Tổng doanh thu', { exact: true })).toBeVisible();
+    } else {
+      await expect(overview.page.getByRole('region', { name: 'Đặt phòng gần đây', exact: true })).toContainText('DP-TEST');
+      const schedule = overview.page.getByRole('region', { name: 'Lịch đặt phòng hôm nay' });
+      await expect(schedule.getByRole('link', { name: 'Check-in' })).toHaveAttribute('href', `/front-desk?date=${today}&tab=CHECK_IN&q=DP-TEST`);
     }
     await overview.page.close();
   }

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 
 export const fieldLabelStyle: React.CSSProperties = {
@@ -100,10 +100,12 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
 }) => {
   const isFilter = variant === 'filter';
   const [open, setOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; openUp: boolean }>({
+  const listboxId = useId();
+  const [menuPos, setMenuPos] = useState({
     top: 0,
     left: 0,
     width: 200,
+    maxHeight: 230,
     openUp: false,
   });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -135,13 +137,16 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
   const updateMenuPosition = () => {
     if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
+    const gutter = 8;
+    const width = Math.min(Math.max(rect.width, 160), window.innerWidth - gutter * 2);
     const spaceBelow = window.innerHeight - rect.bottom;
     const estimatedHeight = Math.min(240, resolvedOptions.length * 38 + 12);
-    const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+    const openUp = spaceBelow < estimatedHeight && rect.top > spaceBelow;
     setMenuPos({
       top: openUp ? rect.top - 6 : rect.bottom + 6,
-      left: rect.left,
-      width: rect.width,
+      left: Math.max(gutter, Math.min(rect.left, window.innerWidth - width - gutter)),
+      width,
+      maxHeight: Math.min(230, Math.max(0, (openUp ? rect.top : spaceBelow) - 6 - gutter)),
       openUp,
     });
   };
@@ -149,6 +154,9 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
   useEffect(() => {
     if (!open) return;
     updateMenuPosition();
+    const initialOption = menuRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+      ?? menuRef.current?.querySelector<HTMLButtonElement>('[role="option"]');
+    initialOption?.focus();
 
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -183,6 +191,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
 
   const handleSelectOption = (nextValue: string) => {
     setOpen(false);
+    triggerRef.current?.focus();
     if (onChange) {
       const syntheticEvent = {
         target: { value: nextValue, name: name || '' },
@@ -190,6 +199,35 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
       } as React.ChangeEvent<HTMLSelectElement>;
       onChange(syntheticEvent);
     }
+  };
+
+  const handleOptionKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Tab') {
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    const index = options.findIndex((option) => option === document.activeElement);
+    let next: number;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = (index + 1) % options.length;
+        break;
+      case 'ArrowUp':
+        next = (index + options.length - 1) % options.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = options.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    options[next]?.focus();
   };
 
   return (
@@ -206,6 +244,15 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          event.preventDefault();
+          if (!open) {
+            updateMenuPosition();
+            setOpen(true);
+          }
+        }}
         onClick={() => {
           if (!disabled) {
             if (!open) updateMenuPosition();
@@ -227,7 +274,6 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
           fontWeight: isFilter ? 500 : 400,
           color: disabled ? '#8c7a6b' : '#362118',
           textAlign: 'left',
-          outline: 'none',
           cursor: disabled ? 'not-allowed' : 'pointer',
           boxSizing: 'border-box',
           position: 'relative',
@@ -270,13 +316,16 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
         createPortal(
           <div
             ref={menuRef}
+            id={listboxId}
             role="listbox"
+            aria-label={label || placeholder || 'Danh sách lựa chọn'}
+            onKeyDown={handleOptionKeyDown}
             className="hms-fade-in"
             style={{
               position: 'fixed',
               top: `${menuPos.top}px`,
               left: `${menuPos.left}px`,
-              width: `${Math.max(menuPos.width, 160)}px`,
+              width: `${menuPos.width}px`,
               transform: menuPos.openUp ? 'translateY(-100%)' : 'none',
               backgroundColor: '#ffffff',
               border: '1px solid #e2d7c6',
@@ -284,7 +333,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
               boxShadow: '0 14px 32px rgba(48, 25, 16, 0.15)',
               padding: '5px',
               zIndex: 2500,
-              maxHeight: '230px',
+              maxHeight: `${menuPos.maxHeight}px`,
               overflowY: 'auto',
             }}
           >
@@ -295,6 +344,7 @@ export const LuxurySelect: React.FC<LuxurySelectProps> = ({
                   key={opt.value}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={isSelected}
                   onClick={() => handleSelectOption(opt.value)}
                   style={{

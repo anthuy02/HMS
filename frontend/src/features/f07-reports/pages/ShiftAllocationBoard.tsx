@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { reportQueryKeys, reportService } from '../../../api/services/report.service';
+import { reservationService } from '../../../api/services/reservation.service';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { Button } from '../../../components/common/Button';
 import { formatIsoToDisplayVN } from '../../../components/common/CalendarPicker';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { renderQueryState } from '../../../components/common/queryState';
-import { formatCurrencyVND } from '../../../utils/formatters';
 import { RoomStatusSummary } from '../components/RoomStatusSummary';
+import { OverviewContent } from '../components/OverviewContent';
+import { getRecentDates } from '../reportPeriod';
 import '../report.css';
 
 export function ShiftAllocationBoard({ overview = false }: { overview?: boolean }) {
@@ -27,14 +28,28 @@ export function ShiftAllocationBoard({ overview = false }: { overview?: boolean 
     refetchOnWindowFocus: true,
   });
   const today = operationsQuery.data;
-  const date = today?.date ?? '';
-  const period = { from: date, to: date };
+  const date = today?.date;
+  const dates = date ? getRecentDates(date) : [];
+  const period = { from: dates[0] ?? '', to: date ?? '' };
   const revenueQuery = useQuery({
     queryKey: reportQueryKeys.revenue(period),
     queryFn: () => reportService.getRevenueReport(period),
     enabled: canViewRevenue && operationsQuery.isSuccess,
     staleTime: 0,
     refetchOnWindowFocus: false,
+  });
+  const bookingsQuery = useQuery({
+    queryKey: reportQueryKeys.bookings(period),
+    queryFn: () => reportService.getBookingReport(period),
+    enabled: canViewRevenue && operationsQuery.isSuccess,
+    staleTime: 0,
+  });
+  const canViewReservations = canViewRevenue && role === 'MANAGER';
+  const reservationsQuery = useQuery({
+    queryKey: ['reservations'],
+    queryFn: reservationService.getReservations,
+    enabled: canViewReservations,
+    staleTime: 0,
   });
 
   const roomState = renderQueryState(roomsQuery);
@@ -45,22 +60,44 @@ export function ShiftAllocationBoard({ overview = false }: { overview?: boolean 
   const refresh = async () => {
     const [, operations] = await Promise.all([roomsQuery.refetch(), operationsQuery.refetch()]);
     // A changed business date loads revenue through the new query key.
+    const relatedQueries = [];
+    if (canViewReservations) relatedQueries.push(reservationsQuery.refetch());
     if (canViewRevenue && operations.isSuccess && operations.data.date === date) {
-      await revenueQuery.refetch();
+      relatedQueries.push(revenueQuery.refetch(), bookingsQuery.refetch());
     }
+    await Promise.all(relatedQueries);
   };
+
+  if (canViewRevenue) {
+    return (
+      <div className="hms-report-page">
+        <OverviewContent
+          displayName={displayName}
+          dates={dates}
+          rooms={roomsQuery}
+          operations={operationsQuery}
+          revenue={revenueQuery}
+          bookings={bookingsQuery}
+          reservations={canViewReservations ? reservationsQuery : undefined}
+          onRefresh={() => void refresh()}
+          refreshing={roomsQuery.isFetching || operationsQuery.isFetching || revenueQuery.isFetching ||
+            bookingsQuery.isFetching || (canViewReservations && reservationsQuery.isFetching)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="hms-report-page">
       <PageHeader
-        title={canViewRevenue ? 'Tổng quan' : 'Vận hành hôm nay'}
-        subtitle={canViewRevenue && displayName ? `Xin chào, ${displayName} · ${dateLabel}` : dateLabel}
+        title="Vận hành hôm nay"
+        subtitle={dateLabel}
         actions={(
           <Button
             variant="outline"
             icon={<RefreshCw size={15} />}
             onClick={() => void refresh()}
-            disabled={roomsQuery.isFetching || operationsQuery.isFetching || (canViewRevenue && revenueQuery.isFetching)}
+            disabled={roomsQuery.isFetching || operationsQuery.isFetching}
           >
             Làm mới
           </Button>
@@ -78,17 +115,6 @@ export function ShiftAllocationBoard({ overview = false }: { overview?: boolean 
           </section>
         ))}
         {roomState ?? (roomsQuery.data && <RoomStatusSummary rooms={roomsQuery.data} />)}
-        {canViewRevenue && (
-          <section className="hms-report-panel hms-fade-up" aria-labelledby="today-revenue-heading">
-            <h2 id="today-revenue-heading">Doanh thu hôm nay</h2>
-            {operationsQuery.isError ? (
-              <p className="hms-report-message">Cần tải ngày vận hành trước khi xem doanh thu hôm nay.</p>
-            ) : renderQueryState(revenueQuery) ?? (revenueQuery.data && (
-              <p className="hms-report-total-value">{formatCurrencyVND(revenueQuery.data.totalRevenue)}</p>
-            ))}
-            <Link to="/reports">Xem báo cáo theo kỳ</Link>
-          </section>
-        )}
       </div>
     </div>
   );
