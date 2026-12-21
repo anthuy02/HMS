@@ -122,12 +122,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({IllegalStateTransitionException.class, RoomNotAvailableException.class})
     public ResponseEntity<Map<String, Object>> handleConflict(RuntimeException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                "status", 409,
-                "error", "Conflict",
-                "message", ex.getMessage(),
-                "timestamp", Instant.now().toString()
-        ));
+        ErrorCode errorCode = (ex instanceof RoomNotAvailableException)
+                ? ErrorCode.ROOM_NOT_AVAILABLE
+                : ErrorCode.ILLEGAL_STATE_TRANSITION;
+        return error(HttpStatus.CONFLICT, errorCode.name(), ex.getMessage());
     }
 
     @ExceptionHandler({

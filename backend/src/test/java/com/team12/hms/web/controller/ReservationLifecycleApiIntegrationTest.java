@@ -225,7 +225,9 @@ class ReservationLifecycleApiIntegrationTest {
             BigDecimal paidBefore = depositPaid(id);
             int txBefore = countAllTx(id);
 
-            mvc.perform(cancel(id, key())).andExpect(status().isConflict());
+            mvc.perform(cancel(id, key()))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ILLEGAL_STATE_TRANSITION"));
 
             assertThat(reservationStatus(id)).isEqualTo(statusBefore);
             assertThat(depositPaid(id)).isEqualByComparingTo(paidBefore);
@@ -245,7 +247,9 @@ class ReservationLifecycleApiIntegrationTest {
         mvc.perform(cancel(res1, key())).andExpect(status().isOk());
 
         at(D.plusDays(1), LocalTime.of(12, 0, 0));
-        mvc.perform(cancel(res2, key())).andExpect(status().isConflict());
+        mvc.perform(cancel(res2, key()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ILLEGAL_STATE_TRANSITION"));
         assertThat(reservationStatus(res2)).isEqualTo("CONFIRMED");
     }
 
@@ -390,9 +394,62 @@ class ReservationLifecycleApiIntegrationTest {
                 .andExpect(jsonPath("$.checkInDate").value(D.plusDays(1).toString()))
                 .andExpect(jsonPath("$.checkOutDate").value(D.plusDays(3).toString()));
 
-        // Đổi X sang D+5 -> D+7 (trùng đơn Y) -> 409, lịch X giữ nguyên
+        // Đổi X sang D+5 -> D+7 (trùng đơn Y) -> 409 ROOM_NOT_AVAILABLE, lịch X giữ nguyên
         mvc.perform(reschedule(resX, key(), rescheduleBody(D.plusDays(5), D.plusDays(7), false, null)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"));
+        assertThat(checkInDate(resX)).isEqualTo(D.plusDays(1));
+        assertThat(checkOutDate(resX)).isEqualTo(D.plusDays(3));
+    }
+
+    // ------------------------------------------------------------------ TS02-BR25-06
+
+    @Test
+    void ts02Br25_06_rescheduleRoomFullFirstSendIsRetryableWithNewKey() throws Exception {
+        List<RoomEntity> suiteRooms = roomRepository.findAll().stream()
+                .filter(r -> r.getRoomType().getRoomTypeId().equals(suiteId) && !r.isDeleted())
+                .toList();
+        assertThat(suiteRooms).isNotEmpty();
+        for (int i = 1; i < suiteRooms.size(); i++) {
+            RoomEntity extra = suiteRooms.get(i);
+            extra.setStatus("OUT_OF_SERVICE");
+            extra.setMaintenanceReason("Test 1 room");
+            roomRepository.saveAndFlush(extra);
+        }
+
+        at(BOOK_DAY, LocalTime.of(9, 0));
+        UUID resX = createNightly(suiteId, D, D.plusDays(2), null);
+        UUID assignedSuiteRoom = suiteRooms.get(0).getRoomId();
+        mvc.perform(preAssign(resX, assignedSuiteRoom)).andExpect(status().isOk());
+        UUID resY = createNightly(suiteId, D.plusDays(5), D.plusDays(7), null);
+        assertThat(resY).isNotNull();
+
+        BigDecimal paidBefore = depositPaid(resX);
+        BigDecimal snapRateBefore = snapNightlyRate(resX);
+        String snapVoucherBefore = snapVoucherCode(resX);
+        String k1 = key();
+
+        mvc.perform(reschedule(resX, k1, rescheduleBody(D.plusDays(5), D.plusDays(7), false, null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"));
+
+        // Lịch, cọc, snapshot và phòng gán của X giữ nguyên; không có giao dịch nào gắn với K1
+        assertThat(checkInDate(resX)).isEqualTo(D);
+        assertThat(checkOutDate(resX)).isEqualTo(D.plusDays(2));
+        assertThat(depositPaid(resX)).isEqualByComparingTo(paidBefore);
+        assertThat(snapNightlyRate(resX)).isEqualByComparingTo(snapRateBefore);
+        assertThat(snapVoucherCode(resX)).isEqualTo(snapVoucherBefore);
+        assertThat(assignedRoom(resX)).isEqualTo(assignedSuiteRoom);
+        Integer txForK1 = jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ?", Integer.class, k1);
+        assertThat(txForK1).isZero();
+
+        // Đổi lịch X sang khoảng còn trống với key mới K2 -> 200
+        String k2 = key();
+        mvc.perform(reschedule(resX, k2, rescheduleBody(D.plusDays(1), D.plusDays(3), false, null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkInDate").value(D.plusDays(1).toString()))
+                .andExpect(jsonPath("$.checkOutDate").value(D.plusDays(3).toString()));
         assertThat(checkInDate(resX)).isEqualTo(D.plusDays(1));
         assertThat(checkOutDate(resX)).isEqualTo(D.plusDays(3));
     }
