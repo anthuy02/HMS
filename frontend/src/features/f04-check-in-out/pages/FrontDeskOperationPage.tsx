@@ -699,6 +699,33 @@ export const FrontDeskOperationPage: React.FC = () => {
                           Hóa đơn
                         </button>
                       )}
+
+                      {/* Review PR #38: máy chủ đã check-out nhưng phản hồi bị mất (ví dụ thử lại nhận 401, đăng nhập lại
+                          thấy đơn CHECKED_OUT). Còn lần gửi chưa xác nhận thì cho gửi lại đúng key và payload đã lưu để
+                          lấy kết quả cũ (BR-90) và xóa bản ghi khi nhận 2xx. */}
+                      {r.stayStatus === 'CHECKED_OUT' &&
+                        pendingCheckOuts.some((attempt) => attempt.reservationId === r.id) && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCheckOutRes(r.rawRes)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            marginLeft: '8px',
+                            padding: '6px 14px',
+                            backgroundColor: '#fef3c7',
+                            border: '1px solid #fde68a',
+                            borderRadius: '8px',
+                            color: '#92400e',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Kiểm tra kết quả check-out
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

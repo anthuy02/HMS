@@ -283,6 +283,10 @@ async function runCheckOutScenario(name, config) {
       if (res.delayMs) {
         await new Promise((resolve) => setTimeout(resolve, res.delayMs));
       }
+      if (res.applied) {
+        // Máy chủ đã check-out xong (phản hồi có thể bị mất trên đường về, CO-22).
+        reservation.status = 'CHECKED_OUT';
+      }
       if (res.abort) {
         // Giả lập mất kết nối giữa chừng: trình duyệt không nhận được phản hồi.
         return route.abort('failed').catch(() => {});
@@ -1635,6 +1639,59 @@ async function verifyCheckOutRealApi() {
     await page.locator('button[type="submit"]').click();
     await page.waitForURL(/\/front-desk/);
   };
+
+  // CO-22 (review PR #38): máy chủ đã check-out nhưng phản hồi mất -> Thử lại nhận 401 -> đăng nhập lại ->
+  // GET /reservations trả CHECKED_OUT. Đơn đó phải có nút "Kiểm tra kết quả check-out" gửi lại đúng key và payload cũ
+  // (BR-90: máy chủ trả lại kết quả cũ); đơn CHECKED_OUT không có lần gửi chờ thì không có nút.
+  await runCheckOutScenario('CO-22 (đã check-out, mất phản hồi -> 401 -> đăng nhập lại -> Kiểm tra kết quả check-out -> 200)', {
+    reservationId: 'res-co-22',
+    reservationCode: 'CO22',
+    extraReservations: [
+      { id: 'res-cx-22', reservationCode: 'CX22', roomId: 'room-202', roomNumber: '202', status: 'CHECKED_OUT' },
+    ],
+    onInterimBalance: (attempt) => (attempt === 1
+      ? { status: 200, json: oracleToInterimBalance('A', 'res-co-22') }
+      : { status: 409, json: { code: 'INVALID_OPERATION_STATE', message: 'Đơn đã check-out.' } }),
+    onCheckOut: (attempt) => {
+      if (attempt === 1) return { abort: true, applied: true };
+      if (attempt === 2) return { status: 401, json: { code: 'UNAUTHORIZED', message: 'Phiên đăng nhập đã hết hạn.' } };
+      return {
+        status: 200,
+        json: {
+          reservationCode: 'CO22', status: 'CHECKED_OUT',
+          invoiceId: 'inv-co-22', invoiceNumber: 'INV-CO22',
+          totalAmount: oracleA.totalAmount, amountDue: oracleA.amountDue, roomStatus: 'CLEANING',
+        },
+      };
+    },
+    verify: async ({ page, dialog, requests }) => {
+      await dialog.getByRole('button', { name: 'Thu 3.247.000 đ và check-out' }).click();
+      await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Thử lại' }).click();
+      await page.waitForURL(/\/login/);
+      const stored = await readCoStored(page, 'res-co-22');
+      assert.ok(stored, '401 on retry must keep the pending check-out');
+
+      await reloginCheckOut(page);
+      const row = page.getByRole('row').filter({ hasText: 'CO22' });
+      await expect(row).toContainText('Đã check-out');
+      const otherRow = page.getByRole('row').filter({ hasText: 'CX22' });
+      await expect(otherRow).toBeVisible();
+      await expect(otherRow.getByRole('button', { name: 'Kiểm tra kết quả check-out' })).toHaveCount(0);
+
+      await row.getByRole('button', { name: 'Kiểm tra kết quả check-out' }).click();
+      const reopened = page.getByRole('dialog', { name: /Trả Phòng 201/ });
+      await expect(reopened).toBeVisible();
+      await reopened.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(page.getByRole('dialog', { name: /Check-out thành công/ })).toBeVisible();
+
+      assert.equal(requests.checkOut.length, 3);
+      assert.equal(new Set(requests.checkOut.map((r) => r.key)).size, 1, 'Result check must reuse the stored key');
+      assert.equal(new Set(requests.checkOut.map((r) => r.rawBody)).size, 1, 'Result check must reuse the stored payload');
+      assert.equal(await readCoStored(page, 'res-co-22'), null, '200 must clear the pending check-out');
+      await expect(row.getByRole('button', { name: 'Kiểm tra kết quả check-out' })).toHaveCount(0);
+    },
+  });
 
   // CO-16: 502 -> Thử lại -> 401 -> đăng nhập lại cùng tài khoản -> mở lại modal -> Thử lại -> 200
   await runCheckOutScenario('CO-16 (502 -> Thử lại -> 401 -> đăng nhập lại -> Thử lại -> 200)', {
