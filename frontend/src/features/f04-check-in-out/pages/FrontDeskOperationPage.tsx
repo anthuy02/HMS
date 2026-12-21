@@ -8,7 +8,9 @@ import { reservationService } from '../../../api/services/reservation.service';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { Reservation } from '../../../types/reservation.types';
 import { CheckInModal, type CheckInAttempt } from '../components/CheckInModal';
-import { CheckOutModal } from '../components/CheckOutModal';
+import { CheckOutModal, type CheckOutAttempt } from '../components/CheckOutModal';
+import { pendingCheckOutStorage } from '../pendingCheckOutStorage';
+import { useAuth } from '../../../app/providers/AuthProvider';
 import { InterimBalanceModal } from '../components/InterimBalanceModal';
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { SearchInput, LuxurySelect, LuxuryInput, QuantityStepper, Pagination } from '../../../components/common/FormControls';
@@ -48,6 +50,8 @@ export const FrontDeskOperationPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { notify } = useNotification();
+  const { user } = useAuth();
+  const currentUserId = user?.id;
 
   // Active Tab: CHECK_IN (default) vs CHECK_OUT
   const activeTab = searchParams.get('tab') === 'CHECK_OUT' ? 'CHECK_OUT' : 'CHECK_IN';
@@ -71,6 +75,9 @@ export const FrontDeskOperationPage: React.FC = () => {
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
   const [pendingCheckIns, setPendingCheckIns] = useState<CheckInAttempt[]>([]);
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
+  const [pendingCheckOuts, setPendingCheckOuts] = useState<CheckOutAttempt[]>(() =>
+    pendingCheckOutStorage.load(currentUserId),
+  );
   const [balanceTarget, setBalanceTarget] = useState<CheckOutRow | null>(null);
   const [serviceTargetRow, setServiceTargetRow] = useState<CheckOutRow | null>(null);
   const [serviceMode, setServiceMode] = useState<'CATALOG' | 'DAMAGE'>('CATALOG');
@@ -99,6 +106,10 @@ export const FrontDeskOperationPage: React.FC = () => {
     setCheckOutPage(1);
   }, [searchQuery, selectedDate]);
 
+  useEffect(() => {
+    setPendingCheckOuts(pendingCheckOutStorage.load(currentUserId));
+  }, [currentUserId]);
+
   // Handle Tab Switch
   const handleTabChange = (tab: 'CHECK_IN' | 'CHECK_OUT') => {
     const params = new URLSearchParams(searchParams);
@@ -121,6 +132,22 @@ export const FrontDeskOperationPage: React.FC = () => {
       const others = pending.filter(({ reservationId, roomId }) => reservationId !== attempt.reservationId || roomId !== attempt.roomId);
       return uncertain ? [attempt, ...others] : others;
     });
+  };
+
+  // Trả về false khi không ghi được sessionStorage để CheckOutModal chặn lần gửi mới (review PR #33).
+  // Chỉ đưa lần gửi vào pendingCheckOuts khi đã lưu được: nếu không, modal sẽ coi một lần gửi chưa từng đi
+  // là "chưa rõ kết quả" và lần bấm sau đi qua nhánh thử lại, bỏ qua điều kiện chặn (review PR #33 vòng 4).
+  // Lần gửi đang dở thì đã được lưu ở bước write-ahead trước đó, nên state giữ nguyên vẫn còn nó.
+  const rememberUncertainCheckOut = (attempt: CheckOutAttempt): boolean => {
+    const { items, persisted } = pendingCheckOutStorage.save(currentUserId, attempt);
+    if (persisted) {
+      setPendingCheckOuts(items);
+    }
+    return persisted;
+  };
+
+  const clearPendingCheckOut = (reservationId: string) => {
+    setPendingCheckOuts(pendingCheckOutStorage.remove(currentUserId, reservationId));
   };
 
   const handleOpenQuickService = (row: CheckOutRow) => {
@@ -726,8 +753,12 @@ export const FrontDeskOperationPage: React.FC = () => {
 
       {selectedCheckOutRes && (
         <CheckOutModal
+          key={selectedCheckOutRes.id}
           isOpen={!!selectedCheckOutRes}
           reservation={selectedCheckOutRes}
+          pendingAttempt={pendingCheckOuts.find((attempt) => attempt.reservationId === selectedCheckOutRes.id)}
+          onUncertainAttempt={rememberUncertainCheckOut}
+          onAttemptResolved={clearPendingCheckOut}
           onClose={() => setSelectedCheckOutRes(null)}
           onSuccess={({ invoiceId, invoiceNumber }) => {
             const billingLink = invoiceId

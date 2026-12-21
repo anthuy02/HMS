@@ -246,7 +246,29 @@ try {
     headers: { Authorization: `Bearer ${receptionistToken}` },
   });
   assert.equal(afterLogout.status(), 401, 'Logout must revoke the token on the server');
-  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry and logout revocation.');
+
+  // Read-only Manager smoke check for FE-08: GET /vouchers and GET /holidays return 200.
+  const managerContext = await browser.newContext({ baseURL });
+  const managerPage = await managerContext.newPage();
+  await managerPage.goto('/login');
+  await managerPage.locator('input[name="username"]').fill('quanly01');
+  await managerPage.locator('input[type="password"]').fill('Hotel@2026');
+  await managerPage.locator('button[type="submit"]').click();
+  await expect(managerPage).not.toHaveURL(/\/login$/);
+  await managerPage.goto('/system-settings');
+  const vouchersReq = managerPage.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/vouchers' && response.request().method() === 'GET',
+  );
+  await managerPage.getByRole('tab', { name: 'Voucher' }).click();
+  assert.equal((await vouchersReq).status(), 200, 'Manager must be able to read /api/vouchers');
+  const holidaysReq = managerPage.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/holidays' && response.request().method() === 'GET',
+  );
+  await managerPage.getByRole('tab', { name: 'Ngày lễ' }).click();
+  assert.equal((await holidaysReq).status(), 200, 'Manager must be able to read /api/holidays');
+  await managerContext.close();
+
+  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry, logout revocation, and FE-08 read-only config smoke.');
 } finally {
   await browser.close();
 }

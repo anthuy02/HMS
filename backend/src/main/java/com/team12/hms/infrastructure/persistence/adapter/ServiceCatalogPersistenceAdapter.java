@@ -36,6 +36,11 @@ public class ServiceCatalogPersistenceAdapter implements ServiceCatalogPort {
     }
 
     @Override
+    public Optional<ServiceCatalogItem> findByCodeForUpdate(String code) {
+        return repository.findByCodeForUpdate(code).map(ServiceCatalogPersistenceAdapter::toDomain);
+    }
+
+    @Override
     public boolean existsByCodeIgnoreCase(String code) {
         return repository.existsByCodeIgnoreCase(code);
     }

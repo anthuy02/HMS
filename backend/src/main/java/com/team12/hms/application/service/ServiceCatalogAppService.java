@@ -60,7 +60,7 @@ public class ServiceCatalogAppService implements ServiceCatalogUseCase {
     @Override
     @Transactional
     public ServiceCatalogItem updateItem(String code, String name, String category, BigDecimal unitPrice, Boolean active) {
-        ServiceCatalogItem existing = serviceCatalogPort.findByCode(code)
+        ServiceCatalogItem existing = serviceCatalogPort.findByCodeForUpdate(code)
                 .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy mục danh mục: " + code));
 
         if (category != null) {
@@ -70,16 +70,15 @@ public class ServiceCatalogAppService implements ServiceCatalogUseCase {
                         "Không được thay đổi loại dịch vụ (category) của mục danh mục hiện có");
             }
         }
-        if (unitPrice == null) {
-            throw new ValidationException(ErrorCode.INVALID_SERVICE_CHARGE, "Đơn giá dịch vụ không được để trống");
-        }
 
+        String targetName = name != null ? name : existing.getName();
+        BigDecimal targetUnitPrice = unitPrice != null ? unitPrice : existing.getUnitPrice();
         boolean targetActive = active != null ? active : existing.isActive();
         ServiceCatalogItem updated = ServiceCatalogItem.create(
                 existing.getCode(),
-                name,
+                targetName,
                 existing.getCategory(),
-                unitPrice,
+                targetUnitPrice,
                 targetActive
         );
         return serviceCatalogPort.update(updated);

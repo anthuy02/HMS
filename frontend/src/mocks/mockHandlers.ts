@@ -4,8 +4,18 @@ import { normalizePassword } from '../utils/passwordPolicy';
 import { User, LoginCredentials, AuthResponse, Role } from '../types/rbac.types';
 import { Room, RoomStatus, RoomType, RoomTypeDto, RoomPayload, RoomTypePayload, CleaningTask } from '../types/room.types';
 import { Reservation, AvailabilityQuery, BookingType } from '../types/reservation.types';
-import { Invoice, InvoiceItem, PaymentRecord, PaymentMethod } from '../types/billing.types';
-import { SystemConfig, Holiday, ServiceCatalogItem, Voucher } from '../types/systemConfig.types';
+import { Invoice, InterimBalance } from '../types/billing.types';
+import {
+  CreateCatalogItemRequest,
+  Holiday,
+  HolidayRequest,
+  ServiceCatalogItem,
+  SystemConfig,
+  UpdateCatalogItemRequest,
+  UpdateConfigRequest,
+  Voucher,
+  VoucherRequest,
+} from '../types/systemConfig.types';
 import {
   validateNightlyDates,
   validateHourlyBooking,
@@ -964,6 +974,7 @@ export const mockHandlers = {
         id: `inv-${res.id}`,
         invoiceNumber: `INV-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${room.roomNumber}`,
         reservationId: res.id,
+        reservationCode: res.reservationCode,
         roomNumber: room.roomNumber,
         guestName: res.guestInfo.fullName,
         bookingType: res.bookingType,
@@ -995,6 +1006,7 @@ export const mockHandlers = {
         depositPaid: res.depositPaid,
         amountDue: calc.amountDue,
         status: 'DRAFT',
+        issuedAt: new Date().toISOString(),
         payments: [
           {
             id: `pay-init-${Date.now()}`,
@@ -1016,232 +1028,294 @@ export const mockHandlers = {
     return { reservation: res, room };
   },
 
-  // Xem số dư tạm tính tại thời điểm hiện tại (BR-87)
-  getInterimBalance: async (reservationId: string): Promise<Invoice> => {
+  // Xem số dư tạm tính tại thời điểm hiện tại (BR-87) - đủ 17 trường
+  getInterimBalance: async (reservationId: string): Promise<InterimBalance> => {
     const reservations = mockDb.getReservations();
     const res = reservations.find((r) => r.id === reservationId);
-    if (!res || res.status !== 'CHECKED_IN') {
-      throw new Error('Quy tắc [BR-87]: Chỉ xem số dư tạm tính đối với phòng đang ở (CHECKED_IN).');
+    if (!res) {
+      throw createMockHttpError(404, 'Không tìm thấy đơn đặt phòng.');
+    }
+    if (res.status !== 'CHECKED_IN') {
+      throw createMockHttpError(409, 'Quy tắc [BR-87]: Chỉ xem số dư tạm tính đối với phòng đang ở (CHECKED_IN).');
     }
 
     const invoices = mockDb.getInvoices();
-    const invoice = invoices.find((inv) => inv.reservationId === res.id);
-    if (!invoice) throw new Error('Chưa có hóa đơn cho đơn đặt phòng này.');
+    const existing = invoices.find((inv) => inv.reservationId === res.id);
+    if (existing) {
+      return {
+        reservationId: res.id,
+        asOf: new Date().toISOString(),
+        roomCharge: existing.roomCharge,
+        holidaySurcharge: existing.holidaySurcharge,
+        earlyCheckInSurcharge: existing.earlyCheckInSurcharge,
+        lateCheckOutSurcharge: existing.lateCheckOutSurcharge,
+        extraAdultSurcharge: existing.extraAdultSurcharge,
+        extraChildSurcharge: existing.extraChildSurcharge,
+        discount: existing.discount,
+        serviceFeeBase: existing.serviceFeeBase,
+        serviceFee: existing.serviceFee,
+        extraServicesTotal: existing.extraServicesTotal,
+        taxableAmount: existing.taxableAmount,
+        vatAmount: existing.vatAmount,
+        totalAmount: existing.totalAmount,
+        depositPaid: existing.depositPaid,
+        amountDue: existing.amountDue,
+      };
+    }
 
-    return invoice;
+    const nights = Math.max(
+      1,
+      Math.round((new Date(res.checkOutDate).getTime() - new Date(res.checkInDate).getTime()) / (1000 * 3600 * 24))
+    );
+    const calc = calculateFullInvoice({
+      bookingType: res.bookingType,
+      nightlyRate: res.snapNightlyRate,
+      nights,
+      hourlyDurationHours: res.hourlyDurationHours || 2,
+      actualCheckInTime: res.actualCheckInTime,
+      depositPaid: res.depositPaid,
+    });
+
+    return {
+      reservationId: res.id,
+      asOf: new Date().toISOString(),
+      roomCharge: calc.roomCharge,
+      holidaySurcharge: calc.holidaySurcharge,
+      earlyCheckInSurcharge: calc.earlyCheckInSurcharge,
+      lateCheckOutSurcharge: calc.lateCheckOutSurcharge,
+      extraAdultSurcharge: calc.extraAdultSurcharge,
+      extraChildSurcharge: calc.extraChildSurcharge,
+      discount: calc.discount,
+      serviceFeeBase: calc.serviceFeeBase,
+      serviceFee: calc.serviceFee,
+      extraServicesTotal: calc.servicesTotal,
+      taxableAmount: calc.taxableAmount,
+      vatAmount: calc.vatAmount,
+      totalAmount: calc.totalAmount,
+      depositPaid: res.depositPaid,
+      amountDue: calc.amountDue,
+    };
   },
 
   // Check-out xử lý 3 nhánh amountDue & chuyển phòng sang CLEANING (BR-83, BR-84, BR-111)
   checkOut: async (
     reservationId: string,
-    actualCheckoutTime?: string
-  ): Promise<{ reservation: Reservation; room: Room; invoice: Invoice; branchMessage: string }> => {
+    payload: { paymentAmount?: number } = {},
+    idempotencyKey?: string
+  ): Promise<{
+    reservationCode: string;
+    status: 'CHECKED_OUT';
+    invoiceId: string;
+    invoiceNumber: string;
+    totalAmount: number;
+    amountDue: number;
+    roomStatus: 'CLEANING';
+  }> => {
+    void idempotencyKey;
     const reservations = mockDb.getReservations();
     const res = reservations.find((r) => r.id === reservationId);
-    if (!res || res.status !== 'CHECKED_IN') {
-      throw new Error('Quy tắc [BR-83]: Chỉ được trả phòng cho đơn đang ở (CHECKED_IN).');
+    if (!res) throw createMockHttpError(404, 'Không tìm thấy đơn đặt phòng.');
+    if (res.status !== 'CHECKED_IN') {
+      throw createMockHttpError(409, 'Quy tắc [BR-83]: Chỉ được trả phòng cho đơn đang ở (CHECKED_IN).');
+    }
+
+    const balance = await mockHandlers.getInterimBalance(reservationId);
+    if (balance.amountDue > 0 && payload.paymentAmount !== balance.amountDue) {
+      throw createMockHttpError(422, 'Số tiền thanh toán không khớp số dư hiện tại.');
     }
 
     const rooms = mockDb.getRooms();
-    const room = rooms.find((r) => r.id === res.roomId);
-    if (!room) throw new Error('Phòng không tồn tại.');
+    const room = rooms.find((r) => r.id === res.roomId || r.roomNumber === res.roomNumber);
+    const nowIso = new Date().toISOString();
+    res.actualCheckOutTime = nowIso;
 
-    const checkoutTime = actualCheckoutTime || new Date().toISOString();
-    res.actualCheckOutTime = checkoutTime;
-
-    // Tính toán hóa đơn đầy đủ với phụ thu trả muộn (BR-11, BR-50)
     const invoices = mockDb.getInvoices();
-    const invoice = invoices.find((inv) => inv.reservationId === res.id);
-    if (!invoice) throw new Error('Không tìm thấy hóa đơn.');
+    let invoice = invoices.find((inv) => inv.reservationId === res.id);
+    const roomNumber = room?.roomNumber || res.roomNumber || '---';
 
-    const nights = Math.max(1, (new Date(res.checkOutDate).getTime() - new Date(res.checkInDate).getTime()) / (1000 * 3600 * 24));
-    const calc = calculateFullInvoice({
-      bookingType: res.bookingType,
-      nightlyRate: res.snapNightlyRate,
-      nights,
-      hourlyDurationHours: res.hourlyDurationHours,
-      actualCheckInTime: res.actualCheckInTime,
-      actualCheckOutTime: checkoutTime,
-      servicesTotal: invoice.extraServicesTotal,
-      depositPaid: res.depositPaid,
-    });
-
-    invoice.lateCheckOutSurcharge = calc.lateCheckOutSurcharge;
-    invoice.totalAmount = calc.totalAmount;
-    invoice.amountDue = calc.amountDue;
-
-    // Đánh giá 3 nhánh của amountDue (BR-84):
-    let branchMessage = '';
-    if (calc.amountDue > 0) {
-      branchMessage = `Nhánh 1 [amountDue > 0]: Thu thêm ${calc.amountDue.toLocaleString()} VNĐ từ khách hàng qua Cổng thanh toán.`;
-      invoice.payments.push({
-        id: `pay-settle-${Date.now()}`,
-        type: 'CHECKOUT_CHARGE',
-        amount: calc.amountDue,
-        method: 'BANK_TRANSFER',
-        transactionDate: new Date().toISOString(),
-        idempotencyKey: `settle-${invoice.id}`,
-        note: 'Thanh toán dứt điểm khi check-out',
-        status: 'SUCCEEDED',
-      });
-    } else if (calc.amountDue === 0) {
-      branchMessage = 'Nhánh 2 [amountDue = 0]: Cọc khớp 100% chi phí. Bỏ qua cổng thanh toán, hoàn tất tất toán.';
+    if (!invoice) {
+      invoice = {
+        id: `inv-${res.id}`,
+        invoiceNumber: `INV-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${roomNumber}`,
+        reservationId: res.id,
+        reservationCode: res.reservationCode,
+        roomNumber,
+        guestName: res.guestInfo.fullName,
+        bookingType: res.bookingType,
+        checkInDate: res.checkInDate,
+        checkOutDate: res.checkOutDate,
+        roomCharge: balance.roomCharge,
+        holidaySurcharge: balance.holidaySurcharge,
+        earlyCheckInSurcharge: balance.earlyCheckInSurcharge,
+        lateCheckOutSurcharge: balance.lateCheckOutSurcharge,
+        extraAdultSurcharge: balance.extraAdultSurcharge,
+        extraChildSurcharge: balance.extraChildSurcharge,
+        discount: balance.discount,
+        serviceFeeBase: balance.serviceFeeBase,
+        serviceFee: balance.serviceFee,
+        extraServicesTotal: balance.extraServicesTotal,
+        taxableAmount: balance.taxableAmount,
+        vatAmount: balance.vatAmount,
+        totalAmount: balance.totalAmount,
+        depositPaid: balance.depositPaid,
+        amountDue: balance.amountDue,
+        status: 'ISSUED',
+        issuedAt: nowIso,
+        createdAt: nowIso,
+      };
+      invoices.push(invoice);
     } else {
-      const refund = Math.abs(calc.amountDue);
-      branchMessage = `Nhánh 3 [amountDue < 0]: Hoàn lại tiền cọc dư ${refund.toLocaleString()} VNĐ cho khách hàng qua Cổng thanh toán.`;
-      invoice.payments.push({
-        id: `pay-refund-${Date.now()}`,
-        type: 'CHECKOUT_REFUND',
-        amount: refund,
-        method: 'BANK_TRANSFER',
-        transactionDate: new Date().toISOString(),
-        idempotencyKey: `refund-${invoice.id}`,
-        note: 'Hoàn tiền cọc thừa',
-        status: 'SUCCEEDED',
-      });
+      invoice.reservationCode = res.reservationCode;
+      invoice.roomCharge = balance.roomCharge;
+      invoice.holidaySurcharge = balance.holidaySurcharge;
+      invoice.earlyCheckInSurcharge = balance.earlyCheckInSurcharge;
+      invoice.lateCheckOutSurcharge = balance.lateCheckOutSurcharge;
+      invoice.extraAdultSurcharge = balance.extraAdultSurcharge;
+      invoice.extraChildSurcharge = balance.extraChildSurcharge;
+      invoice.discount = balance.discount;
+      invoice.serviceFeeBase = balance.serviceFeeBase;
+      invoice.serviceFee = balance.serviceFee;
+      invoice.extraServicesTotal = balance.extraServicesTotal;
+      invoice.taxableAmount = balance.taxableAmount;
+      invoice.vatAmount = balance.vatAmount;
+      invoice.totalAmount = balance.totalAmount;
+      invoice.depositPaid = balance.depositPaid;
+      invoice.amountDue = balance.amountDue;
+      invoice.status = 'ISSUED';
+      invoice.issuedAt = nowIso;
     }
 
-    // BR-54: Hóa đơn chuyển ISSUED (bất biến)
-    invoice.status = 'ISSUED';
-    invoice.amountDue = 0; // Đã tất toán xong
-
     // BR-65, BR-66: Phòng chuyển sang CLEANING, đơn sang CHECKED_OUT
-    room.status = 'CLEANING';
-    room.assignedReservationId = undefined;
+    if (room) {
+      room.status = 'CLEANING';
+      room.assignedReservationId = undefined;
+      const cleaningTasks = mockDb.getCleaningTasks();
+      const newTask: CleaningTask = {
+        id: `task-${room.roomNumber}-${Date.now().toString().slice(-4)}`,
+        roomId: room.id,
+        roomNumber: room.roomNumber,
+        reservationId: res.id,
+        status: 'PENDING',
+        createdAt: nowIso,
+      };
+      cleaningTasks.push(newTask);
+      mockDb.saveCleaningTasks(cleaningTasks);
+      mockDb.saveRooms(rooms);
+    }
+
     res.status = 'CHECKED_OUT';
-
-    // BR-111: Tự động khởi tạo nhiệm vụ dọn phòng trạng thái PENDING
-    const cleaningTasks = mockDb.getCleaningTasks();
-    const newTask: CleaningTask = {
-      id: `task-${room.roomNumber}-${Date.now().toString().slice(-4)}`,
-      roomId: room.id,
-      roomNumber: room.roomNumber,
-      reservationId: res.id,
-      status: 'PENDING',
-      createdAt: new Date().toISOString(),
-    };
-    cleaningTasks.push(newTask);
-
-    mockDb.saveCleaningTasks(cleaningTasks);
-    mockDb.saveRooms(rooms);
     mockDb.saveReservations(reservations);
     mockDb.saveInvoices(invoices);
 
-    return { reservation: res, room, invoice, branchMessage };
+    return {
+      reservationCode: res.reservationCode,
+      status: 'CHECKED_OUT',
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      totalAmount: invoice.totalAmount,
+      amountDue: invoice.amountDue,
+      roomStatus: 'CLEANING',
+    };
   },
 
   // ==========================================
-  // [F05] Billing & Payments (BR-85, BR-86, BR-90)
+  // [F05] Billing & Invoices (BR-50, BR-54)
   // ==========================================
   getInvoices: async (): Promise<Invoice[]> => {
-    return mockDb.getInvoices();
+    return mockDb.getInvoices().filter((inv) => inv.status === 'ISSUED');
   },
 
   getInvoiceById: async (invoiceId: string): Promise<Invoice | null> => {
     const invoices = mockDb.getInvoices();
-    return invoices.find((inv) => inv.id === invoiceId || inv.invoiceNumber === invoiceId) || (invoiceId === 'INV-001' ? invoices[0] : null) || null;
+    return invoices.find((inv) => inv.id === invoiceId || inv.invoiceNumber === invoiceId) || null;
   },
 
   getInvoiceByReservation: async (reservationId: string): Promise<Invoice | null> => {
     const invoices = mockDb.getInvoices();
-    return invoices.find((inv) => inv.reservationId === reservationId) || null;
-  },
-
-  applyDiscount: async (invoiceId: string, discountPercent: number): Promise<Invoice> => {
-    const invoices = mockDb.getInvoices();
-    const invoice = invoices.find((inv) => inv.id === invoiceId || inv.invoiceNumber === invoiceId) || (invoiceId === 'INV-001' ? invoices[0] : null);
-    if (!invoice) throw new Error('Không tìm thấy hóa đơn.');
-    invoice.discount = Math.round(invoice.roomCharge * (discountPercent / 100));
-    const calc = calculateFullInvoice({
-      bookingType: invoice.bookingType,
-      nightlyRate: invoice.roomCharge,
-      servicesTotal: invoice.extraServicesTotal,
-      voucher: {
-        type: 'PERCENT',
-        value: discountPercent,
-      },
-      depositPaid: invoice.depositPaid,
-    });
-    invoice.taxableAmount = calc.taxableAmount;
-    invoice.vatAmount = calc.vatAmount;
-    invoice.totalAmount = calc.totalAmount;
-    invoice.amountDue = calc.amountDue;
-    mockDb.saveInvoices(invoices);
-    return invoice;
-  },
-
-  payInvoice: async (
-    invoiceId: string,
-    amount: number,
-    method: PaymentMethod,
-    idempotencyKey: string,
-    note?: string
-  ): Promise<Invoice> => {
-    const invoices = mockDb.getInvoices();
-    const invoice = invoices.find((inv) => inv.id === invoiceId);
-    if (!invoice) throw new Error('Không tìm thấy hóa đơn.');
-    invoice.payments.push({
-      id: `pay-${Date.now()}`,
-      type: 'CHECKOUT_CHARGE',
-      amount,
-      method,
-      transactionDate: new Date().toISOString(),
-      idempotencyKey,
-      note,
-      status: 'SUCCEEDED',
-    });
-    invoice.amountDue = Math.max(0, invoice.amountDue - amount);
-    if (invoice.amountDue === 0) {
-      invoice.status = 'ISSUED';
-    }
-    mockDb.saveInvoices(invoices);
-    return invoice;
+    return invoices.find((inv) => inv.reservationId === reservationId && inv.status === 'ISSUED') || null;
   },
 
   // ==========================================
   // [F06] Service & Housekeeping (BR-34..36, BR-110..114)
   // ==========================================
   getCatalogItems: async (): Promise<ServiceCatalogItem[]> => {
+    const role = getStoredMockRole();
+    if (role === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem danh mục dịch vụ.');
+    }
     return mockDb.getCatalog();
   },
 
-  saveCatalogItem: async (
-    item: ServiceCatalogItem,
-    role: Role,
-    existingCode?: string,
-  ): Promise<ServiceCatalogItem> => {
-    if (role !== 'ADMIN') {
-      throw new Error('Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
+  createCatalogItem: async (body: CreateCatalogItemRequest): Promise<ServiceCatalogItem> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
     }
-
     const catalog = mockDb.getCatalog();
-    const current = catalog.find((entry) => entry.code === existingCode);
-    if (existingCode !== undefined && !current) {
-      throw new Error('Không tìm thấy dịch vụ cần cập nhật.');
-    }
-
-    const code = current?.code ?? item.code.trim();
-    const category = current?.category ?? item.category;
-    const name = item.name.trim();
+    const code = body.code.trim();
+    const name = body.name.trim();
     if (!/^[A-Za-z0-9]{2,10}$/.test(code)) {
-      throw new Error('Mã dịch vụ phải có từ 2 đến 10 ký tự chữ hoặc số.');
+      throw createMockHttpError(422, 'Mã dịch vụ phải có từ 2 đến 10 ký tự chữ hoặc số.');
     }
-    if (!current && catalog.some((entry) => entry.code.toLowerCase() === code.toLowerCase())) {
-      throw new Error('Mã dịch vụ này đã tồn tại.');
+    if (catalog.some((entry) => entry.code.toLowerCase() === code.toLowerCase())) {
+      throw createMockHttpError(409, 'Mã dịch vụ này đã tồn tại.');
     }
     if (!name || name.length > 100) {
-      throw new Error('Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+      throw createMockHttpError(422, 'Tên dịch vụ phải có từ 1 đến 100 ký tự.');
     }
-    if (category !== 'MINIBAR' && category !== 'LAUNDRY') {
-      throw new Error('Loại dịch vụ phải là Minibar hoặc Giặt ủi.');
+    if (body.category !== 'MINIBAR' && body.category !== 'LAUNDRY') {
+      throw createMockHttpError(422, 'Loại dịch vụ phải là Minibar hoặc Giặt ủi.');
     }
-    if (!Number.isInteger(item.unitPrice) || item.unitPrice < 1 || item.unitPrice > 5_000_000) {
-      throw new Error('Đơn giá phải là số nguyên từ 1 đến 5.000.000 ₫.');
+    if (!Number.isInteger(body.unitPrice) || body.unitPrice < 1 || body.unitPrice > 5_000_000) {
+      throw createMockHttpError(422, 'Đơn giá phải là số nguyên từ 1 đến 5.000.000đ.');
     }
+    const created: ServiceCatalogItem = {
+      code,
+      name,
+      category: body.category,
+      unitPrice: body.unitPrice,
+      active: body.active ?? true,
+    };
+    mockDb.saveCatalog([...catalog, created]);
+    return created;
+  },
 
-    const saved = { code, name, category, unitPrice: item.unitPrice, active: item.active };
-    mockDb.saveCatalog(current ? catalog.map((entry) => entry.code === code ? saved : entry) : [...catalog, saved]);
-    return saved;
+  updateCatalogItem: async (
+    code: string,
+    body: UpdateCatalogItemRequest,
+  ): Promise<ServiceCatalogItem> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
+    }
+    const catalog = mockDb.getCatalog();
+    const current = catalog.find((entry) => entry.code === code);
+    if (!current) {
+      throw createMockHttpError(404, 'Không tìm thấy dịch vụ cần cập nhật.');
+    }
+    let nextName = current.name;
+    if (body.name !== undefined && body.name !== null) {
+      const trimmed = body.name.trim();
+      if (!trimmed || trimmed.length > 100) {
+        throw createMockHttpError(422, 'Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+      }
+      nextName = trimmed;
+    }
+    let nextPrice = current.unitPrice;
+    if (body.unitPrice !== undefined && body.unitPrice !== null) {
+      if (!Number.isInteger(body.unitPrice) || body.unitPrice < 1 || body.unitPrice > 5_000_000) {
+        throw createMockHttpError(422, 'Đơn giá phải là số nguyên từ 1 đến 5.000.000đ.');
+      }
+      nextPrice = body.unitPrice;
+    }
+    const nextActive = body.active !== undefined && body.active !== null ? body.active : current.active;
+    const updated: ServiceCatalogItem = {
+      code: current.code,
+      name: nextName,
+      category: current.category,
+      unitPrice: nextPrice,
+      active: nextActive,
+    };
+    mockDb.saveCatalog(catalog.map((entry) => (entry.code === current.code ? updated : entry)));
+    return updated;
   },
 
   orderService: async (roomNumber: string, itemCode: string, quantity: number): Promise<Invoice> => {
@@ -1264,6 +1338,7 @@ export const mockHandlers = {
     if (!invoice) throw new Error('Không tìm thấy hóa đơn chưa xuất của phòng.');
 
     const lineTotal = item.unitPrice * quantity;
+    invoice.items = invoice.items ?? [];
     invoice.items.push({
       id: `it-${Date.now()}-${item.code}`,
       description: `${item.name} (${item.code})`,
@@ -1277,7 +1352,7 @@ export const mockHandlers = {
     invoice.extraServicesTotal += lineTotal;
     // Cập nhật lại các chỉ số hóa đơn
     const calc = calculateFullInvoice({
-      bookingType: invoice.bookingType,
+      bookingType: invoice.bookingType ?? 'NIGHTLY',
       nightlyRate: invoice.roomCharge,
       servicesTotal: invoice.extraServicesTotal,
       depositPaid: invoice.depositPaid,
@@ -1315,6 +1390,7 @@ export const mockHandlers = {
     const invoice = invoices.find((inv) => inv.roomNumber === roomNumber && inv.status === 'DRAFT');
     if (!invoice) throw new Error('Không tìm thấy hóa đơn của phòng.');
 
+    invoice.items = invoice.items ?? [];
     invoice.items.push({
       id: `it-${Date.now()}-damage`,
       description: `Bồi thường hư hại tài sản: ${trimmedNote}`,
@@ -1328,7 +1404,7 @@ export const mockHandlers = {
 
     invoice.extraServicesTotal += amount;
     const calc = calculateFullInvoice({
-      bookingType: invoice.bookingType,
+      bookingType: invoice.bookingType ?? 'NIGHTLY',
       nightlyRate: invoice.roomCharge,
       servicesTotal: invoice.extraServicesTotal,
       depositPaid: invoice.depositPaid,
@@ -1425,34 +1501,51 @@ export const mockHandlers = {
   // [F07] Reports & Settings (BR-88, BR-89, BR-120..124)
   // ==========================================
   getSystemConfig: async (): Promise<SystemConfig> => {
+    if (getStoredMockRole() === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem tham số hệ thống.');
+    }
     return mockDb.getConfig();
   },
 
-  updateSystemConfig: async (configData: Partial<SystemConfig>, userRole: Role): Promise<SystemConfig> => {
-    if (userRole !== 'ADMIN') {
-      throw new Error('Quy tắc [BR-88, BR-75]: Chỉ có vai trò ADMIN mới được cấu hình tham số hệ thống.');
+  updateSystemConfig: async (configData: UpdateConfigRequest): Promise<SystemConfig> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được cấu hình tham số hệ thống.');
     }
 
+    const hasMaxTwoDecimals = (val: number) => /^\d+(\.\d{1,2})?$/.test(String(val));
     const config = mockDb.getConfig();
-    if (configData.depositRatePercent !== undefined) {
-      if (configData.depositRatePercent <= 0 || configData.depositRatePercent > 100) {
-        throw new Error('Quy tắc [BR-88]: Tỷ lệ cọc phải lớn hơn 0% và không quá 100%.');
+
+    if (configData.depositRatePercent !== undefined && configData.depositRatePercent !== null) {
+      const val = configData.depositRatePercent;
+      if (typeof val !== 'number' || Number.isNaN(val)) {
+        throw createMockHttpError(400, 'Tỷ lệ cọc phải là số hợp lệ.');
       }
-      config.depositRatePercent = configData.depositRatePercent;
+      if (val <= 0 || val > 100 || !hasMaxTwoDecimals(val)) {
+        throw createMockHttpError(422, 'Tỷ lệ cọc phải lớn hơn 0% và tối đa 100% (tối đa 2 chữ số thập phân).');
+      }
+      config.depositRatePercent = val;
     }
 
-    if (configData.serviceFeeRatePercent !== undefined) {
-      if (configData.serviceFeeRatePercent < 0 || configData.serviceFeeRatePercent > 20) {
-        throw new Error('Quy tắc [BR-88]: Phí dịch vụ phải từ 0% đến 20%.');
+    if (configData.serviceFeeRatePercent !== undefined && configData.serviceFeeRatePercent !== null) {
+      const val = configData.serviceFeeRatePercent;
+      if (typeof val !== 'number' || Number.isNaN(val)) {
+        throw createMockHttpError(400, 'Phí dịch vụ phải là số hợp lệ.');
       }
-      config.serviceFeeRatePercent = configData.serviceFeeRatePercent;
+      if (val < 0 || val > 20 || !hasMaxTwoDecimals(val)) {
+        throw createMockHttpError(422, 'Phí dịch vụ phải từ 0% đến 20% (tối đa 2 chữ số thập phân).');
+      }
+      config.serviceFeeRatePercent = val;
     }
 
-    if (configData.vatRatePercent !== undefined) {
-      if (configData.vatRatePercent < 0 || configData.vatRatePercent > 20) {
-        throw new Error('Quy tắc [BR-88]: Thuế VAT phải từ 0% đến 20%.');
+    if (configData.vatRatePercent !== undefined && configData.vatRatePercent !== null) {
+      const val = configData.vatRatePercent;
+      if (typeof val !== 'number' || Number.isNaN(val)) {
+        throw createMockHttpError(400, 'Thuế VAT phải là số hợp lệ.');
       }
-      config.vatRatePercent = configData.vatRatePercent;
+      if (val < 0 || val > 20 || !hasMaxTwoDecimals(val)) {
+        throw createMockHttpError(422, 'Thuế VAT phải từ 0% đến 20% (tối đa 2 chữ số thập phân).');
+      }
+      config.vatRatePercent = val;
     }
 
     config.updatedAt = new Date().toISOString();
@@ -1461,10 +1554,221 @@ export const mockHandlers = {
   },
 
   getHolidays: async (): Promise<Holiday[]> => {
-    return mockDb.getHolidays();
+    if (getStoredMockRole() === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem danh sách ngày lễ.');
+    }
+    return [...mockDb.getHolidays()].sort((a, b) => a.monthDay.localeCompare(b.monthDay));
+  },
+
+  createHoliday: async (body: HolidayRequest): Promise<Holiday> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được quản lý ngày lễ.');
+    }
+    const monthDay = body.monthDay.trim();
+    const name = body.name.trim();
+    if (!/^\d{2}-\d{2}$/.test(monthDay)) {
+      throw createMockHttpError(400, 'Định dạng ngày lễ phải là MM-dd.');
+    }
+    const daysByMonth: Record<number, number> = { 1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31 };
+    const month = Number(monthDay.slice(0, 2));
+    const day = Number(monthDay.slice(3, 5));
+    if (monthDay === '02-29' || !daysByMonth[month] || day < 1 || day > daysByMonth[month]) {
+      throw createMockHttpError(422, 'Ngày lễ không hợp lệ.');
+    }
+    if (!name || name.length > 100) {
+      throw createMockHttpError(422, 'Tên ngày lễ phải dài từ 1 đến 100 ký tự.');
+    }
+    const holidays = mockDb.getHolidays();
+    if (holidays.some((h) => h.monthDay === monthDay)) {
+      throw createMockHttpError(409, 'Ngày lễ đã tồn tại.');
+    }
+    const created: Holiday = { monthDay, name };
+    mockDb.saveHolidays([...holidays, created].sort((a, b) => a.monthDay.localeCompare(b.monthDay)));
+    return created;
+  },
+
+  updateHoliday: async (oldMonthDay: string, body: HolidayRequest): Promise<Holiday> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được quản lý ngày lễ.');
+    }
+    const holidays = mockDb.getHolidays();
+    const existing = holidays.find((h) => h.monthDay === oldMonthDay);
+    if (!existing) {
+      throw createMockHttpError(404, 'Không tìm thấy ngày lễ.');
+    }
+    const monthDay = body.monthDay.trim();
+    const name = body.name.trim();
+    if (!/^\d{2}-\d{2}$/.test(monthDay)) {
+      throw createMockHttpError(400, 'Định dạng ngày lễ phải là MM-dd.');
+    }
+    const daysByMonth: Record<number, number> = { 1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31 };
+    const month = Number(monthDay.slice(0, 2));
+    const day = Number(monthDay.slice(3, 5));
+    if (monthDay === '02-29' || !daysByMonth[month] || day < 1 || day > daysByMonth[month]) {
+      throw createMockHttpError(422, 'Ngày lễ không hợp lệ.');
+    }
+    if (!name || name.length > 100) {
+      throw createMockHttpError(422, 'Tên ngày lễ phải dài từ 1 đến 100 ký tự.');
+    }
+    if (monthDay !== oldMonthDay && holidays.some((h) => h.monthDay === monthDay)) {
+      throw createMockHttpError(409, 'Ngày lễ đã tồn tại.');
+    }
+    const updated: Holiday = { monthDay, name };
+    mockDb.saveHolidays(
+      holidays
+        .map((h) => (h.monthDay === oldMonthDay ? updated : h))
+        .sort((a, b) => a.monthDay.localeCompare(b.monthDay)),
+    );
+    return updated;
+  },
+
+  deleteHoliday: async (monthDay: string): Promise<void> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được quản lý ngày lễ.');
+    }
+    const holidays = mockDb.getHolidays();
+    if (!holidays.some((h) => h.monthDay === monthDay)) {
+      throw createMockHttpError(404, 'Không tìm thấy ngày lễ.');
+    }
+    mockDb.saveHolidays(holidays.filter((h) => h.monthDay !== monthDay));
   },
 
   getVouchers: async (): Promise<Voucher[]> => {
+    if (getStoredMockRole() === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem danh sách voucher.');
+    }
     return mockDb.getVouchers();
+  },
+
+  createVoucher: async (body: VoucherRequest): Promise<Voucher> => {
+    if (getStoredMockRole() !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản lý mới được tạo voucher.');
+    }
+    const code = body.code.trim();
+    if (!/^[A-Z0-9]{1,30}$/.test(code)) {
+      throw createMockHttpError(400, 'Mã voucher không hợp lệ (chỉ chữ IN HOA và số, 1–30 ký tự).');
+    }
+    const vouchers = mockDb.getVouchers();
+    if (vouchers.some((v) => v.code === code)) {
+      throw createMockHttpError(400, 'Mã voucher đã tồn tại.');
+    }
+    if (body.type === 'PERCENT') {
+      if (body.value <= 0 || body.value > 100 || !/^\d+(\.\d{1,2})?$/.test(String(body.value))) {
+        throw createMockHttpError(400, 'Giá trị voucher phần trăm không hợp lệ.');
+      }
+      if (body.maxDiscount !== null && (body.maxDiscount <= 0 || body.maxDiscount >= 1e15)) {
+        throw createMockHttpError(400, 'Trần giảm voucher không hợp lệ.');
+      }
+    } else if (body.type === 'FIXED') {
+      if (!Number.isInteger(body.value) || body.value <= 0 || body.value >= 100_000_000) {
+        throw createMockHttpError(400, 'Giá trị voucher cố định không hợp lệ.');
+      }
+    } else {
+      throw createMockHttpError(400, 'Loại voucher không hợp lệ.');
+    }
+    if (!Number.isInteger(body.minNights) || body.minNights < 1 || body.minNights > 32767) {
+      throw createMockHttpError(400, 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.');
+    }
+    if (!body.validFrom || !body.validTo || body.validFrom > body.validTo) {
+      throw createMockHttpError(400, 'Khoảng thời gian hiệu lực không hợp lệ.');
+    }
+    const created: Voucher = {
+      code,
+      type: body.type,
+      value: body.value,
+      maxDiscount: body.type === 'FIXED' ? null : body.maxDiscount,
+      minNights: body.minNights,
+      validFrom: body.validFrom,
+      validTo: body.validTo,
+    };
+    mockDb.saveVouchers([...vouchers, created]);
+    return created;
+  },
+
+  updateVoucher: async (code: string, body: VoucherRequest): Promise<Voucher> => {
+    if (getStoredMockRole() !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản lý mới được chỉnh sửa voucher.');
+    }
+    if (body.code && body.code.trim() !== code) {
+      throw createMockHttpError(400, 'Mã voucher trong dữ liệu không khớp với đường dẫn.');
+    }
+    const vouchers = mockDb.getVouchers();
+    if (!vouchers.some((v) => v.code === code)) {
+      throw createMockHttpError(404, 'Không tìm thấy voucher.');
+    }
+    if (body.type === 'PERCENT') {
+      if (body.value <= 0 || body.value > 100 || !/^\d+(\.\d{1,2})?$/.test(String(body.value))) {
+        throw createMockHttpError(400, 'Giá trị voucher phần trăm không hợp lệ.');
+      }
+      if (body.maxDiscount !== null && (body.maxDiscount <= 0 || body.maxDiscount >= 1e15)) {
+        throw createMockHttpError(400, 'Trần giảm voucher không hợp lệ.');
+      }
+    } else if (body.type === 'FIXED') {
+      if (!Number.isInteger(body.value) || body.value <= 0 || body.value >= 100_000_000) {
+        throw createMockHttpError(400, 'Giá trị voucher cố định không hợp lệ.');
+      }
+    } else {
+      throw createMockHttpError(400, 'Loại voucher không hợp lệ.');
+    }
+    if (!Number.isInteger(body.minNights) || body.minNights < 1 || body.minNights > 32767) {
+      throw createMockHttpError(400, 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.');
+    }
+    if (!body.validFrom || !body.validTo || body.validFrom > body.validTo) {
+      throw createMockHttpError(400, 'Khoảng thời gian hiệu lực không hợp lệ.');
+    }
+    const updated: Voucher = {
+      code,
+      type: body.type,
+      value: body.value,
+      maxDiscount: body.type === 'FIXED' ? null : body.maxDiscount,
+      minNights: body.minNights,
+      validFrom: body.validFrom,
+      validTo: body.validTo,
+    };
+    mockDb.saveVouchers(vouchers.map((v) => (v.code === code ? updated : v)));
+    return updated;
+  },
+
+  getRevenueReport: async () => {
+    const invoices = mockDb.getInvoices();
+    const rooms = mockDb.getRooms();
+    const reservations = mockDb.getReservations();
+
+    // BR-122: Doanh thu = tổng total của các hóa đơn ISSUED
+    const issuedInvoices = invoices.filter((inv) => inv.status === 'ISSUED');
+    const totalRevenue = issuedInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0);
+
+    // Tiền hoàn và cọc mất báo riêng biệt (BR-122)
+    const totalRefunded = reservations.reduce((acc, r) => acc + (r.depositRefunded || 0), 0);
+    const totalForfeited = reservations
+      .filter((r) => r.status === 'NO_SHOW')
+      .reduce((acc, r) => acc + r.depositPaid, 0);
+
+    // BR-120: Phân bố 5 trạng thái phòng
+    const distribution = {
+      AVAILABLE: rooms.filter((r) => r.status === 'AVAILABLE').length,
+      RESERVED: rooms.filter((r) => r.status === 'RESERVED').length,
+      OCCUPIED: rooms.filter((r) => r.status === 'OCCUPIED').length,
+      CLEANING: rooms.filter((r) => r.status === 'CLEANING').length,
+      OUT_OF_SERVICE: rooms.filter((r) => r.status === 'OUT_OF_SERVICE').length,
+      TOTAL: rooms.length,
+    };
+
+    const occupancyRate = Math.round((distribution.OCCUPIED / rooms.length) * 100);
+
+    return {
+      totalRevenue,
+      totalRefunded,
+      totalForfeited,
+      distribution,
+      occupancyRate,
+      monthlyData: [
+        { month: 'T07', revenue: 45000000 },
+        { month: 'T08', revenue: 52000000 },
+        { month: 'T09', revenue: 48000000 },
+        { month: 'T10', revenue: 61000000 },
+        { month: 'T11', revenue: totalRevenue + 28000000 },
+      ],
+    };
   },
 };

@@ -24,18 +24,7 @@ export interface PaymentRecord {
   status: 'SUCCEEDED' | 'FAILED';
 }
 
-export interface Invoice {
-  id: string;
-  invoiceNumber: string;
-  reservationId: string;
-  roomNumber: string;
-  guestName: string;
-  bookingType: 'NIGHTLY' | 'HOURLY';
-  checkInDate: string;
-  checkOutDate: string;
-  items: InvoiceItem[];
-  
-  // 11-step billing calculation breakdown (BR-50)
+export interface InvoiceBreakdown {
   roomCharge: number;
   holidaySurcharge: number;
   earlyCheckInSurcharge: number;
@@ -51,8 +40,28 @@ export interface Invoice {
   totalAmount: number;
   depositPaid: number;
   amountDue: number; // positive = customer owes; zero = balanced; negative = refund due to customer (BR-84)
-  
+}
+
+export interface InterimBalance extends InvoiceBreakdown {
+  reservationId: string;
+  asOf: string;
+}
+
+export interface Invoice extends InvoiceBreakdown {
+  id: string;
+  invoiceNumber: string;
+  reservationId: string;
+  reservationCode: string;
+  roomNumber: string;
+  guestName: string;
   status: 'ISSUED' | 'DRAFT';
-  payments: PaymentRecord[];
-  createdAt: string;
+  issuedAt: string;
+
+  // Optional fields used only by legacy mock helpers
+  bookingType?: 'NIGHTLY' | 'HOURLY';
+  checkInDate?: string;
+  checkOutDate?: string;
+  items?: InvoiceItem[];
+  payments?: PaymentRecord[];
+  createdAt?: string;
 }
