@@ -12,7 +12,7 @@
     "test:e2e": "playwright test",
     "test:staging": "node scripts/staging-smoke.mjs",
     "test:stay-idempotency": "node scripts/test-stay-idempotency.mjs",
-    "test:reports": "node scripts/test-reports.mjs"
+    "test:reports": "node scripts/test-reports.mjs",
     "test:config-vouchers": "node scripts/test-config-vouchers.mjs"
   },
   "dependencies": {
