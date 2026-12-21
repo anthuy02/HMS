@@ -15,6 +15,7 @@ BR-04,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/Stay
 BR-04,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/VoucherValidatorTest.java,hourlyWithValidVoucher_returnsFalse
 BR-04,Ứng dụng,backend/src/test/java/com/team12/hms/application/service/ReservationAppServiceTest.java,unknownRoomTypeIsNotFound
 BR-04,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts02_br03_to_br07_and_br62_stayDateAndTimeBoundaries
+BR-04,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02Ts04PureOracleTest.java,ts04_br04_04_hourlyRoomChargeRtmPairs
 BR-05,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/StayValidatorTest.java,validateNightly_stayNightsBoundaries
 BR-05,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts02_br03_to_br07_and_br62_stayDateAndTimeBoundaries
 BR-06,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/StayValidatorTest.java,validateHourly_nowAndTimezoneBoundaries
@@ -85,6 +86,7 @@ BR-26,Ứng dụng,backend/src/test/java/com/team12/hms/application/service/Rese
 BR-26,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02DbInvariantsSelfTest.java,i5DetectsDepositPaidMismatch
 BR-27,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/ReservationTest.java,updateGuest_validAndInvalidStates
 BR-30,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,extraPersonAndHolidaySurcharges
+BR-30,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02Ts04PureOracleTest.java,ts04_br30_01_extraAdultRtmPairs
 BR-31,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,extraPersonAndHolidaySurcharges
 BR-31,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/CapacityValidatorTest.java,calculateChildAge_boundaries
 BR-31,Ứng dụng,backend/src/test/java/com/team12/hms/application/service/ReservationAppServiceTest.java,invalidGuestNeverReachesPaymentOrStorage
@@ -101,6 +103,7 @@ BR-33,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/Holi
 BR-33,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/HolidayCalendarTest.java,newYearStay_countsOneHolidayNight
 BR-33,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/HolidayCalendarTest.java,noHolidayNights_andReturnedSetIsUnmodifiable
 BR-33,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/PricingSnapshotFactoryTest.java,buildNightlyWithHolidaysAndNullVoucher
+BR-33,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02Ts04PureOracleTest.java,ts04_br33_01_holidaySurchargeRtmPairs
 BR-34,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/ServiceChargeLineTest.java,minibarLaundry_itemCodeBlankOrNull_rejected
 BR-34,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/ServiceChargeLineTest.java,minibarLaundry_quantityBoundaries
 BR-34,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/ServiceChargeLineTest.java,minibarLaundry_unitPriceBoundaries
@@ -117,10 +120,13 @@ BR-40,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/Vouc
 BR-40,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/VoucherValidatorTest.java,noVoucherAttached_returnsFalse
 BR-40,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/VoucherValidatorTest.java,validDateBoundaries
 BR-40,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts02_br09_br32_and_ts04_br20_br40_boundaries
+BR-40,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02Ts04PureOracleTest.java,ts04_br40_03_sale10CapRtmPairs
 BR-40,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/InterimBalanceAndInvoiceApiIntegrationTest.java,ts04_br55_01_snapshotIsolationAfterConfigAndPriceChanges
 BR-40,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/PricingConfigApiIntegrationTest.java,ts01_br55_01_and_02_snapshotIsolation
 BR-41,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/DiscountSelectorTest.java,vipDiscountBoundariesAndRounding
+BR-41,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02Ts04PureOracleTest.java,ts04_br41_01_vipDiscountRtmPairs
 BR-42,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/DiscountSelectorTest.java,compareVoucherAndVip
+BR-42,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02Ts04PureOracleTest.java,ts04_br42_01_vipVersusVoucherRtmPairs
 BR-43,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/DiscountSelectorTest.java,capAtRoomCharge
 BR-43,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/DiscountSelectorTest.java,percentVoucherCapAndRounding
 BR-43,Ứng dụng,backend/src/test/java/com/team12/hms/domain/BillingServiceTest.java,testDiscountCapping
