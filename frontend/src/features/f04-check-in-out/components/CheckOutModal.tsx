@@ -3,6 +3,11 @@ import { Link, useInRouterContext } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { generateIdempotencyKey } from '../../../api/idempotencyHelper';
 import { isPendingCheckOutExpired } from '../pendingCheckOutStorage';
+import {
+  classifyCheckOutFailure,
+  describeKeptCheckOutFailure,
+  getClearedCheckOutAction,
+} from '../checkOutOutcome';
 import { Reservation } from '../../../types/reservation.types';
 import {
   stayService,
@@ -27,6 +32,8 @@ export interface CheckOutAttempt {
   amountDue: number;
   /** Thời điểm lưu lần gửi đầu tiên (ms). Hạn 24 giờ của key tính từ mốc này (BR-90). */
   savedAt?: number;
+  /** true khi lần gửi gần nhất bị 401 trước khi có lỗi mơ hồ (chờ đăng nhập lại, C4). */
+  awaitingAuth?: true;
 }
 
 interface CheckOutModalProps {
@@ -96,6 +103,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [retryMode, setRetryMode] = useState<RetryMode>(() => (matchingPending ? 'retry' : 'none'));
   const [hasUncertainAttempt, setHasUncertainAttempt] = useState<boolean>(() => Boolean(matchingPending));
+  const [awaitingAuth, setAwaitingAuth] = useState<boolean>(() => matchingPending?.awaitingAuth === true);
   const [successResult, setSuccessResult] = useState<CheckOutResult | null>(null);
 
   const submittingRef = useRef(false);
@@ -129,6 +137,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       attemptRef.current = { ...matchingPending, dataUpdatedAt: -1 };
       if (!submittingRef.current) {
         setHasUncertainAttempt(true);
+        setAwaitingAuth(matchingPending.awaitingAuth === true);
         setRetryMode((mode) => (mode === 'in_progress' ? 'in_progress' : 'retry'));
       }
       return;
@@ -138,7 +147,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
 
     const current = attemptRef.current;
     // BR-90, BR-91: đang chờ thử lại sau lỗi chưa rõ kết quả thì giữ nguyên key và body của lần gửi dở,
-    // kể cả khi bản xem trước được tải lại vì lý do khác. Chỉ 422 mới sinh key mới.
+    // kể cả khi bản xem trước được tải lại vì lý do khác.
     if (current && current.reservationId === reservation.id && hasUncertainAttempt) return;
     if (
       !current ||
@@ -156,6 +165,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       };
       setRetryMode('none');
       setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
     }
   }, [isOpen, matchingPending, preview, balanceQuery.dataUpdatedAt, reservation.id, hasUncertainAttempt]);
 
@@ -192,7 +202,8 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
     if (!preview && !hasUncertainAttempt) return;
 
     const attempt = attemptRef.current;
-    const wasUncertain = hasUncertainAttempt;
+    // Bản ghi "chờ đăng nhập" (401 trước khi có lỗi mơ hồ) được gửi lại cùng key, cùng payload nhưng phân loại như lần gửi đầu.
+    const wasUncertain = hasUncertainAttempt && !awaitingAuth;
 
     // BR-90 (review PR #33): kiểm hạn 24 giờ ngay trước khi gửi lại. Modal mở lâu vẫn giữ key cũ trong bộ nhớ;
     // key đã hết hạn thì không gửi, bỏ lần gửi dở và tải lại bản xem trước để sinh key mới.
@@ -200,6 +211,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       onAttemptResolved?.(reservation.id);
       attemptRef.current = null;
       setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
       setRetryMode('none');
       setErrorMessage(
         'Lần check-out trước đã quá 24 giờ nên khóa không còn hiệu lực. Đã tải lại số dư; nếu tiền đã được thu hoặc hoàn ở lần trước, cần đối soát trước khi check-out lại.'
@@ -220,8 +232,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       savedAt: attempt.savedAt,
     };
 
-    // PR33-R3 (BR-90, BR-91): Lưu trước khi gửi (write-ahead) để sống qua reload/rời trang khi request đang chạy.
-    // Không lưu được thì không gửi lần gửi mới: nếu request đi mà key chỉ nằm trong bộ nhớ, mất trang là mất key.
+    // Write-ahead vào sessionStorage trước khi gửi (không gắn awaitingAuth vì request đang đi là chưa rõ kết quả).
     const persisted = onUncertainAttempt?.(attemptSnapshot);
     if (persisted === false && !wasUncertain) {
       setErrorMessage(
@@ -238,6 +249,7 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       const result = await stayService.checkOut(reservation.id, attempt.payload, attempt.key);
       setRetryMode('none');
       setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
       onAttemptResolved?.(reservation.id);
       setSuccessResult(result);
       invalidateFrontDeskAndBilling(result.invoiceId);
@@ -252,50 +264,43 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
       const status = getErrorStatus(error);
       const code = getErrorCode(error);
       const message = getErrorMessage(error, 'Không thể hoàn tất trả phòng. Vui lòng thử lại.');
+      const decision = classifyCheckOutFailure({ status, code, wasUncertain });
 
-      if (status === 422) {
-        // BR-87, BR-91: Số tiền thay đổi -> xóa lần gửi dở, tải lại bản xem trước và sinh key mới.
-        onAttemptResolved?.(reservation.id);
-        setHasUncertainAttempt(false);
-        setRetryMode('none');
-        attemptRef.current = null;
-        setErrorMessage(`${message} Đã cập nhật lại bản xem trước, vui lòng xác nhận lại với số tiền mới.`);
-        void balanceQuery.refetch();
-      } else if (status === 409 && code === 'CONCURRENT_CONFLICT' && wasUncertain) {
-        // PR33-R2: Đang thử lại lần gửi chưa rõ kết quả và nhận 409 CONCURRENT_CONFLICT -> giữ key & body, không đóng modal.
+      if (decision.keep) {
+        const awaitingAuthNow = decision.reason === 'auth' && !wasUncertain;
         setHasUncertainAttempt(true);
-        setRetryMode('in_progress');
-        onUncertainAttempt?.(attemptSnapshot);
-        setErrorMessage('Yêu cầu check-out trước vẫn đang được xử lý. Vui lòng kiểm tra lại sau ít giây.');
-      } else if (status === 409) {
-        // FE07-07 & R2 (lần gửi đầu 409 bất kể code, hoặc 409 khác CONCURRENT_CONFLICT khi thử lại):
-        // xóa lần gửi, báo lỗi, đóng modal, làm mới bàn lễ tân.
-        onAttemptResolved?.(reservation.id);
-        setHasUncertainAttempt(false);
-        setRetryMode('none');
-        notify({
-          title: 'Không thể check-out',
-          message,
-          type: 'error',
-        });
-        invalidateFrontDeskAndBilling();
-        attemptRef.current = null;
-        submittingRef.current = false;
-        setIsSubmitting(false);
-        onClose();
-        return;
-      } else if (status === undefined || status === 502 || status === 504 || status >= 500) {
-        // BR-90, BR-91, PR33-R1: Lỗi mạng/5xx -> giữ nguyên key & body ở cấp trang để sống qua đóng/mở modal.
-        setHasUncertainAttempt(true);
-        setRetryMode('retry');
-        onUncertainAttempt?.(attemptSnapshot);
-        setErrorMessage(message);
+        setAwaitingAuth(awaitingAuthNow);
+        setRetryMode(decision.retryMode);
+        onUncertainAttempt?.(
+          awaitingAuthNow ? { ...attemptSnapshot, awaitingAuth: true } : attemptSnapshot,
+        );
+        setErrorMessage(describeKeptCheckOutFailure(decision, status, message));
       } else {
-        // 4xx khác (400, 403, 404): xóa lần gửi dở và báo lỗi.
         onAttemptResolved?.(reservation.id);
         setHasUncertainAttempt(false);
+        setAwaitingAuth(false);
         setRetryMode('none');
-        setErrorMessage(message);
+        attemptRef.current = null;
+
+        const clearAction = getClearedCheckOutAction(status, code);
+        if (clearAction === 'close_and_refresh') {
+          notify({
+            title: 'Không thể check-out',
+            message,
+            type: 'error',
+          });
+          invalidateFrontDeskAndBilling();
+          submittingRef.current = false;
+          setIsSubmitting(false);
+          onClose();
+          return;
+        }
+        setErrorMessage(
+          clearAction === 'refetch_amount_mismatch'
+            ? `${message} Đã cập nhật lại bản xem trước, vui lòng xác nhận lại với số tiền mới.`
+            : message,
+        );
+        void balanceQuery.refetch();
       }
     } finally {
       submittingRef.current = false;
@@ -464,7 +469,9 @@ export const CheckOutModal: React.FC<CheckOutModalProps> = ({
             fontWeight: 500,
           }}
         >
-          Lần check-out trước ({formatPendingAttemptSummary(matchingPending.amountDue)}) chưa có kết quả xác nhận. Xác nhận lại để kiểm tra.
+          {awaitingAuth
+            ? `Lần check-out trước (${formatPendingAttemptSummary(matchingPending.amountDue)}) bị từ chối vì phiên đăng nhập đã hết nên chưa được xử lý. Bấm "${confirmButtonLabel}" để gửi lại đúng yêu cầu cũ.`
+            : `Lần check-out trước (${formatPendingAttemptSummary(matchingPending.amountDue)}) chưa có kết quả xác nhận. Xác nhận lại để kiểm tra.`}
         </div>
       )}
 

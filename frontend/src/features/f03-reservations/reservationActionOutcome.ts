@@ -1,31 +1,31 @@
 /**
  * Phân loại phản hồi lỗi của hủy / đổi lịch có Idempotency-Key (BR-90, BR-91, OPEN-47, OPEN-49).
- * Quy tắc đã chốt với An Thùy ở PR #37:
+ * Quy tắc đã chốt với An Thùy ở PR #37; ủy quyền về hàm dùng chung `src/api/uncertainAttemptRule.ts`
+ * với tập lỗi trước bước tiền riêng của hủy / đổi lịch (không có ngoại lệ 422 khi thử lại).
  *
- * - Lần gửi chưa rõ kết quả (key, body, savedAt) chỉ bị xóa khi có 2xx cho đúng key đó, hoặc khi client thấy đã
- *   quá 24 giờ. Vì vậy khi **thử lại** một lần gửi chưa rõ kết quả, mọi lỗi đều giữ nguyên lần gửi.
- * - Ở **lần gửi đầu**, chỉ xóa khi hợp đồng backend xác định lỗi xảy ra **trước** bước xử lý tiền. Mọi trường hợp
- *   khác (mất mạng, 5xx, 401, 409 CONCURRENT_CONFLICT, 409 thiếu `code`, 422 thiếu `code`,
- *   422 INVALID_PAYMENT_AMOUNT, mã lạ) đều giữ, vì tiền có thể đã được thu hoặc hoàn.
- *
- * Các lỗi được coi là trước bước tiền:
+ * Các lỗi được coi là trước bước tiền ở lần gửi đầu:
  * - 400: request sai hoặc thiếu key, bị chặn trước service;
  * - 403: bị chặn ở bộ lọc phân quyền;
  * - 404: không tìm thấy đơn ở bước (1);
  * - 409 với `code` INVALID_OPERATION_STATE / ROOM_NOT_AVAILABLE: kiểm tra trạng thái, mốc, OPEN-49 hoặc tồn phòng
  *   ở bước (1), dưới khóa đơn;
- * - 422 với `code` thuộc nhóm kiểm dữ liệu đầu vào.
+ * - 422 với `code` thuộc nhóm kiểm dữ liệu đầu vào (không gồm INVALID_PAYMENT_AMOUNT vì ở hủy/đổi lịch mã này
+ *   có thể ném sau gateway).
  *
  * Lưu ý: `GlobalExceptionHandler#handleConflict` hiện trả RoomNotAvailableException và
  * IllegalStateTransitionException dưới dạng 409 **không có `code`**. Hai lỗi này không phân biệt được với nhau,
  * mà IllegalStateTransitionException có thể xảy ra ở bước (4), sau khi tiền đã đi, nên 409 thiếu `code` được giữ.
  */
 
-export type KeptRetryMode = 'retry' | 'in_progress';
+import {
+  classifyUncertainFailure,
+  describeKeptUncertainFailure,
+  type KeptRetryMode,
+  type UncertainFailureDecision,
+} from '../../api/uncertainAttemptRule';
 
-export type ActionFailureDecision =
-  | { keep: false }
-  | { keep: true; retryMode: KeptRetryMode; reason: 'auth' | 'in_progress' | 'uncertain' };
+export type { KeptRetryMode };
+export type ActionFailureDecision = UncertainFailureDecision;
 
 const FIRST_SEND_PRE_PAYMENT_409_CODES = new Set(['INVALID_OPERATION_STATE', 'ROOM_NOT_AVAILABLE']);
 const FIRST_SEND_PRE_PAYMENT_422_CODES = new Set([
@@ -50,17 +50,10 @@ export function classifyActionFailure(input: {
   /** true khi request vừa thất bại là lần thử lại của một lần gửi chưa rõ kết quả. */
   wasUncertain: boolean;
 }): ActionFailureDecision {
-  const { status, code, wasUncertain } = input;
-  if (!wasUncertain && isFailureBeforePayment(status, code)) {
-    return { keep: false };
-  }
-  if (status === 409 && code === 'CONCURRENT_CONFLICT') {
-    return { keep: true, retryMode: 'in_progress', reason: 'in_progress' };
-  }
-  if (status === 401) {
-    return { keep: true, retryMode: 'retry', reason: 'auth' };
-  }
-  return { keep: true, retryMode: 'retry', reason: 'uncertain' };
+  return classifyUncertainFailure({
+    ...input,
+    isFailureBeforePayment,
+  });
 }
 
 /** Thông báo cho lễ tân khi lần gửi được giữ lại. */
@@ -70,15 +63,5 @@ export function describeKeptFailure(
   apiMessage: string,
   actionLabel: string,
 ): string {
-  if (decision.reason === 'auth') {
-    return `Phiên đăng nhập đã hết. Lần ${actionLabel} trước vẫn được giữ: đăng nhập lại cùng tài khoản rồi bấm "Thử lại" để gửi tiếp đúng yêu cầu cũ.`;
-  }
-  if (decision.reason === 'in_progress') {
-    return apiMessage || `Yêu cầu ${actionLabel} trước vẫn đang được xử lý. Bấm "Kiểm tra lại" sau ít giây.`;
-  }
-  if (status === undefined || status >= 500) {
-    return apiMessage;
-  }
-  return `${apiMessage} Giao dịch tiền của lần ${actionLabel} trước có thể đã được xử lý nên không tạo yêu cầu mới. `
-    + 'Bấm "Thử lại" sau, hoặc báo Quản lý đối soát.';
+  return describeKeptUncertainFailure(decision, status, apiMessage, actionLabel);
 }
