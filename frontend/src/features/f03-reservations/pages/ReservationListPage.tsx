@@ -1049,7 +1049,10 @@ export const ReservationListPage: React.FC = () => {
               <div>Tổng tiền phòng: <b>{formatVnd(viewDetailRes.totalPrice)}</b></div>
               <div>Cọc yêu cầu: <b>{formatVnd(viewDetailRes.depositRequired)}</b></div>
               <div>Cọc đã đóng: <b>{formatVnd(viewDetailRes.depositPaid)}</b></div>
-              {(viewDetailRes.status === 'NO_SHOW' || viewDetailRes.status === 'CANCELLED') && viewDetailRes.depositForfeited && (
+              {/* GET /reservations không trả depositForfeited. Theo OPEN-32, cọc mất của đơn NO_SHOW (BR-24) hoặc
+                  CANCELLED chính là depositPaid còn lại sau khi hoàn, nên không dựa vào cờ để hiển thị. */}
+              {(viewDetailRes.status === 'NO_SHOW' ||
+                (viewDetailRes.status === 'CANCELLED' && (viewDetailRes.depositForfeited || viewDetailRes.depositPaid > 0))) && (
                 <div style={{ color: '#991b1b' }}>
                   Cọc mất: <b>{formatVnd(viewDetailRes.depositPaid)}</b>
                 </div>

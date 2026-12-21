@@ -311,6 +311,40 @@ test.describe('TS02: Thao tác trên đơn đặt phòng & Hiển thị No-Show 
     expect(cancelCount).toBe(1);
   });
 
+  test('TS02-UI-12: Cọc mất của NO_SHOW vẫn hiện khi danh sách không có depositForfeited (dạng GET /reservations thật)', async ({ page }) => {
+    await loginAs(page, 'letan01');
+    await page.goto('/reservations');
+    await searchReservationRow(page, 'DP00204');
+
+    // GET /reservations của backend không trả depositForfeited; bỏ cờ khỏi dữ liệu mock cho giống API thật.
+    await page.evaluate(() => {
+      const list = JSON.parse(localStorage.getItem('hms_mock_v12_reservations') || '[]');
+      for (const r of list as Array<{ reservationCode: string; depositForfeited?: boolean }>) {
+        if (r.reservationCode === 'DP00204') delete r.depositForfeited;
+      }
+      localStorage.setItem('hms_mock_v12_reservations', JSON.stringify(list));
+    });
+    await page.reload();
+
+    const noShowRow = await searchReservationRow(page, 'DP00204');
+    await noShowRow.getByRole('button', { name: 'Xem chi tiết đơn đặt phòng' }).click();
+    const detail = page.getByRole('dialog', { name: /Chi tiết Đơn DP00204/ });
+    await expect(detail).toContainText('Cọc mất: 300.000 đ');
+    await detail.getByRole('button', { name: 'Đóng', exact: true }).click();
+
+    // Hủy được hoàn 100% (BR-21): depositPaid còn 0, không có cọc mất.
+    const row = await searchReservationRow(page, 'DP00201');
+    await row.getByRole('button', { name: 'Hủy đơn' }).click();
+    const cancelDialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn DP00201/ });
+    await cancelDialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+    await expect(cancelDialog).toBeHidden();
+    await expect(row).toContainText('Đã hủy');
+    await row.getByRole('button', { name: 'Xem chi tiết đơn đặt phòng' }).click();
+    const cancelledDetail = page.getByRole('dialog', { name: /Chi tiết Đơn DP00201/ });
+    await expect(cancelledDetail).toBeVisible();
+    await expect(cancelledDetail).not.toContainText('Cọc mất');
+  });
+
   test('TS02-UI-11: Quản lý có đủ các nút thao tác như Lễ tân', async ({ page }) => {
     await loginAs(page, 'quanly01');
     await page.goto('/reservations');
