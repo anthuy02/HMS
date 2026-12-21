@@ -32,7 +32,6 @@ import { ServiceCatalogPage } from '../features/f06-service-housekeeping/pages/S
 import { ExecutiveDashboardPage } from '../features/f07-reports/pages/ExecutiveDashboardPage';
 import { ShiftAllocationBoard } from '../features/f07-reports/pages/ShiftAllocationBoard';
 import { SystemSettingsPage } from '../features/f07-reports/pages/SystemSettingsPage';
-import { OverviewPage } from '../features/overview/pages/OverviewPage';
 
 export const router = createBrowserRouter([
   {
@@ -59,7 +58,7 @@ export const router = createBrowserRouter([
         path: 'overview',
         element: (
           <ProtectedRoute allowedRoles={ROUTE_ROLES.overview}>
-            <OverviewPage />
+            <ShiftAllocationBoard overview />
           </ProtectedRoute>
         ),
       },

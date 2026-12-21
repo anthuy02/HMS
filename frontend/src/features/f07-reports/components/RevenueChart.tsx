@@ -1,43 +1,27 @@
-import React from 'react';
+import { formatIsoToDisplayVN } from '../../../components/common/CalendarPicker';
 import { formatCurrencyVND } from '../../../utils/formatters';
+import type { DailyRevenueReport } from '../../../types/report.types';
 
-interface RevenueChartProps {
-  data: { month: string; revenue: number }[];
-}
-
-export const RevenueChart: React.FC<RevenueChartProps> = ({ data }) => {
-  const maxRevenue = Math.max(...data.map((d) => d.revenue), 1);
+export function RevenueChart({ daily }: { daily: DailyRevenueReport[] }) {
+  const maxRevenue = Math.max(0, ...daily.map((day) => day.revenue));
 
   return (
-    <div style={{ backgroundColor: '#fff', borderRadius: '10px', padding: '20px', border: '1px solid #e2e8f0' }}>
-      <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '20px', color: '#1e293b' }}>
-        Biểu đồ Doanh thu các Tháng Gần nhất
-      </h3>
-
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '24px', height: '180px', paddingTop: '20px' }}>
-        {data.map((item) => {
-          const heightPercent = Math.round((item.revenue / maxRevenue) * 100);
-          return (
-            <div key={item.month} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
-              <span style={{ fontSize: '11px', color: '#64748b', marginBottom: '6px' }}>
-                {Math.round(item.revenue / 1000000)}M
-              </span>
-              <div
-                style={{
-                  width: '100%',
-                  height: `${Math.max(10, heightPercent)}%`,
-                  backgroundColor: '#38bdf8',
-                  borderRadius: '4px 4px 0 0',
-                  transition: 'height 0.3s ease',
-                }}
-              />
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155', marginTop: '8px' }}>
-                {item.month}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <section className="hms-report-panel hms-fade-up" aria-labelledby="daily-revenue-heading">
+      <h2 id="daily-revenue-heading">Doanh thu theo ngày</h2>
+      {!maxRevenue ? <p className="hms-report-message">Kỳ này chưa ghi nhận doanh thu.</p> : (
+        <div className="hms-report-chart-scroll" tabIndex={0} role="region" aria-label="Biểu đồ doanh thu theo ngày">
+          <div className="hms-report-chart">
+            {daily.map(({ date, revenue }) => (
+              <div key={date} className="hms-report-chart-day" title={`${formatIsoToDisplayVN(date)}: ${formatCurrencyVND(revenue)}`}>
+                <div className="hms-report-chart-track">
+                  <div className="hms-report-chart-bar hms-bar-grow" style={{ height: `${revenue / maxRevenue * 100}%` }} />
+                </div>
+                <span>{formatIsoToDisplayVN(date).slice(0, 5)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
-};
+}

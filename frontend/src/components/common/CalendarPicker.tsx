@@ -129,6 +129,7 @@ interface RangePreset {
 
 interface CalendarPanelProps {
   mode: 'single' | 'range';
+  todayDate?: string;
   selectedDate?: string;
   rangeStart?: string;
   rangeEnd?: string;
@@ -144,6 +145,7 @@ interface CalendarPanelProps {
 
 const CalendarPanel: React.FC<CalendarPanelProps> = ({
   mode,
+  todayDate,
   selectedDate,
   rangeStart,
   rangeEnd,
@@ -156,8 +158,9 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
   onClear,
   onClose,
 }) => {
-  const initialRefIso = selectedDate || rangeStart || getTodayIsoVN();
-  const initialParsed = parseIsoDate(initialRefIso) || parseIsoDate(getTodayIsoVN())!;
+  const todayIso = useMemo(() => todayDate ?? getTodayIsoVN(), [todayDate]);
+  const initialRefIso = selectedDate || rangeStart || todayIso;
+  const initialParsed = parseIsoDate(initialRefIso) || parseIsoDate(todayIso)!;
 
   const [viewYear, setViewYear] = useState(initialParsed.year);
   const [viewMonth, setViewMonth] = useState(initialParsed.month);
@@ -175,7 +178,6 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
     setPickingEnd(false);
   }, [rangeStart, rangeEnd]);
 
-  const todayIso = useMemo(() => getTodayIsoVN(), []);
   const todayDisabled = Boolean((min && todayIso < min) || (max && todayIso > max));
 
   const cells = useMemo(
@@ -813,6 +815,7 @@ export const LuxuryDatePicker: React.FC<LuxuryDatePickerProps> = ({
 
 export interface LuxuryDateRangePickerProps {
   label?: string;
+  todayDate?: string;
   startDate: string;
   endDate: string;
   onChange: (range: { startDate: string; endDate: string }) => void;
@@ -829,6 +832,7 @@ export interface LuxuryDateRangePickerProps {
 
 export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
   label,
+  todayDate,
   startDate,
   endDate,
   onChange,
@@ -937,6 +941,7 @@ export const LuxuryDateRangePicker: React.FC<LuxuryDateRangePickerProps> = ({
           >
             <CalendarPanel
               mode="range"
+              todayDate={todayDate}
               rangeStart={startDate}
               rangeEnd={endDate}
               min={min}
