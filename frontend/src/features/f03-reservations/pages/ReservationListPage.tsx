@@ -15,19 +15,26 @@ import { SearchInput, LuxurySelect, Pagination } from '../../../components/commo
 import { LuxuryDateRangePicker } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import { useAuth } from '../../../app/providers/AuthProvider';
 import { exportToExcel } from '../../../utils/exportExcel';
+import {
+  isPendingReservationActionExpired,
+  pendingReservationActionStorage,
+  StoredReservationActionAttempt,
+} from '../pendingReservationActionStorage';
 
 function formatVnd(amount?: number): string {
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return '—';
   return `${amount.toLocaleString('vi-VN')} đ`;
 }
 
-function extractApiError(err: unknown, fallback: string): { status?: number; message: string } {
+function extractApiError(err: unknown, fallback: string): { status?: number; code?: string; message: string } {
   if (typeof err === 'object' && err !== null) {
     const rec = err as {
       status?: unknown;
+      code?: unknown;
       message?: unknown;
-      response?: { status?: unknown; data?: { message?: unknown } };
+      response?: { status?: unknown; data?: { code?: unknown; message?: unknown } };
     };
     const status =
       typeof rec.response?.status === 'number'
@@ -35,14 +42,20 @@ function extractApiError(err: unknown, fallback: string): { status?: number; mes
         : typeof rec.status === 'number'
           ? rec.status
           : undefined;
+    const code =
+      typeof rec.response?.data?.code === 'string'
+        ? rec.response.data.code
+        : typeof rec.code === 'string'
+          ? rec.code
+          : undefined;
     const apiMessage = rec.response?.data?.message;
     if (typeof apiMessage === 'string' && apiMessage.trim()) {
-      return { status, message: apiMessage };
+      return { status, code, message: apiMessage };
     }
     if (typeof rec.message === 'string' && rec.message.trim()) {
-      return { status, message: rec.message };
+      return { status, code, message: rec.message };
     }
-    return { status, message: fallback };
+    return { status, code, message: fallback };
   }
   return { message: fallback };
 }
@@ -72,18 +85,28 @@ export const ReservationListPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { notify } = useNotification();
+  const { user } = useAuth();
+  const currentUserId = user?.id;
 
   // Modal states
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
   const [viewDetailRes, setViewDetailRes] = useState<Reservation | null>(null);
 
+  // Pending idempotent actions persisted in sessionStorage (BR-90, BR-91, PR #37 R2/R3)
+  const [pendingActions, setPendingActions] = useState<StoredReservationActionAttempt[]>(() =>
+    pendingReservationActionStorage.load(currentUserId),
+  );
+
   // Business Action Modals (G6, G7)
   const [editGuestRes, setEditGuestRes] = useState<Reservation | null>(null);
   const [rescheduleRes, setRescheduleRes] = useState<Reservation | null>(null);
 
-  const [cancelRes, setCancelRes] = useState<{ reservation: Reservation; key: string } | null>(null);
+  const [cancelRes, setCancelRes] = useState<Reservation | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [cancelHasUncertain, setCancelHasUncertain] = useState(false);
+  const [cancelRetryMode, setCancelRetryMode] = useState<'none' | 'retry' | 'in_progress'>('none');
+  const cancelAttemptRef = useRef<{ reservationId: string; key: string; savedAt?: number } | null>(null);
   const cancelInFlightRef = useRef(false);
 
   const [preAssignRes, setPreAssignRes] = useState<Reservation | null>(null);
@@ -117,10 +140,63 @@ export const ReservationListPage: React.FC = () => {
   });
   const { data: rooms = [] } = roomsQuery;
 
+  useEffect(() => {
+    setPendingActions(pendingReservationActionStorage.load(currentUserId));
+  }, [currentUserId]);
+
+  const rememberPendingAction = (
+    attempt: Omit<StoredReservationActionAttempt, 'savedAt'> & { savedAt?: number },
+  ): boolean => {
+    const { items, persisted } = pendingReservationActionStorage.save(currentUserId, attempt);
+    if (persisted) {
+      setPendingActions(items);
+    }
+    return persisted;
+  };
+
+  const clearPendingAction = (reservationId: string) => {
+    setPendingActions(pendingReservationActionStorage.remove(currentUserId, reservationId));
+  };
+
   // Open helpers
   const openCancelModal = (reservation: Reservation) => {
+    const latestPending = pendingReservationActionStorage.load(currentUserId);
+    setPendingActions(latestPending);
+    const matching = latestPending.find((item) => item.reservationId === reservation.id);
+
     setCancelError(null);
-    setCancelRes({ reservation, key: generateIdempotencyKey() });
+    if (matching && matching.action === 'cancel') {
+      cancelAttemptRef.current = {
+        reservationId: reservation.id,
+        key: matching.key,
+        savedAt: matching.savedAt,
+      };
+      setCancelHasUncertain(true);
+      setCancelRetryMode('retry');
+    } else {
+      cancelAttemptRef.current = {
+        reservationId: reservation.id,
+        key: generateIdempotencyKey(),
+      };
+      setCancelHasUncertain(false);
+      setCancelRetryMode('none');
+    }
+    setCancelRes(reservation);
+  };
+
+  const openRescheduleModal = (reservation: Reservation) => {
+    const latestPending = pendingReservationActionStorage.load(currentUserId);
+    setPendingActions(latestPending);
+    setRescheduleRes(reservation);
+  };
+
+  const closeCancelModal = () => {
+    if (cancelling) return;
+    cancelAttemptRef.current = null;
+    setCancelRes(null);
+    setCancelError(null);
+    setCancelHasUncertain(false);
+    setCancelRetryMode('none');
   };
 
   const openPreAssignModal = (reservation: Reservation) => {
@@ -129,15 +205,75 @@ export const ReservationListPage: React.FC = () => {
     setPreAssignRes(reservation);
   };
 
+  const cancelPendingRecord = cancelRes
+    ? pendingActions.find((item) => item.reservationId === cancelRes.id)
+    : undefined;
+  const cancelBlockedByReschedule = Boolean(
+    cancelPendingRecord && cancelPendingRecord.action === 'reschedule',
+  );
+
   // Action Handlers
   const handleCancel = async () => {
-    if (!cancelRes || cancelInFlightRef.current) return;
+    if (!cancelRes || cancelInFlightRef.current || cancelBlockedByReschedule) return;
+    if (!cancelAttemptRef.current) {
+      cancelAttemptRef.current = {
+        reservationId: cancelRes.id,
+        key: generateIdempotencyKey(),
+      };
+    }
+
+    const attempt = cancelAttemptRef.current;
+    const wasUncertain = cancelHasUncertain;
+
+    // BR-90: Kiểm tra hạn 24 giờ ngay trước khi thử lại
+    if (typeof attempt.savedAt === 'number' && isPendingReservationActionExpired(attempt.savedAt)) {
+      clearPendingAction(cancelRes.id);
+      cancelAttemptRef.current = {
+        reservationId: cancelRes.id,
+        key: generateIdempotencyKey(),
+      };
+      setCancelHasUncertain(false);
+      setCancelRetryMode('none');
+      setCancelError(
+        'Lần thao tác trước đã quá 24 giờ nên khóa không còn hiệu lực. Đã tải lại danh sách đơn.',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['reservations'] });
+      void queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      return;
+    }
+
+    if (typeof attempt.savedAt !== 'number') {
+      attempt.savedAt = Date.now();
+    }
+
+    const attemptSnapshot: StoredReservationActionAttempt = {
+      reservationId: cancelRes.id,
+      action: 'cancel',
+      key: attempt.key,
+      body: null,
+      savedAt: attempt.savedAt,
+    };
+
+    // Write-ahead vào sessionStorage trước khi gửi (BR-90, BR-91)
+    const persisted = rememberPendingAction(attemptSnapshot);
+    if (!persisted && !wasUncertain) {
+      attempt.savedAt = undefined;
+      setCancelError(
+        'Không lưu được thông tin lần thao tác trên trình duyệt (sessionStorage bị chặn hoặc đầy). Chưa gửi yêu cầu để tránh mất khóa thanh toán.',
+      );
+      return;
+    }
+
     cancelInFlightRef.current = true;
     setCancelling(true);
     setCancelError(null);
     try {
-      const code = cancelRes.reservation.reservationCode;
-      const result = await reservationService.cancelReservation(cancelRes.reservation.id, cancelRes.key);
+      const code = cancelRes.reservationCode;
+      const result = await reservationService.cancelReservation(cancelRes.id, attempt.key);
+      clearPendingAction(cancelRes.id);
+      cancelAttemptRef.current = null;
+      setCancelHasUncertain(false);
+      setCancelRetryMode('none');
       setCancelRes(null);
       setCancelError(null);
       await queryClient.invalidateQueries({ queryKey: ['reservations'] });
@@ -152,19 +288,45 @@ export const ReservationListPage: React.FC = () => {
         addToCenter: true,
       });
     } catch (err: unknown) {
-      const { status, message } = extractApiError(err, 'Không thể hủy đơn đặt phòng.');
-      notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
-      if (status === 409) {
+      const { status, code, message } = extractApiError(err, 'Không thể hủy đơn đặt phòng.');
+
+      if (status === 409 && code === 'CONCURRENT_CONFLICT' && wasUncertain) {
+        // R3: Đang thử lại nhận 409 CONCURRENT_CONFLICT -> giữ bản ghi, không đóng modal, nút "Kiểm tra lại"
+        setCancelHasUncertain(true);
+        setCancelRetryMode('in_progress');
+        rememberPendingAction(attemptSnapshot);
+        setCancelError(
+          message || 'Yêu cầu hủy trước vẫn đang được xử lý. Vui lòng kiểm tra lại sau ít giây.',
+        );
+      } else if (status === 409) {
+        // Lần gửi đầu nhận 409 bất kể code, hoặc thử lại nhận 409 khác CONCURRENT_CONFLICT
+        clearPendingAction(cancelRes.id);
+        cancelAttemptRef.current = null;
+        setCancelHasUncertain(false);
+        setCancelRetryMode('none');
+        notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
         queryClient.invalidateQueries({ queryKey: ['reservations'] });
         queryClient.invalidateQueries({ queryKey: ['rooms'] });
         setCancelRes(null);
         setCancelError(null);
-      } else {
+      } else if (status === undefined || status >= 500) {
+        // Lỗi mạng, timeout, 5xx -> giữ bản ghi, hiện nút "Thử lại"
+        setCancelHasUncertain(true);
+        setCancelRetryMode('retry');
+        rememberPendingAction(attemptSnapshot);
         setCancelError(message);
-        if (status && status >= 400 && status < 500) {
-          // 4xx -> sinh key mới cho lần gửi kế tiếp (BR-90)
-          setCancelRes((prev) => (prev ? { ...prev, key: generateIdempotencyKey() } : null));
-        }
+        notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
+      } else {
+        // 400, 404, 422 -> xóa bản ghi, sinh key mới
+        clearPendingAction(cancelRes.id);
+        cancelAttemptRef.current = {
+          reservationId: cancelRes.id,
+          key: generateIdempotencyKey(),
+        };
+        setCancelHasUncertain(false);
+        setCancelRetryMode('none');
+        setCancelError(message);
+        notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
       }
     } finally {
       cancelInFlightRef.current = false;
@@ -828,7 +990,7 @@ export const ReservationListPage: React.FC = () => {
                               type="button"
                               title="Đổi lịch"
                               aria-label="Đổi lịch"
-                              onClick={() => setRescheduleRes(r)}
+                              onClick={() => openRescheduleModal(r)}
                               style={iconButtonStyle}
                             >
                               <CalendarClock size={15} />
@@ -955,7 +1117,7 @@ export const ReservationListPage: React.FC = () => {
                   onClick={() => {
                     const target = viewDetailRes;
                     setViewDetailRes(null);
-                    setRescheduleRes(target);
+                    openRescheduleModal(target);
                   }}
                 >
                   Đổi lịch
@@ -1066,13 +1228,8 @@ export const ReservationListPage: React.FC = () => {
       {/* Modal 3: Hủy đơn đặt phòng (BR-21, BR-22, BR-23, BR-90) */}
       <Modal
         isOpen={Boolean(cancelRes)}
-        onClose={() => {
-          if (!cancelling) {
-            setCancelRes(null);
-            setCancelError(null);
-          }
-        }}
-        title={`Xác Nhận Hủy Đơn ${cancelRes?.reservation.reservationCode || ''}`}
+        onClose={closeCancelModal}
+        title={`Xác Nhận Hủy Đơn ${cancelRes?.reservationCode || ''}`}
         subtitle="Chính sách hoàn tiền cọc áp dụng tự động theo thời điểm hủy"
         maxWidth="480px"
         footer={
@@ -1081,19 +1238,71 @@ export const ReservationListPage: React.FC = () => {
               type="button"
               variant="outline"
               disabled={cancelling}
-              onClick={() => {
-                setCancelRes(null);
-                setCancelError(null);
-              }}
+              onClick={closeCancelModal}
             >
               Giữ đơn
             </Button>
-            <Button type="button" variant="danger" isLoading={cancelling} onClick={handleCancel}>
-              Xác nhận Hủy phòng
-            </Button>
+            {cancelBlockedByReschedule && cancelRes ? (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  const target = cancelRes;
+                  closeCancelModal();
+                  openRescheduleModal(target);
+                }}
+              >
+                Mở lại đổi lịch
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant={cancelRetryMode !== 'none' ? 'primary' : 'danger'}
+                isLoading={cancelling}
+                onClick={handleCancel}
+              >
+                {cancelRetryMode === 'in_progress'
+                  ? 'Kiểm tra lại'
+                  : cancelRetryMode === 'retry'
+                    ? 'Thử lại'
+                    : 'Xác nhận Hủy phòng'}
+              </Button>
+            )}
           </>
         }
       >
+        {cancelBlockedByReschedule && (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: '#fef3c7',
+              border: '1px solid #fde68a',
+              color: '#92400e',
+              fontSize: '13px',
+              fontWeight: 500,
+            }}
+          >
+            Đơn đang có lần đổi lịch chưa rõ kết quả, hãy thử lại thao tác đó trước.
+          </div>
+        )}
+        {cancelHasUncertain && !cancelBlockedByReschedule && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: '#fef3c7',
+              border: '1px solid #fde68a',
+              color: '#92400e',
+              fontSize: '13px',
+              fontWeight: 500,
+            }}
+          >
+            Lần hủy trước chưa có kết quả xác nhận. Bấm &quot;{cancelRetryMode === 'in_progress' ? 'Kiểm tra lại' : 'Thử lại'}&quot; để gửi lại đúng khóa cũ.
+          </div>
+        )}
         {cancelError && (
           <div
             role="alert"
@@ -1133,6 +1342,17 @@ export const ReservationListPage: React.FC = () => {
       {/* Modal 5: Đổi lịch đặt phòng (BR-25, BR-90) */}
       <RescheduleModal
         reservation={rescheduleRes}
+        pendingAction={
+          rescheduleRes
+            ? pendingActions.find((item) => item.reservationId === rescheduleRes.id)
+            : undefined
+        }
+        onPendingAction={rememberPendingAction}
+        onPendingActionResolved={clearPendingAction}
+        onSwitchToCancel={(target) => {
+          setRescheduleRes(null);
+          openCancelModal(target);
+        }}
         onClose={() => setRescheduleRes(null)}
       />
 

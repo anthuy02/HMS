@@ -1480,6 +1480,606 @@ try {
     await expect(servicePage.getByRole('button', { name: 'Ghi nhận Khoản bồi thường vào Hóa đơn' })).toBeDisabled();
     await servicePage.close();
     console.log('PASS: real API check-out FE07-01..09 and remaining guardrails verified.');
+
+    // =========================================================================
+    // PR #37 (FE-05) Review: Cancel & Reschedule Idempotency (RA-01 .. RA-11)
+    // =========================================================================
+    const raFilter = process.env.RA_ONLY
+      ? new Set(process.env.RA_ONLY.split(',').map((s) => s.trim()).filter(Boolean))
+      : null;
+
+    async function runReservationActionScenario(code, config) {
+      if (raFilter && !raFilter.has(code)) return;
+      const raPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const baseTime = config.clockStartMs;
+      if (typeof baseTime === 'number') {
+        await raPage.clock.install({ time: baseTime });
+      }
+      await raPage.addInitScript(() => {
+        if (!localStorage.getItem('token')) {
+          localStorage.setItem('token', 'test-token');
+        }
+        if (!localStorage.getItem('currentUser')) {
+          localStorage.setItem('currentUser', JSON.stringify({
+            id: 'receptionist',
+            username: 'letan01',
+            fullName: 'Lễ tân',
+            role: 'RECEPTIONIST',
+            isActive: true,
+          }));
+        }
+      });
+
+      const reservations = config.reservations.map((item) => ({
+        bookingType: 'NIGHTLY',
+        roomTypeId: 'rt-standard',
+        roomTypeName: 'Standard',
+        roomId: null,
+        assignedRoomId: null,
+        roomNumber: null,
+        guestName: 'Nguyễn Văn Khách',
+        guestPhone: '0901234567',
+        guestEmail: 'khach@example.com',
+        checkInDate: '2027-06-15',
+        checkOutDate: '2027-06-17',
+        status: 'CONFIRMED',
+        totalPrice: 1200000,
+        depositRequired: 360000,
+        depositPaid: 360000,
+        snapNightlyRate: 600000,
+        snapDepositRatePercent: 30,
+        snapServiceFeeRatePercent: 5,
+        snapVatRatePercent: 10,
+        ...item,
+      }));
+
+      const requests = { cancel: [], reschedule: [] };
+
+      await raPage.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+        const headers = {
+          'access-control-allow-origin': '*',
+          'access-control-allow-headers': 'authorization,content-type,idempotency-key',
+          'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
+        };
+        const reply = (json, status = 200) => route.fulfill({ status, headers, json });
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        if (pathname.endsWith('/rooms')) return reply([]);
+        if (pathname.endsWith('/room-types')) {
+          return reply([{ id: 'rt-standard', name: 'Standard', baseNightlyRate: 600000, maxCapacity: 2 }]);
+        }
+        if (pathname.endsWith('/reservations') && request.method() === 'GET') {
+          return reply(reservations);
+        }
+
+        const cancelMatch = pathname.match(/\/reservations\/([^/]+)\/cancel$/);
+        if (cancelMatch && request.method() === 'POST') {
+          const targetId = cancelMatch[1];
+          const key = request.headers()['idempotency-key'] ?? '';
+          const rawBody = request.postData() ?? '';
+          requests.cancel.push({ reservationId: targetId, key, rawBody });
+          const outcome = config.onCancel?.(requests.cancel.length, targetId, key);
+          if (outcome?.abort) return route.abort('failed');
+          if ((outcome?.status ?? 200) >= 200 && (outcome?.status ?? 200) < 300) {
+            const target = reservations.find((r) => r.id === targetId);
+            if (target) target.status = 'CANCELLED';
+          }
+          return reply(outcome?.json ?? {}, outcome?.status ?? 200);
+        }
+
+        const rescheduleMatch = pathname.match(/\/reservations\/([^/]+)\/reschedule$/);
+        if (rescheduleMatch && request.method() === 'PUT') {
+          const targetId = rescheduleMatch[1];
+          const key = request.headers()['idempotency-key'] ?? '';
+          const rawBody = request.postData() ?? '';
+          requests.reschedule.push({ reservationId: targetId, key, rawBody });
+          const outcome = config.onReschedule?.(requests.reschedule.length, targetId, key, rawBody);
+          if (outcome?.abort) return route.abort('failed');
+          return reply(outcome?.json ?? {}, outcome?.status ?? 200);
+        }
+
+        return reply({}, 200);
+      });
+
+      const openRowAction = async (reservationCode, actionLabel) => {
+        const row = raPage.locator('tbody tr').filter({ hasText: reservationCode });
+        await expect(row).toBeVisible();
+        await row.getByRole('button', { name: actionLabel }).click();
+      };
+
+      try {
+        await raPage.goto(`${appUrl}/reservations`);
+        await expect(raPage.getByRole('heading', { name: 'Quản lý đặt phòng' })).toBeVisible();
+        const summary = await config.verify({ page: raPage, requests, openRowAction });
+        console.log(`PASS: ${code} (${summary})`);
+      } finally {
+        await raPage.close();
+      }
+    }
+
+    const RA_STORAGE_KEY = 'hms.pendingReservationActions.v1.receptionist';
+
+    // RA-01: Hủy 504 -> đóng -> mở lại -> Thử lại -> 200
+    await runReservationActionScenario('RA-01', {
+      reservations: [{ id: 'ra-01', reservationCode: 'RA01' }],
+      onCancel: (attempt) => (attempt === 1
+        ? { status: 504, json: { code: 'GATEWAY_TIMEOUT', message: 'Cổng thanh toán hết thời gian chờ.' } }
+        : {
+            status: 200,
+            json: {
+              reservationId: 'ra-01',
+              status: 'CANCELLED',
+              refundAmount: 185186,
+              depositPaid: 185185,
+              depositForfeited: true,
+              cancelledAt: '2026-12-21T04:00:00Z',
+            },
+          }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA01', 'Hủy đơn');
+        let dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA01/ });
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+        await dialog.getByRole('button', { name: 'Giữ đơn' }).click();
+        await expect(dialog).toBeHidden();
+
+        await openRowAction('RA01', 'Hủy đơn');
+        dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA01/ });
+        await expect(dialog).toContainText('Lần hủy trước chưa có kết quả xác nhận');
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByText(/185\.186 đ/)).toBeVisible();
+
+        assert.equal(requests.cancel.length, 2);
+        assert.match(requests.cancel[0].key, UUID_V4_RE);
+        assert.equal(requests.cancel[0].key, requests.cancel[1].key);
+        const stored = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
+        assert.equal(stored, null);
+        return `2 cancel requests, key=${requests.cancel[0].key}`;
+      },
+    });
+
+    // RA-02: Đổi lịch "Gỡ mã": 502 -> đóng -> mở lại (khóa ô & hiện đúng body) -> Thử lại -> 200
+    await runReservationActionScenario('RA-02', {
+      reservations: [{
+        id: 'ra-02',
+        reservationCode: 'RA02',
+        snapVoucherCode: 'SALE10',
+        snapVoucherType: 'PERCENT',
+        snapVoucherValue: 10,
+      }],
+      onReschedule: (attempt) => (attempt === 1
+        ? { status: 502, json: { code: 'PAYMENT_GATEWAY_FAILED', message: 'Cổng thanh toán lỗi.' } }
+        : {
+            status: 200,
+            json: {
+              id: 'ra-02',
+              reservationCode: 'RA02',
+              bookingType: 'NIGHTLY',
+              roomTypeId: 'rt-standard',
+              roomTypeName: 'Standard',
+              guestName: 'Nguyễn Văn Khách',
+              guestPhone: '0901234567',
+              checkInDate: '2027-06-15',
+              checkOutDate: '2027-06-18',
+              status: 'CONFIRMED',
+              depositRequired: 540000,
+              depositPaid: 540000,
+              assignedRoomId: null,
+              snapVoucherCode: null,
+            },
+          }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA02', 'Đổi lịch');
+        let dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA02/ });
+        await dialog.locator('button[aria-haspopup="dialog"]').nth(1).click();
+        await dialog.getByRole('dialog', { name: 'Chọn ngày' }).getByRole('button', { name: '18', exact: true }).click();
+        await dialog.getByRole('radio', { name: 'Gỡ mã' }).check();
+        await dialog.getByRole('button', { name: 'Xác nhận đổi lịch' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+        await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+        await expect(dialog).toBeHidden();
+
+        await openRowAction('RA02', 'Đổi lịch');
+        dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA02/ });
+        await expect(dialog).toContainText('Lần đổi lịch trước chưa có kết quả xác nhận');
+        await expect(dialog.locator('button[aria-haspopup="dialog"]').nth(0)).toBeDisabled();
+        await expect(dialog.locator('button[aria-haspopup="dialog"]').nth(1)).toBeDisabled();
+        await expect(dialog.locator('button[aria-haspopup="dialog"]').nth(1)).toContainText('18/06/2027');
+        const removeRadio = dialog.getByRole('radio', { name: 'Gỡ mã' });
+        await expect(removeRadio).toBeChecked();
+        await expect(removeRadio).toBeDisabled();
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog).toBeHidden();
+
+        assert.equal(requests.reschedule.length, 2);
+        assert.match(requests.reschedule[0].key, UUID_V4_RE);
+        assert.equal(requests.reschedule[0].key, requests.reschedule[1].key);
+        assert.equal(requests.reschedule[0].rawBody, requests.reschedule[1].rawBody);
+        assert.ok(requests.reschedule[0].rawBody.includes('"voucherCode":""'), `Expected "voucherCode":"", got ${requests.reschedule[0].rawBody}`);
+        return `2 reschedule requests, key=${requests.reschedule[0].key}, body=${requests.reschedule[0].rawBody}`;
+      },
+    });
+
+    // RA-03: Đổi lịch lỗi mạng -> Thử lại -> 409 CONCURRENT_CONFLICT -> Kiểm tra lại -> 200
+    await runReservationActionScenario('RA-03', {
+      reservations: [{ id: 'ra-03', reservationCode: 'RA03' }],
+      onReschedule: (attempt) => {
+        if (attempt === 1) return { abort: true };
+        if (attempt === 2) return { status: 409, json: { code: 'CONCURRENT_CONFLICT', message: 'Yêu cầu đang được xử lý.' } };
+        return {
+          status: 200,
+          json: {
+            id: 'ra-03',
+            reservationCode: 'RA03',
+            bookingType: 'NIGHTLY',
+            roomTypeId: 'rt-standard',
+            roomTypeName: 'Standard',
+            guestName: 'Nguyễn Văn Khách',
+            guestPhone: '0901234567',
+            checkInDate: '2027-06-15',
+            checkOutDate: '2027-06-18',
+            status: 'CONFIRMED',
+            depositRequired: 540000,
+            depositPaid: 540000,
+            assignedRoomId: null,
+          },
+        };
+      },
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA03', 'Đổi lịch');
+        const dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA03/ });
+        await dialog.locator('button[aria-haspopup="dialog"]').nth(1).click();
+        await dialog.getByRole('dialog', { name: 'Chọn ngày' }).getByRole('button', { name: '18', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Xác nhận đổi lịch' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Kiểm tra lại' })).toBeVisible();
+
+        await dialog.getByRole('button', { name: 'Kiểm tra lại' }).click();
+        await expect(dialog).toBeHidden();
+
+        assert.equal(requests.reschedule.length, 3);
+        assert.equal(requests.reschedule[0].key, requests.reschedule[1].key);
+        assert.equal(requests.reschedule[1].key, requests.reschedule[2].key);
+        assert.equal(requests.reschedule[0].rawBody, requests.reschedule[1].rawBody);
+        assert.equal(requests.reschedule[1].rawBody, requests.reschedule[2].rawBody);
+        return `3 reschedule requests, key=${requests.reschedule[0].key}`;
+      },
+    });
+
+    // RA-04: Hủy 504 -> Thử lại -> 409 CONCURRENT_CONFLICT -> Kiểm tra lại -> 200
+    await runReservationActionScenario('RA-04', {
+      reservations: [{ id: 'ra-04', reservationCode: 'RA04' }],
+      onCancel: (attempt) => {
+        if (attempt === 1) return { status: 504, json: { code: 'GATEWAY_TIMEOUT', message: 'Timeout.' } };
+        if (attempt === 2) return { status: 409, json: { code: 'CONCURRENT_CONFLICT', message: 'Đang xử lý yêu cầu hủy trước.' } };
+        return {
+          status: 200,
+          json: {
+            reservationId: 'ra-04',
+            status: 'CANCELLED',
+            refundAmount: 360000,
+            depositPaid: 0,
+            depositForfeited: false,
+            cancelledAt: '2026-12-21T04:00:00Z',
+          },
+        };
+      },
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA04', 'Hủy đơn');
+        const dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA04/ });
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('button', { name: 'Kiểm tra lại' })).toBeVisible();
+
+        await dialog.getByRole('button', { name: 'Kiểm tra lại' }).click();
+        await expect(dialog).toBeHidden();
+
+        assert.equal(requests.cancel.length, 3);
+        assert.equal(requests.cancel[0].key, requests.cancel[1].key);
+        assert.equal(requests.cancel[1].key, requests.cancel[2].key);
+        return `3 cancel requests, key=${requests.cancel[0].key}`;
+      },
+    });
+
+    // RA-05: Hủy, lần gửi đầu nhận 409 CONCURRENT_CONFLICT -> đóng modal, xóa bản ghi, gửi lại dùng key mới
+    await runReservationActionScenario('RA-05', {
+      reservations: [{ id: 'ra-05', reservationCode: 'RA05' }],
+      onCancel: (attempt) => (attempt === 1
+        ? { status: 409, json: { code: 'CONCURRENT_CONFLICT', message: 'Đơn đang bị thao tác đồng thời.' } }
+        : {
+            status: 200,
+            json: {
+              reservationId: 'ra-05',
+              status: 'CANCELLED',
+              refundAmount: 360000,
+              depositPaid: 0,
+              depositForfeited: false,
+              cancelledAt: '2026-12-21T04:00:00Z',
+            },
+          }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA05', 'Hủy đơn');
+        let dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA05/ });
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog).toBeHidden();
+        const storedAfter409 = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
+        assert.equal(storedAfter409, null);
+
+        await openRowAction('RA05', 'Hủy đơn');
+        dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA05/ });
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog).toBeHidden();
+
+        assert.equal(requests.cancel.length, 2);
+        assert.notEqual(requests.cancel[0].key, requests.cancel[1].key);
+        return `2 cancel requests, keys=${requests.cancel[0].key} -> ${requests.cancel[1].key}`;
+      },
+    });
+
+    // RA-06: Đổi lịch lỗi mạng -> F5 -> mở lại -> Thử lại -> 200
+    await runReservationActionScenario('RA-06', {
+      reservations: [{ id: 'ra-06', reservationCode: 'RA06' }],
+      onReschedule: (attempt) => (attempt === 1
+        ? { abort: true }
+        : {
+            status: 200,
+            json: {
+              id: 'ra-06',
+              reservationCode: 'RA06',
+              bookingType: 'NIGHTLY',
+              roomTypeId: 'rt-standard',
+              roomTypeName: 'Standard',
+              guestName: 'Nguyễn Văn Khách',
+              guestPhone: '0901234567',
+              checkInDate: '2027-06-15',
+              checkOutDate: '2027-06-18',
+              status: 'CONFIRMED',
+              depositRequired: 540000,
+              depositPaid: 540000,
+              assignedRoomId: null,
+            },
+          }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA06', 'Đổi lịch');
+        let dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA06/ });
+        await dialog.locator('button[aria-haspopup="dialog"]').nth(1).click();
+        await dialog.getByRole('dialog', { name: 'Chọn ngày' }).getByRole('button', { name: '18', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Xác nhận đổi lịch' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+        await page.reload();
+        await expect(page.getByRole('heading', { name: 'Quản lý đặt phòng' })).toBeVisible();
+        await openRowAction('RA06', 'Đổi lịch');
+        dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA06/ });
+        await expect(dialog).toContainText('Lần đổi lịch trước chưa có kết quả xác nhận');
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog).toBeHidden();
+
+        assert.equal(requests.reschedule.length, 2);
+        assert.equal(requests.reschedule[0].key, requests.reschedule[1].key);
+        assert.equal(requests.reschedule[0].rawBody, requests.reschedule[1].rawBody);
+        return `2 reschedule requests across F5, key=${requests.reschedule[0].key}`;
+      },
+    });
+
+    // RA-07: Hủy 502 -> Thử lại -> 409 INVALID_OPERATION_STATE -> xóa bản ghi, hiện message, lần sau key mới
+    await runReservationActionScenario('RA-07', {
+      reservations: [{ id: 'ra-07', reservationCode: 'RA07' }],
+      onCancel: (attempt) => {
+        if (attempt === 1) return { status: 502, json: { code: 'PAYMENT_GATEWAY_FAILED', message: 'Gateway lỗi.' } };
+        if (attempt === 2) return { status: 409, json: { code: 'INVALID_OPERATION_STATE', message: 'Đơn đang có giao dịch tiền chưa hoàn tất; hãy thử lại thao tác đó trước.' } };
+        return {
+          status: 200,
+          json: {
+            reservationId: 'ra-07',
+            status: 'CANCELLED',
+            refundAmount: 360000,
+            depositPaid: 0,
+            depositForfeited: false,
+            cancelledAt: '2026-12-21T04:00:00Z',
+          },
+        };
+      },
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA07', 'Hủy đơn');
+        let dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA07/ });
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByText(/Đơn đang có giao dịch tiền chưa hoàn tất/)).toBeVisible();
+        const storedAfter409 = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
+        assert.equal(storedAfter409, null);
+
+        await openRowAction('RA07', 'Hủy đơn');
+        dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA07/ });
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog).toBeHidden();
+
+        assert.equal(requests.cancel.length, 3);
+        assert.equal(requests.cancel[0].key, requests.cancel[1].key);
+        assert.notEqual(requests.cancel[1].key, requests.cancel[2].key);
+        return `3 cancel requests, keys=${requests.cancel[0].key} -> ${requests.cancel[2].key}`;
+      },
+    });
+
+    // RA-08: Đổi lịch 502, biên trong +24h - 1ms vẫn gửi cùng key, biên đúng +24h chặn gửi & xóa bản ghi
+    const RA08_START = Date.UTC(2026, 11, 21, 10, 0, 0, 0);
+    const TTL_24H_MS = 24 * 60 * 60 * 1000;
+    await runReservationActionScenario('RA-08', {
+      clockStartMs: RA08_START,
+      reservations: [{ id: 'ra-08', reservationCode: 'RA08' }],
+      onReschedule: () => ({ status: 502, json: { code: 'PAYMENT_GATEWAY_FAILED', message: 'Gateway lỗi.' } }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA08', 'Đổi lịch');
+        const dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA08/ });
+        await dialog.getByRole('button', { name: 'Xác nhận đổi lịch' }).click();
+        await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+        assert.equal(requests.reschedule.length, 1);
+
+        const savedAt = await page.evaluate((k) => {
+          const list = JSON.parse(sessionStorage.getItem(k) || '[]');
+          return list[0]?.savedAt;
+        }, RA_STORAGE_KEY);
+        assert.equal(typeof savedAt, 'number', 'savedAt must be persisted');
+
+        // Biên trong: savedAt + 24h - 1ms -> vẫn gửi cùng key
+        await page.clock.setFixedTime(savedAt + TTL_24H_MS - 1);
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect.poll(() => requests.reschedule.length).toBe(2);
+        assert.equal(requests.reschedule[0].key, requests.reschedule[1].key);
+
+        // Đúng mốc savedAt + 24h -> không gửi request mới, báo quá 24 giờ, xóa bản ghi
+        await page.clock.setFixedTime(savedAt + TTL_24H_MS);
+        await dialog.getByRole('button', { name: 'Thử lại' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('quá 24 giờ');
+        assert.equal(requests.reschedule.length, 2, 'Expired attempt must not send a new request');
+        const storedAfter = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
+        assert.equal(storedAfter, null);
+        return `2 requests before 24h, 0 at +24h, key=${requests.reschedule[0].key}`;
+      },
+    });
+
+    // RA-09: sessionStorage.setItem ném lỗi, bấm xác nhận hủy 2 lần -> 0 request; khôi phục -> gửi 1 request
+    await runReservationActionScenario('RA-09', {
+      reservations: [{ id: 'ra-09', reservationCode: 'RA09' }],
+      onCancel: () => ({
+        status: 200,
+        json: {
+          reservationId: 'ra-09',
+          status: 'CANCELLED',
+          refundAmount: 360000,
+          depositPaid: 0,
+          depositForfeited: false,
+          cancelledAt: '2026-12-21T04:00:00Z',
+        },
+      }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA09', 'Hủy đơn');
+        const dialog = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA09/ });
+
+        await page.evaluate(() => {
+          window.__origSetItem = Storage.prototype.setItem;
+          Storage.prototype.setItem = function patchedSetItem(k, v) {
+            if (this === window.sessionStorage) {
+              throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+            }
+            return window.__origSetItem.call(this, k, v);
+          };
+        });
+
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('Không lưu được');
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        assert.equal(requests.cancel.length, 0, 'Must not send when sessionStorage write fails');
+
+        await page.evaluate(() => {
+          if (window.__origSetItem) {
+            Storage.prototype.setItem = window.__origSetItem;
+          }
+        });
+
+        await dialog.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(dialog).toBeHidden();
+        assert.equal(requests.cancel.length, 1);
+        return `0 requests while storage blocked, 1 after restore, key=${requests.cancel[0].key}`;
+      },
+    });
+
+    // RA-10: Đơn A có cancel pending; mở Đổi lịch của A bị chặn; đơn B hủy bình thường với key riêng
+    await runReservationActionScenario('RA-10', {
+      reservations: [
+        { id: 'ra-10-a', reservationCode: 'RA10A' },
+        { id: 'ra-10-b', reservationCode: 'RA10B' },
+      ],
+      onCancel: (_attempt, targetId) => (targetId === 'ra-10-a'
+        ? { status: 504, json: { code: 'GATEWAY_TIMEOUT', message: 'Timeout A.' } }
+        : {
+            status: 200,
+            json: {
+              reservationId: 'ra-10-b',
+              status: 'CANCELLED',
+              refundAmount: 360000,
+              depositPaid: 0,
+              depositForfeited: false,
+              cancelledAt: '2026-12-21T04:00:00Z',
+            },
+          }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA10A', 'Hủy đơn');
+        const cancelA = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA10A/ });
+        await cancelA.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(cancelA.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+        await cancelA.getByRole('button', { name: 'Giữ đơn' }).click();
+
+        // Mở Đổi lịch của A -> báo đang chờ, không gửi reschedule
+        await openRowAction('RA10A', 'Đổi lịch');
+        const rescheduleA = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA10A/ });
+        await expect(rescheduleA.getByRole('alert')).toContainText('Đơn đang có lần hủy chưa rõ kết quả');
+        await expect(rescheduleA.getByRole('button', { name: 'Mở lại hủy đơn' })).toBeVisible();
+        await expect(rescheduleA.getByRole('button', { name: 'Xác nhận đổi lịch' })).toHaveCount(0);
+        await rescheduleA.getByRole('button', { name: 'Hủy', exact: true }).click();
+        assert.equal(requests.reschedule.length, 0);
+
+        // Mở Hủy của đơn B -> hủy bình thường với key riêng
+        await openRowAction('RA10B', 'Hủy đơn');
+        const cancelB = page.getByRole('dialog', { name: /Xác Nhận Hủy Đơn RA10B/ });
+        await cancelB.getByRole('button', { name: 'Xác nhận Hủy phòng' }).click();
+        await expect(cancelB).toBeHidden();
+
+        assert.equal(requests.cancel.length, 2);
+        assert.notEqual(requests.cancel[0].key, requests.cancel[1].key);
+        return `A blocked reschedule (0), B cancelled with own key=${requests.cancel[1].key}`;
+      },
+    });
+
+    // RA-11: Đổi lịch 422 IDEMPOTENCY_PAYLOAD_MISMATCH -> xóa bản ghi, lần sau dùng key mới
+    await runReservationActionScenario('RA-11', {
+      reservations: [{ id: 'ra-11', reservationCode: 'RA11' }],
+      onReschedule: (attempt) => (attempt === 1
+        ? { status: 422, json: { code: 'IDEMPOTENCY_PAYLOAD_MISMATCH', message: 'Khóa idempotency đã dùng cho nội dung khác.' } }
+        : {
+            status: 200,
+            json: {
+              id: 'ra-11',
+              reservationCode: 'RA11',
+              bookingType: 'NIGHTLY',
+              roomTypeId: 'rt-standard',
+              roomTypeName: 'Standard',
+              guestName: 'Nguyễn Văn Khách',
+              guestPhone: '0901234567',
+              checkInDate: '2027-06-15',
+              checkOutDate: '2027-06-17',
+              status: 'CONFIRMED',
+              depositRequired: 360000,
+              depositPaid: 360000,
+              assignedRoomId: null,
+            },
+          }),
+      verify: async ({ page, requests, openRowAction }) => {
+        await openRowAction('RA11', 'Đổi lịch');
+        const dialog = page.getByRole('dialog', { name: /Đổi lịch đặt phòng - RA11/ });
+        await dialog.getByRole('button', { name: 'Xác nhận đổi lịch' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('Khóa idempotency đã dùng cho nội dung khác');
+        const storedAfter422 = await page.evaluate((k) => sessionStorage.getItem(k), RA_STORAGE_KEY);
+        assert.equal(storedAfter422, null);
+
+        await dialog.getByRole('button', { name: 'Xác nhận đổi lịch' }).click();
+        await expect(dialog).toBeHidden();
+        assert.equal(requests.reschedule.length, 2);
+        assert.notEqual(requests.reschedule[0].key, requests.reschedule[1].key);
+        return `2 reschedule requests, keys=${requests.reschedule[0].key} -> ${requests.reschedule[1].key}`;
+      },
+    });
   } else for (const type of ['check-in', 'check-out']) {
     await page.evaluate((value) => { window.stayTestCalls = []; window.renderStayTest(value, 'A'); }, type);
     const firstButton = type === 'check-in'
