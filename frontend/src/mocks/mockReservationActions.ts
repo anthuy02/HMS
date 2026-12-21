@@ -218,7 +218,7 @@ export async function rescheduleReservationAction(
     nextVoucherCode = matched.code;
     nextVoucherType = matched.type;
     nextVoucherValue = matched.value;
-    nextVoucherMaxDiscount = matched.maxDiscount;
+    nextVoucherMaxDiscount = matched.maxDiscount ?? undefined;
   } else if (nextVoucherCode) {
     // KEEP: kiểm tra lại điều kiện số đêm của mã hiện tại
     const vouchers = mockDb.getVouchers();

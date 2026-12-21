@@ -1,0 +1,109 @@
+.hms-report-page {
+  max-width: 1400px;
+  margin: 0 auto;
+  color: #362118;
+}
+
+.hms-report-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.hms-report-grid,
+.hms-report-totals {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.hms-report-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+
+.hms-report-totals {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+
+.hms-report-panel {
+  min-width: 0;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #ebd9c8;
+  border-radius: 14px;
+}
+
+.hms-report-page h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.hms-report-total-label {
+  margin: 0 0 6px;
+  color: #73675e;
+  font-size: 13px;
+}
+
+.hms-report-total-value {
+  font-family: "Tinos", "Times New Roman", Georgia, serif;
+  font-size: 26px;
+  overflow-wrap: anywhere;
+}
+
+.hms-report-list { margin: 0; }
+
+.hms-report-list > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+}
+
+.hms-report-list > div + div { border-top: 1px solid #f2ece3; }
+.hms-report-list dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hms-report-message { color: #73675e; margin: 0 0 16px; }
+.hms-report-message[role="alert"] { color: #ba1a1a; }
+
+.hms-report-chart-scroll {
+  overflow-x: auto;
+  padding: 6px 0;
+}
+
+.hms-report-chart {
+  display: flex;
+  gap: 10px;
+  height: 155px;
+  min-width: 100%;
+  width: max-content;
+  align-items: stretch;
+}
+
+.hms-report-chart-day {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 47px;
+  flex: 1;
+  text-align: center;
+  color: #73675e;
+  font-size: 11px;
+}
+
+.hms-report-chart-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid #ebd9c8;
+  margin-bottom: 5px;
+}
+
+.hms-report-chart-bar {
+  width: 23px;
+  background: #b88d57;
+  border-radius: 4px 4px 0 0;
+}
+
+.hms-report-daily { min-width: 0; margin-bottom: 20px; }

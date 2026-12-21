@@ -8,6 +8,7 @@ import java.util.Optional;
 public interface ServiceCatalogPort {
     List<ServiceCatalogItem> findAllOrdered();
     Optional<ServiceCatalogItem> findByCode(String code);
+    Optional<ServiceCatalogItem> findByCodeForUpdate(String code);
     boolean existsByCodeIgnoreCase(String code);
     ServiceCatalogItem create(ServiceCatalogItem item);
     ServiceCatalogItem update(ServiceCatalogItem item);

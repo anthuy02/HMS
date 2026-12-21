@@ -1,38 +1,181 @@
-import React, { useState, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { renderQueryState } from '../../../components/common/queryState';
-import { Save, KeyRound, ShieldCheck, RotateCcw, CheckCircle2, XCircle } from 'lucide-react';
-import { systemConfigService } from '../../../api/services/systemConfig.service';
+import React, { useState } from 'react';
+import { Save, KeyRound, ShieldCheck, RotateCcw } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { Role } from '../../../types/rbac.types';
 import { ModalSection } from '../../../components/common/Modal';
 import { LuxuryInput, LuxurySelect } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import { FinanceParamsTab } from '../../f05-config/components/FinanceParamsTab';
+import { HolidaysTab } from '../../f05-config/components/HolidaysTab';
+import { VouchersTab } from '../../f05-config/components/VouchersTab';
 
 const OPTIONS_STORAGE_KEY = 'hms_user_preferences_v1';
 
-const RBAC_MATRIX = [
-  { fn: 'Quản lý Nhân sự & Phân quyền', admin: true, manager: false, receptionist: false, housekeeper: false, rule: 'BR-75, BR-94' },
-  { fn: 'Cấu hình Tỷ lệ Cọc / Phí DV / VAT', admin: true, manager: false, receptionist: false, housekeeper: false, rule: 'BR-55, BR-88' },
-  { fn: 'Thiết lập Giá phòng & Voucher', admin: false, manager: true, receptionist: false, housekeeper: false, rule: 'BR-101' },
-  { fn: 'Khóa / Mở lại phòng Bảo trì', admin: true, manager: true, receptionist: false, housekeeper: false, rule: 'BR-61, BR-104' },
-  { fn: 'Tạo Đặt phòng, Đổi lịch & Hủy cọc', admin: true, manager: true, receptionist: true, housekeeper: false, rule: 'BR-03, BR-21, BR-25' },
-  { fn: 'Check-in / Check-out tại Quầy lễ tân', admin: true, manager: true, receptionist: true, housekeeper: false, rule: 'BR-27, BR-40' },
-  { fn: 'Áp dụng Chiết khấu Hóa đơn', admin: true, manager: true, receptionist: false, housekeeper: false, rule: 'BR-53' },
-  { fn: 'Thu tiền / Hoàn tiền', admin: true, manager: true, receptionist: true, housekeeper: false, rule: 'BR-06, BR-86' },
-  { fn: 'Gọi Dịch vụ Phòng & Báo hư hao', admin: true, manager: true, receptionist: true, housekeeper: true, rule: 'BR-34, BR-36' },
-  { fn: 'Bảng việc Buồng phòng & Dọn dẹp', admin: true, manager: true, receptionist: false, housekeeper: true, rule: 'BR-112' },
-  { fn: 'Báo cáo Điều hành & Xuất Excel', admin: true, manager: true, receptionist: false, housekeeper: false, rule: 'BR-75' },
+type SettingsTab = 'HOTEL' | 'FINANCE' | 'HOLIDAYS' | 'VOUCHERS' | 'ACCOUNT' | 'ROLES' | 'OPTIONS';
+type RbacPermission = 'Có' | 'Xem' | 'Hạn chế (BR-124)' | 'Không';
+
+interface RbacMatrixRow {
+  fn: string;
+  admin: RbacPermission;
+  manager: RbacPermission;
+  receptionist: RbacPermission;
+  housekeeper: RbacPermission;
+}
+
+// Chép đúng Ma trận Phân quyền Chuẩn (RBAC Matrix v1.2) trong docs/Business_Rules_v1.2.md
+const RBAC_MATRIX: RbacMatrixRow[] = [
+  {
+    fn: 'Đăng nhập, đăng xuất',
+    admin: 'Có',
+    manager: 'Có',
+    receptionist: 'Có',
+    housekeeper: 'Có',
+  },
+  {
+    fn: 'Quản lý tài khoản, vai trò, phân quyền [F01]',
+    admin: 'Có',
+    manager: 'Không',
+    receptionist: 'Không',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Cấu hình hệ thống (ngày lễ, cọc, phí, VAT) và danh mục dịch vụ',
+    admin: 'Có',
+    manager: 'Xem',
+    receptionist: 'Xem',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Tạo, sửa, xóa phòng & loại phòng; đặt OUT_OF_SERVICE [F02]',
+    admin: 'Có',
+    manager: 'Có',
+    receptionist: 'Xem',
+    housekeeper: 'Xem',
+  },
+  {
+    fn: 'Thiết lập giá phòng, voucher khuyến mãi [F02, F05]',
+    admin: 'Xem',
+    manager: 'Có',
+    receptionist: 'Xem',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Xem trạng thái và sơ đồ phòng [F02]',
+    admin: 'Có',
+    manager: 'Có',
+    receptionist: 'Có',
+    housekeeper: 'Có',
+  },
+  {
+    fn: 'Tìm phòng, đặt phòng, hủy, đổi lịch, gán phòng, sửa thông tin khách [F03]',
+    admin: 'Không',
+    manager: 'Có',
+    receptionist: 'Có',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Check-in, check-out [F04]',
+    admin: 'Không',
+    manager: 'Có',
+    receptionist: 'Có',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Thêm dịch vụ, ghi nhận thanh toán, xem số dư, xuất hóa đơn [F05]',
+    admin: 'Không',
+    manager: 'Có',
+    receptionist: 'Có',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Giao nhiệm vụ dọn phòng [F06]',
+    admin: 'Không',
+    manager: 'Có',
+    receptionist: 'Có',
+    housekeeper: 'Không',
+  },
+  {
+    fn: 'Xem nhiệm vụ dọn phòng; cập nhật trạng thái dọn (CLEANING -> AVAILABLE) [F06]',
+    admin: 'Không',
+    manager: 'Xem',
+    receptionist: 'Xem',
+    housekeeper: 'Có',
+  },
+  {
+    fn: 'Dashboard và Báo cáo [F07]',
+    admin: 'Có',
+    manager: 'Có',
+    receptionist: 'Hạn chế (BR-124)',
+    housekeeper: 'Không',
+  },
+];
+
+function renderRbacBadge(permission: RbacPermission) {
+  const styles: Record<RbacPermission, { bg: string; color: string; border: string }> = {
+    'Có': { bg: '#dcfce7', color: '#15803d', border: '#86efac' },
+    'Xem': { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' },
+    'Hạn chế (BR-124)': { bg: '#fef3c7', color: '#b45309', border: '#fde68a' },
+    'Không': { bg: '#f1f5f9', color: '#64748b', border: '#cbd5e1' },
+  };
+  const s = styles[permission];
+  return (
+    <span
+      style={{
+        display: 'inline-block',
+        padding: '3px 10px',
+        borderRadius: '9999px',
+        fontSize: '12px',
+        fontWeight: 600,
+        backgroundColor: s.bg,
+        color: s.color,
+        border: `1px solid ${s.border}`,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {permission}
+    </span>
+  );
+}
+
+interface UserPrefs {
+  autoQrEmail: boolean;
+  bellSound: boolean;
+  idempotencyStrict: boolean;
+  autoOpenPrint: boolean;
+  timezone: string;
+  currency: string;
+  language: string;
+}
+
+const DEFAULT_USER_PREFS: UserPrefs = {
+  autoQrEmail: true,
+  bellSound: true,
+  idempotencyStrict: true,
+  autoOpenPrint: false,
+  timezone: 'Asia/Ho_Chi_Minh (UTC+7)',
+  currency: 'VNĐ (1.000.000đ)',
+  language: 'Tiếng Việt',
+};
+
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: 'HOTEL', label: 'Thông tin khách sạn' },
+  { id: 'FINANCE', label: 'Cọc / Phí / VAT' },
+  { id: 'HOLIDAYS', label: 'Ngày lễ' },
+  { id: 'VOUCHERS', label: 'Voucher' },
+  { id: 'ACCOUNT', label: 'Tài khoản' },
+  { id: 'ROLES', label: 'Phân quyền' },
+  { id: 'OPTIONS', label: 'Tùy chọn' },
 ];
 
 export const SystemSettingsPage: React.FC = () => {
-  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { notify } = useNotification();
-  const currentRole = user?.role || 'ADMIN';
+  const currentRole: Role = user?.role || 'ADMIN';
 
-  const [activeTab, setActiveTab] = useState<'HOTEL' | 'ACCOUNT' | 'ROLES' | 'OPTIONS'>('HOTEL');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
+    currentRole === 'ADMIN' ? 'HOTEL' : 'FINANCE',
+  );
 
   // Account Tab state
   const [accountName, setAccountName] = useState(user?.fullName || 'Nguyễn Hoàng');
@@ -51,25 +194,17 @@ export const SystemSettingsPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL');
 
   // Options Tab state
-  const [userPrefs, setUserPrefs] = useState(() => {
+  const [userPrefs, setUserPrefs] = useState<UserPrefs>(() => {
     try {
       const raw = localStorage.getItem(OPTIONS_STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return { ...DEFAULT_USER_PREFS, ...(JSON.parse(raw) as Partial<UserPrefs>) };
     } catch {
       // ignore
     }
-    return {
-      autoQrEmail: true,
-      bellSound: true,
-      idempotencyStrict: true,
-      autoOpenPrint: false,
-      timezone: 'Asia/Ho_Chi_Minh (UTC+7)',
-      currency: 'VNĐ (1.000.000đ)',
-      language: 'Tiếng Việt',
-    };
+    return DEFAULT_USER_PREFS;
   });
 
-  // Hotel info states
+  // Hotel info states (local display only; no backend endpoint)
   const [hotelName, setHotelName] = useState('Royal Hotel');
   const [address, setAddress] = useState('123 Nguyễn Văn A, Quận 1, TP.HCM');
   const [phone, setPhone] = useState('028 1234 5678');
@@ -80,82 +215,44 @@ export const SystemSettingsPage: React.FC = () => {
     phone: '028 1234 5678',
     email: 'contact@royalhotel.com',
   });
-
-  // Financial parameter states (BR-88)
-  const [depositRate, setDepositRate] = useState<number>(30);
-  const [serviceFeeRate, setServiceFeeRate] = useState<number>(5);
-  const [vatRate, setVatRate] = useState<number>(10);
-  const [isEditingParams, setIsEditingParams] = useState(false);
-
-  const [loading, setLoading] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const configQuery = useQuery({
-    queryKey: ['system-config'],
-    queryFn: systemConfigService.getConfig,
-  });
-  const { data: config } = configQuery;
-
-  useEffect(() => {
-    if (config) {
-      setDepositRate(config.depositRatePercent);
-      setServiceFeeRate(config.serviceFeeRatePercent);
-      setVatRate(config.vatRatePercent);
-    }
-  }, [config]);
-
-  const hasGeneralChanges =
+  const hasHotelChanges =
     hotelName.trim() !== savedHotelInfo.hotelName ||
     address.trim() !== savedHotelInfo.address ||
     phone.trim() !== savedHotelInfo.phone ||
-    email.trim() !== savedHotelInfo.email ||
-    (config
-      ? depositRate !== config.depositRatePercent ||
-        serviceFeeRate !== config.serviceFeeRatePercent ||
-        vatRate !== config.vatRatePercent
-      : depositRate !== 30 || serviceFeeRate !== 5 || vatRate !== 10);
+    email.trim() !== savedHotelInfo.email;
 
   const hasAccountChanges =
     accountName.trim() !== savedAccountInfo.name ||
     accountEmail.trim() !== savedAccountInfo.email ||
     accountPhone.trim() !== savedAccountInfo.phone;
 
-  const handleSaveHotelInfo = async (e: React.FormEvent) => {
+  const handleSaveHotelInfo = (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    setSavedSuccess(false);
-
-    try {
-      await systemConfigService.updateConfig(
-        {
-          depositRatePercent: depositRate,
-          serviceFeeRatePercent: serviceFeeRate,
-          vatRatePercent: vatRate,
-        },
-        currentRole
-      );
-      setSavedHotelInfo({
-        hotelName: hotelName.trim(),
-        address: address.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-      });
-      queryClient.invalidateQueries({ queryKey: ['system-config'] });
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3500);
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi lưu cấu hình');
-    } finally {
-      setLoading(false);
-    }
+    if (currentRole !== 'ADMIN') return;
+    setSavedHotelInfo({
+      hotelName: hotelName.trim(),
+      address: address.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+    });
+    setSavedSuccess(true);
+    notify({
+      type: 'success',
+      title: 'Đã lưu thông tin khách sạn',
+      message: 'Thông tin hiển thị khách sạn đã được cập nhật cục bộ.',
+    });
+    setTimeout(() => setSavedSuccess(false), 3500);
   };
 
   const handleLogoChange = () => {
-    alert('Vui lòng chọn file hình ảnh logo khách sạn mới (.png, .svg, .jpg, max 2MB)');
+    notify({
+      type: 'info',
+      title: 'Thay đổi logo khách sạn',
+      message: 'Vui lòng chọn file hình ảnh logo khách sạn mới (.png, .svg, .jpg, tối đa 2MB).',
+    });
   };
-
-  const queryState = renderQueryState(configQuery);
-  if (queryState) return queryState;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
@@ -182,7 +279,7 @@ export const SystemSettingsPage: React.FC = () => {
             margin: 0,
           }}
         >
-          Cấu hình thông tin khách sạn, phụ thu check-in/out và quy định hủy đặt phòng.
+          Cấu hình thông tin khách sạn, tham số cọc/phí/VAT, ngày lễ, voucher và phân quyền hệ thống.
         </p>
       </div>
 
@@ -199,24 +296,25 @@ export const SystemSettingsPage: React.FC = () => {
       >
         {/* Tab Navigation */}
         <div
+          role="tablist"
+          aria-label="Danh mục cài đặt hệ thống"
           style={{
             display: 'flex',
             borderBottom: '1px solid #f2ece3',
             padding: '0 28px',
-            gap: '32px',
+            gap: '28px',
+            overflowX: 'auto',
           }}
         >
-          {[
-            { id: 'HOTEL', label: 'Thông tin khách sạn' },
-            { id: 'ACCOUNT', label: 'Tài khoản' },
-            { id: 'ROLES', label: 'Phân quyền' },
-            { id: 'OPTIONS', label: 'Tùy chọn' },
-          ].map((tab) => {
+          {TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id)}
                 style={{
                   padding: '18px 0 16px',
                   background: 'none',
@@ -226,6 +324,7 @@ export const SystemSettingsPage: React.FC = () => {
                   fontWeight: isActive ? 700 : 500,
                   color: isActive ? '#362118' : '#786c65',
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
                   transition: 'all 0.15s ease',
                 }}
               >
@@ -235,7 +334,7 @@ export const SystemSettingsPage: React.FC = () => {
           })}
         </div>
 
-        {/* Tab 1: Thông tin khách sạn (Figma Node 46-2461) */}
+        {/* Tab 1: Thông tin khách sạn */}
         {activeTab === 'HOTEL' && (
           <div style={{ padding: '28px 32px 10px' }}>
             <h3
@@ -251,6 +350,7 @@ export const SystemSettingsPage: React.FC = () => {
 
             {savedSuccess && (
               <div
+                role="status"
                 style={{
                   padding: '12px 16px',
                   backgroundColor: '#f0fdf4',
@@ -262,304 +362,192 @@ export const SystemSettingsPage: React.FC = () => {
                   marginBottom: '20px',
                 }}
               >
-                ✓ Lưu thay đổi thông tin khách sạn và tham số tài chính thành công!
+                Lưu thay đổi thông tin khách sạn thành công.
               </div>
             )}
 
             <form onSubmit={handleSaveHotelInfo}>
               {currentRole !== 'ADMIN' && (
                 <p role="status" style={{ margin: '0 0 16px', fontSize: '13px', color: '#73675e' }}>
-                  Bạn chỉ có quyền xem cấu hình hệ thống. Chỉ ADMIN được chỉnh sửa.
+                  Bạn chỉ có quyền xem thông tin khách sạn. Chỉ ADMIN được chỉnh sửa.
                 </p>
               )}
               <fieldset disabled={currentRole !== 'ADMIN'} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                {/* Tên khách sạn */}
-                <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
-                  <label style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                    Tên khách sạn
-                  </label>
-                  <input
-                    type="text"
-                    value={hotelName}
-                    onChange={(e) => setHotelName(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '11px 16px',
-                      borderRadius: '8px',
-                      border: '1px solid #ebd9c8',
-                      backgroundColor: '#ffffff',
-                      fontSize: '14px',
-                      color: '#482e24',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-
-                {/* Địa chỉ */}
-                <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
-                  <label style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                    Địa chỉ
-                  </label>
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '11px 16px',
-                      borderRadius: '8px',
-                      border: '1px solid #ebd9c8',
-                      backgroundColor: '#ffffff',
-                      fontSize: '14px',
-                      color: '#482e24',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-
-                {/* Điện thoại */}
-                <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
-                  <label style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                    Điện thoại
-                  </label>
-                  <input
-                    type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '11px 16px',
-                      borderRadius: '8px',
-                      border: '1px solid #ebd9c8',
-                      backgroundColor: '#ffffff',
-                      fontSize: '14px',
-                      color: '#482e24',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-
-                {/* Email */}
-                <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
-                  <label style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '11px 16px',
-                      borderRadius: '8px',
-                      border: '1px solid #ebd9c8',
-                      backgroundColor: '#ffffff',
-                      fontSize: '14px',
-                      color: '#482e24',
-                      outline: 'none',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-
-                {/* Logo */}
-                <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
-                  <label style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                    Logo
-                  </label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <div
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {/* Tên khách sạn */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                    <label htmlFor="hotel-name" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
+                      Tên khách sạn
+                    </label>
+                    <input
+                      id="hotel-name"
+                      type="text"
+                      value={hotelName}
+                      onChange={(e) => setHotelName(e.target.value)}
                       style={{
-                        width: '74px',
-                        height: '44px',
-                        borderRadius: '6px',
-                        backgroundColor: '#362118',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        width: '100%',
+                        padding: '11px 16px',
+                        borderRadius: '8px',
                         border: '1px solid #ebd9c8',
-                        color: '#d4af37',
-                      }}
-                    >
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M3 21h18"/>
-                        <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16"/>
-                        <path d="M9 9h1"/>
-                        <path d="M9 13h1"/>
-                        <path d="M14 9h1"/>
-                        <path d="M14 13h1"/>
-                      </svg>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleLogoChange}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '8px 16px',
-                        backgroundColor: '#fdfbf7',
-                        border: '1px solid #ebd9c8',
-                        borderRadius: '6px',
-                        fontSize: '13px',
+                        backgroundColor: '#ffffff',
+                        fontSize: '14px',
                         color: '#482e24',
-                        fontWeight: 600,
-                        cursor: 'pointer',
+                        outline: 'none',
+                        boxSizing: 'border-box',
                       }}
-                    >
-                      <span>🔄</span>
-                      <span>Thay đổi</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Bottom Highlighted Banner: Tham số tài chính hệ thống */}
-                <div
-                  style={{
-                    marginTop: '8px',
-                    padding: '16px 20px',
-                    backgroundColor: '#f7f1e6',
-                    borderRadius: '10px',
-                    border: '1px solid #ede4d5',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#482e24' }}>
-                      Tham số tài chính hệ thống:
-                    </span>
-                    <span style={{ fontSize: '13px', color: '#594539' }}>
-                      Tỷ lệ cọc mặc định: <b>{depositRate}%</b>
-                    </span>
-                    <span style={{ color: '#baa797' }}>•</span>
-                    <span style={{ fontSize: '13px', color: '#594539' }}>
-                      Phí dịch vụ: <b>{serviceFeeRate}%</b>
-                    </span>
-                    <span style={{ color: '#baa797' }}>•</span>
-                    <span style={{ fontSize: '13px', color: '#594539' }}>
-                      Thuế VAT: <b>{vatRate}%</b>
-                    </span>
+                    />
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingParams(!isEditingParams)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      fontSize: '12.5px',
-                      color: '#95785c',
-                      textDecoration: 'underline',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {isEditingParams ? 'Thu gọn' : 'Chỉnh sửa tham số'}
-                  </button>
-                </div>
+                  {/* Địa chỉ */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                    <label htmlFor="hotel-address" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
+                      Địa chỉ
+                    </label>
+                    <input
+                      id="hotel-address"
+                      type="text"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '11px 16px',
+                        borderRadius: '8px',
+                        border: '1px solid #ebd9c8',
+                        backgroundColor: '#ffffff',
+                        fontSize: '14px',
+                        color: '#482e24',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
 
-                {/* Inline Financial Parameter Inputs if expanded */}
-                {isEditingParams && (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(3, 1fr)',
-                      gap: '14px',
-                      padding: '16px',
-                      backgroundColor: '#fdfbf7',
-                      borderRadius: '8px',
-                      border: '1px dashed #ebd9c8',
-                    }}
-                  >
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                        Tỷ lệ cọc mặc định %
-                      </label>
-                      <input
-                        type="number"
-                        min={10}
-                        max={100}
-                        value={depositRate}
-                        onChange={(e) => setDepositRate(Number(e.target.value))}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #ebd9c8', fontSize: '13px' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                        Phí phục vụ %
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={20}
-                        value={serviceFeeRate}
-                        onChange={(e) => setServiceFeeRate(Number(e.target.value))}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #ebd9c8', fontSize: '13px' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '4px' }}>
-                        Thuế GTGT VAT %
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={30}
-                        value={vatRate}
-                        onChange={(e) => setVatRate(Number(e.target.value))}
-                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #ebd9c8', fontSize: '13px' }}
-                      />
+                  {/* Điện thoại */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                    <label htmlFor="hotel-phone" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
+                      Điện thoại
+                    </label>
+                    <input
+                      id="hotel-phone"
+                      type="text"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '11px 16px',
+                        borderRadius: '8px',
+                        border: '1px solid #ebd9c8',
+                        backgroundColor: '#ffffff',
+                        fontSize: '14px',
+                        color: '#482e24',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+
+                  {/* Email */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                    <label htmlFor="hotel-email" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
+                      Email
+                    </label>
+                    <input
+                      id="hotel-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '11px 16px',
+                        borderRadius: '8px',
+                        border: '1px solid #ebd9c8',
+                        backgroundColor: '#ffffff',
+                        fontSize: '14px',
+                        color: '#482e24',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+
+                  {/* Logo */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', alignItems: 'center', gap: '16px' }}>
+                    <span style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
+                      Logo
+                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      <div
+                        style={{
+                          width: '74px',
+                          height: '44px',
+                          borderRadius: '6px',
+                          backgroundColor: '#362118',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          border: '1px solid #ebd9c8',
+                          color: '#d4af37',
+                        }}
+                      >
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M3 21h18" />
+                          <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16" />
+                          <path d="M9 9h1" />
+                          <path d="M9 13h1" />
+                          <path d="M14 9h1" />
+                          <path d="M14 13h1" />
+                        </svg>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleLogoChange}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '8px 16px',
+                          backgroundColor: '#fdfbf7',
+                          border: '1px solid #ebd9c8',
+                          borderRadius: '6px',
+                          fontSize: '13px',
+                          color: '#482e24',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span>Thay đổi</span>
+                      </button>
                     </div>
                   </div>
-                )}
 
-                {/* Save Button */}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
-                  <button
-                    type="submit"
-                    disabled={loading || !hasGeneralChanges}
-                    style={{
-                      padding: '11px 26px',
-                      backgroundColor: loading || !hasGeneralChanges ? '#cbbdb0' : '#482e24',
-                      color: '#f8f5ec',
-                      border: 'none',
-                      borderRadius: '8px',
-                      fontSize: '13.5px',
-                      fontWeight: 600,
-                      cursor: loading || !hasGeneralChanges ? 'not-allowed' : 'pointer',
-                      boxShadow: loading || !hasGeneralChanges ? 'none' : '0 4px 12px rgba(72, 46, 36, 0.2)',
-                      transition: 'background-color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!loading && hasGeneralChanges) e.currentTarget.style.backgroundColor = '#362118';
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!loading && hasGeneralChanges) e.currentTarget.style.backgroundColor = '#482e24';
-                    }}
-                  >
-                    {loading ? 'Đang lưu...' : 'Lưu thay đổi'}
-                  </button>
+                  {/* Save Button */}
+                  {currentRole === 'ADMIN' && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
+                      <Button type="submit" variant="primary" disabled={!hasHotelChanges}>
+                        Lưu thay đổi
+                      </Button>
+                    </div>
+                  )}
                 </div>
-              </div>
               </fieldset>
             </form>
           </div>
         )}
 
-        {/* Tab 2: Tài khoản */}
+        {/* Tab 2: Cọc / Phí / VAT */}
+        {activeTab === 'FINANCE' && <FinanceParamsTab />}
+
+        {/* Tab 3: Ngày lễ */}
+        {activeTab === 'HOLIDAYS' && <HolidaysTab />}
+
+        {/* Tab 4: Voucher */}
+        {activeTab === 'VOUCHERS' && <VouchersTab />}
+
+        {/* Tab 5: Tài khoản */}
         {activeTab === 'ACCOUNT' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px' }}>
-              {/* Profile Card & Form */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -613,7 +601,6 @@ export const SystemSettingsPage: React.FC = () => {
                 </Button>
               </form>
 
-              {/* Change Password & Security Rules */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -663,15 +650,20 @@ export const SystemSettingsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 3: Phân quyền */}
+        {/* Tab 6: Phân quyền */}
         {activeTab === 'ROLES' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <ShieldCheck size={18} color="#95785c" />
-                <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#362118', margin: 0 }}>
-                  Ma trận Phân quyền Vai trò RBAC
-                </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <ShieldCheck size={18} color="#95785c" />
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#362118', margin: 0 }}>
+                    Ma trận Phân quyền Vai trò RBAC (BR v1.2)
+                  </h3>
+                </div>
+                <p style={{ fontSize: '12px', color: '#786c65', margin: '4px 0 0' }}>
+                  Có = Đọc và Ghi; Xem = Chỉ đọc (BR-79); Hạn chế = Xem giới hạn (BR-124); Không = Cấm (403).
+                </p>
               </div>
 
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -701,12 +693,11 @@ export const SystemSettingsPage: React.FC = () => {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#ede6da', textAlign: 'left' }}>
-                    <th style={{ padding: '11px 14px', color: '#6d5b52', fontWeight: 700 }}>Chức năng nghiệp vụ</th>
+                    <th style={{ padding: '11px 14px', color: '#6d5b52', fontWeight: 700 }}>Hành động nghiệp vụ</th>
                     <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'ADMIN' ? '#e5d8c5' : 'transparent' }}>ADMIN</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'MANAGER' ? '#e5d8c5' : 'transparent' }}>MANAGER</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'RECEPTIONIST' ? '#e5d8c5' : 'transparent' }}>RECEPTIONIST</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'HOUSEKEEPER' ? '#e5d8c5' : 'transparent' }}>HOUSEKEEPER</th>
-                    <th style={{ padding: '11px 14px', textAlign: 'right', color: '#6d5b52', fontWeight: 700 }}>Quy tắc</th>
+                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'MANAGER' ? '#e5d8c5' : 'transparent' }}>QUẢN LÝ (MANAGER)</th>
+                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'RECEPTIONIST' ? '#e5d8c5' : 'transparent' }}>LỄ TÂN (RECEPTIONIST)</th>
+                    <th style={{ padding: '11px 14px', textAlign: 'center', color: '#6d5b52', fontWeight: 700, backgroundColor: roleFilter === 'HOUSEKEEPER' ? '#e5d8c5' : 'transparent' }}>DỌN PHÒNG (HOUSEKEEPER)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -714,18 +705,17 @@ export const SystemSettingsPage: React.FC = () => {
                     <tr key={row.fn} style={{ borderBottom: '1px solid #f2ece3' }}>
                       <td style={{ padding: '12px 14px', fontWeight: 600, color: '#362118' }}>{row.fn}</td>
                       <td style={{ padding: '12px 14px', textAlign: 'center', backgroundColor: roleFilter === 'ADMIN' ? '#faf7f2' : 'transparent' }}>
-                        {row.admin ? <CheckCircle2 size={16} color="#15803d" style={{ margin: '0 auto' }} /> : <XCircle size={15} color="#d6cfc4" style={{ margin: '0 auto' }} />}
+                        {renderRbacBadge(row.admin)}
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'center', backgroundColor: roleFilter === 'MANAGER' ? '#faf7f2' : 'transparent' }}>
-                        {row.manager ? <CheckCircle2 size={16} color="#15803d" style={{ margin: '0 auto' }} /> : <XCircle size={15} color="#d6cfc4" style={{ margin: '0 auto' }} />}
+                        {renderRbacBadge(row.manager)}
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'center', backgroundColor: roleFilter === 'RECEPTIONIST' ? '#faf7f2' : 'transparent' }}>
-                        {row.receptionist ? <CheckCircle2 size={16} color="#15803d" style={{ margin: '0 auto' }} /> : <XCircle size={15} color="#d6cfc4" style={{ margin: '0 auto' }} />}
+                        {renderRbacBadge(row.receptionist)}
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'center', backgroundColor: roleFilter === 'HOUSEKEEPER' ? '#faf7f2' : 'transparent' }}>
-                        {row.housekeeper ? <CheckCircle2 size={16} color="#15803d" style={{ margin: '0 auto' }} /> : <XCircle size={15} color="#d6cfc4" style={{ margin: '0 auto' }} />}
+                        {renderRbacBadge(row.housekeeper)}
                       </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', fontSize: '11.5px', fontWeight: 700, color: '#95785c' }}>{row.rule}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -734,7 +724,7 @@ export const SystemSettingsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 4: Tùy chọn */}
+        {/* Tab 7: Tùy chọn */}
         {activeTab === 'OPTIONS' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
@@ -750,17 +740,8 @@ export const SystemSettingsPage: React.FC = () => {
                   size="sm"
                   icon={<RotateCcw size={14} />}
                   onClick={() => {
-                    const def = {
-                      autoQrEmail: true,
-                      bellSound: true,
-                      idempotencyStrict: true,
-                      autoOpenPrint: false,
-                      timezone: 'Asia/Ho_Chi_Minh (UTC+7)',
-                      currency: 'VNĐ (1.000.000đ)',
-                      language: 'Tiếng Việt',
-                    };
-                    setUserPrefs(def);
-                    localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(def));
+                    setUserPrefs(DEFAULT_USER_PREFS);
+                    localStorage.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(DEFAULT_USER_PREFS));
                     notify({ title: 'Đã khôi phục mặc định', message: 'Các tùy chọn đã trở về trạng thái ban đầu.', type: 'info' });
                   }}
                 >
@@ -781,17 +762,19 @@ export const SystemSettingsPage: React.FC = () => {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-              {[
-                { key: 'autoQrEmail', title: 'Tự động gửi email xác nhận đặt phòng kèm mã QR', desc: 'Gửi ngay khi đơn đặt phòng mới hoàn tất thu cọc 30%.' },
-                { key: 'bellSound', title: 'Thông báo chuông khi có khách đặt hoặc gọi dịch vụ', desc: 'Đánh dấu nổi bật trên thanh Notification Center.' },
-                { key: 'idempotencyStrict', title: 'Bật cơ chế Idempotency-Key chống trùng lặp', desc: 'Sinh UUID v4 tự động cho mọi giao dịch thu tiền.' },
-                { key: 'autoOpenPrint', title: 'Tự động mở xem trước in hóa đơn sau Check-out', desc: 'Hiển thị biểu mẫu InvoicePrintView ngay khi tất toán.' },
-              ].map((opt) => {
-                const enabled = Boolean(userPrefs[opt.key]);
+              {(
+                [
+                  { key: 'autoQrEmail', title: 'Tự động gửi email xác nhận đặt phòng kèm mã QR', desc: 'Gửi ngay khi đơn đặt phòng mới hoàn tất thu cọc 30%.' },
+                  { key: 'bellSound', title: 'Thông báo chuông khi có khách đặt hoặc gọi dịch vụ', desc: 'Đánh dấu nổi bật trên thanh Notification Center.' },
+                  { key: 'idempotencyStrict', title: 'Bật cơ chế Idempotency-Key chống trùng lặp', desc: 'Sinh UUID v4 tự động cho mọi giao dịch thu tiền.' },
+                  { key: 'autoOpenPrint', title: 'Tự động mở xem trước in hóa đơn sau Check-out', desc: 'Hiển thị biểu mẫu InvoicePrintView ngay khi tất toán.' },
+                ] as const
+              ).map((opt) => {
+                const enabled = userPrefs[opt.key];
                 return (
                   <div
                     key={opt.key}
-                    onClick={() => setUserPrefs((prev: any) => ({ ...prev, [opt.key]: !prev[opt.key] }))}
+                    onClick={() => setUserPrefs((prev) => ({ ...prev, [opt.key]: !prev[opt.key] }))}
                     style={{
                       padding: '14px 16px',
                       borderRadius: '12px',
@@ -833,7 +816,7 @@ export const SystemSettingsPage: React.FC = () => {
                 <LuxurySelect
                   label="Múi giờ hệ thống"
                   value={userPrefs.timezone}
-                  onChange={(e) => setUserPrefs((prev: any) => ({ ...prev, timezone: e.target.value }))}
+                  onChange={(e) => setUserPrefs((prev) => ({ ...prev, timezone: e.target.value }))}
                   options={[
                     { value: 'Asia/Ho_Chi_Minh (UTC+7)', label: 'Asia/Ho_Chi_Minh' },
                     { value: 'Asia/Bangkok (UTC+7)', label: 'Asia/Bangkok' },
@@ -842,7 +825,7 @@ export const SystemSettingsPage: React.FC = () => {
                 <LuxurySelect
                   label="Định dạng tiền tệ"
                   value={userPrefs.currency}
-                  onChange={(e) => setUserPrefs((prev: any) => ({ ...prev, currency: e.target.value }))}
+                  onChange={(e) => setUserPrefs((prev) => ({ ...prev, currency: e.target.value }))}
                   options={[
                     { value: 'VNĐ (1.000.000đ)', label: 'VNĐ' },
                     { value: 'VND (1,000,000 VND)', label: 'VND' },
@@ -851,7 +834,7 @@ export const SystemSettingsPage: React.FC = () => {
                 <LuxurySelect
                   label="Ngôn ngữ"
                   value={userPrefs.language}
-                  onChange={(e) => setUserPrefs((prev: any) => ({ ...prev, language: e.target.value }))}
+                  onChange={(e) => setUserPrefs((prev) => ({ ...prev, language: e.target.value }))}
                   options={[
                     { value: 'Tiếng Việt', label: 'Tiếng Việt' },
                     { value: 'English', label: 'English' },

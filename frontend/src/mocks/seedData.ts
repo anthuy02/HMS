@@ -175,6 +175,7 @@ export const SEED_VOUCHERS: Voucher[] = [
     code: 'OFF300K',
     type: 'FIXED',
     value: 300000,
+    maxDiscount: null,
     minNights: 1,
     validFrom: '2026-01-01',
     validTo: '2026-12-31',
@@ -191,9 +192,9 @@ export const SEED_CONFIG: SystemConfig = {
 
 export const SEED_HOLIDAYS: Holiday[] = [
   { monthDay: '01-01', name: 'Tết Dương lịch' },
-  { monthDay: '30-04', name: 'Ngày Giải phóng miền Nam' },
-  { monthDay: '01-05', name: 'Quốc tế Lao động' },
-  { monthDay: '02-09', name: 'Quốc khánh' },
+  { monthDay: '04-30', name: 'Ngày Giải phóng miền Nam' },
+  { monthDay: '05-01', name: 'Quốc tế Lao động' },
+  { monthDay: '09-02', name: 'Quốc khánh' },
 ];
 
 export const SEED_RESERVATIONS: Reservation[] = [

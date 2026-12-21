@@ -3,7 +3,11 @@ import { axiosClient } from '../axiosClient';
 import { mockHandlers } from '../../mocks/mockHandlers';
 import { Room, CleaningTask } from '../../types/room.types';
 import { Reservation } from '../../types/reservation.types';
-import { ServiceCatalogItem } from '../../types/systemConfig.types';
+import {
+  CreateCatalogItemRequest,
+  ServiceCatalogItem,
+  UpdateCatalogItemRequest,
+} from '../../types/systemConfig.types';
 import { Role } from '../../types/rbac.types';
 
 type ServiceTarget = Pick<Reservation, 'id' | 'roomNumber'>;
@@ -27,19 +31,57 @@ const normalizeCleaningTask = ({ housekeeperId, housekeeperName, ...task }: Clea
 
 export const serviceCatalogQueryKey = ['services-catalog'] as const;
 
+const normalizeCatalogItem = ({
+  code,
+  name,
+  category,
+  type,
+  unitPrice,
+  active,
+}: CatalogResponseItem): ServiceCatalogItem => {
+  const resolvedCategory = category ?? type;
+  if (resolvedCategory !== 'MINIBAR' && resolvedCategory !== 'LAUNDRY') {
+    throw new Error('Danh mục chứa loại dịch vụ không hợp lệ.');
+  }
+  return { code, name, category: resolvedCategory, unitPrice, active: active ?? true };
+};
+
 export const serviceHkService = {
-  canEditCatalog: isMock,
+  canEditCatalog: true,
 
   getCatalogItems: async (): Promise<ServiceCatalogItem[]> => {
     if (isMock) return mockHandlers.getCatalogItems();
     const res = await axiosClient.get<CatalogResponseItem[]>('/service-catalog');
-    return res.data.map(({ code, name, category, type, unitPrice, active }) => {
-      const resolvedCategory = category ?? type;
-      if (resolvedCategory !== 'MINIBAR' && resolvedCategory !== 'LAUNDRY') {
-        throw new Error('Danh mục chứa loại dịch vụ không hợp lệ.');
-      }
-      return { code, name, category: resolvedCategory, unitPrice, active: active ?? true };
-    });
+    return res.data.map(normalizeCatalogItem);
+  },
+
+  createCatalogItem: async (body: CreateCatalogItemRequest): Promise<ServiceCatalogItem> => {
+    if (isMock) return mockHandlers.createCatalogItem(body);
+    const res = await axiosClient.post<CatalogResponseItem>('/service-catalog', body);
+    return normalizeCatalogItem(res.data);
+  },
+
+  updateCatalogItem: async (
+    code: string,
+    body: UpdateCatalogItemRequest,
+  ): Promise<ServiceCatalogItem> => {
+    const payload: UpdateCatalogItemRequest = {};
+    if (body.name !== undefined) payload.name = body.name;
+    if (body.unitPrice !== undefined) payload.unitPrice = body.unitPrice;
+    if (body.active !== undefined) payload.active = body.active;
+    if (isMock) return mockHandlers.updateCatalogItem(code, payload);
+    const res = await axiosClient.put<CatalogResponseItem>(
+      `/service-catalog/${encodeURIComponent(code)}`,
+      payload,
+    );
+    return normalizeCatalogItem(res.data);
+  },
+
+  setCatalogItemActive: async (
+    code: string,
+    active: boolean,
+  ): Promise<ServiceCatalogItem> => {
+    return serviceHkService.updateCatalogItem(code, { active });
   },
 
   saveCatalogItem: async (
@@ -47,8 +89,22 @@ export const serviceHkService = {
     role: Role,
     existingCode?: string,
   ): Promise<ServiceCatalogItem> => {
-    if (!isMock) throw new Error('Máy chủ hiện chỉ hỗ trợ xem danh mục dịch vụ.');
-    return mockHandlers.saveCatalogItem(item, role, existingCode);
+    void role;
+    if (existingCode !== undefined) {
+      // Form sửa chỉ đổi tên và giá. Không gửi active, để không ghi đè trạng thái
+      // mà Admin khác vừa đổi trong lúc form đang mở (PUT giữ trường vắng).
+      return serviceHkService.updateCatalogItem(existingCode, {
+        name: item.name,
+        unitPrice: item.unitPrice,
+      });
+    }
+    return serviceHkService.createCatalogItem({
+      code: item.code,
+      name: item.name,
+      category: item.category,
+      unitPrice: item.unitPrice,
+      active: item.active,
+    });
   },
 
   orderService: async (target: ServiceTarget, itemCode: string, quantity: number) => {

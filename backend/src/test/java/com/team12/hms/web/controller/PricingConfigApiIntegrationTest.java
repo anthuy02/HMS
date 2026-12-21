@@ -40,6 +40,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -651,6 +655,180 @@ class PricingConfigApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("name", "Missing", "unitPrice", 10000, "active", true))))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("TS06-BR110-06: PUT chỉ gửi active giữ nguyên name và unitPrice của MB01")
+    void ts06_br110_06_toggleActiveOnlyPreservesNameAndPrice() throws Exception {
+        ServiceCatalogItemEntity before = serviceCatalogRepository.findById("MB01").orElseThrow();
+        String expectedName = before.getName();
+        BigDecimal expectedPrice = before.getUnitPrice().setScale(0);
+
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("active", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MB01"))
+                .andExpect(jsonPath("$.name").value(expectedName))
+                .andExpect(jsonPath("$.unitPrice").value(expectedPrice.intValue()))
+                .andExpect(jsonPath("$.active").value(false));
+
+        MvcResult listResult = mvc.perform(get("/service-catalog").header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mb01 = findCatalogItem(json.readTree(listResult.getResponse().getContentAsByteArray()), "MB01");
+        assertThat(mb01).isNotNull();
+        assertThat(mb01.get("name").asText()).isEqualTo(expectedName);
+        assertThat(mb01.get("unitPrice").decimalValue()).isEqualByComparingTo(expectedPrice);
+        assertThat(mb01.get("active").asBoolean()).isFalse();
+
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("active", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value(expectedName))
+                .andExpect(jsonPath("$.unitPrice").value(expectedPrice.intValue()))
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    @DisplayName("TS06-BR110-07: Đổi giá MB01 rồi PUT chỉ gửi active=false không làm mất giá mới")
+    void ts06_br110_07_priceChangeThenToggleActiveKeepsNewPrice() throws Exception {
+        int newPrice = 77000;
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("unitPrice", newPrice))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unitPrice").value(newPrice));
+
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("active", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unitPrice").value(newPrice))
+                .andExpect(jsonPath("$.active").value(false));
+
+        MvcResult listResult = mvc.perform(get("/service-catalog").header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode mb01 = findCatalogItem(json.readTree(listResult.getResponse().getContentAsByteArray()), "MB01");
+        assertThat(mb01).isNotNull();
+        assertThat(mb01.get("unitPrice").asInt()).isEqualTo(newPrice);
+        assertThat(mb01.get("active").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("TS06-BR110-08: Biên PUT từng phần ({}, name rỗng, unitPrice 0/5000001/5000000, mã không tồn tại)")
+    void ts06_br110_08_partialUpdateBoundaries() throws Exception {
+        ServiceCatalogItemEntity before = serviceCatalogRepository.findById("MB01").orElseThrow();
+        String expectedName = before.getName();
+        int expectedPrice = before.getUnitPrice().intValue();
+        boolean expectedActive = before.isActive();
+
+        // {} -> 200, unchanged
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value(expectedName))
+                .andExpect(jsonPath("$.unitPrice").value(expectedPrice))
+                .andExpect(jsonPath("$.active").value(expectedActive));
+
+        // {"name": ""} -> 422
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("name", ""))))
+                .andExpect(status().isUnprocessableEntity());
+
+        // {"unitPrice": 0} -> 422
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("unitPrice", 0))))
+                .andExpect(status().isUnprocessableEntity());
+
+        // {"unitPrice": 5000001} -> 422
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("unitPrice", 5_000_001))))
+                .andExpect(status().isUnprocessableEntity());
+
+        // {"unitPrice": 5000000} -> 200
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("unitPrice", 5_000_000))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unitPrice").value(5_000_000))
+                .andExpect(jsonPath("$.name").value(expectedName));
+
+        // Non-existent code with {"active": false} -> 404
+        mvc.perform(put("/service-catalog/NOPE99").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("active", false))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("TS06-BR110-09: Quản lý gửi PUT {active:false} bị từ chối 403 và không đổi dữ liệu (BR-79)")
+    void ts06_br110_09_managerCannotToggleActive() throws Exception {
+        ServiceCatalogItemEntity before = serviceCatalogRepository.findById("MB01").orElseThrow();
+
+        mvc.perform(put("/service-catalog/MB01").header("Authorization", managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("active", false))))
+                .andExpect(status().isForbidden());
+
+        ServiceCatalogItemEntity after = serviceCatalogRepository.findById("MB01").orElseThrow();
+        assertThat(after.isActive()).isEqualTo(before.isActive());
+        assertThat(after.getUnitPrice()).isEqualByComparingTo(before.getUnitPrice());
+        assertThat(after.getName()).isEqualTo(before.getName());
+    }
+
+    @Test
+    @DisplayName("TS06-BR110-10: Hai luồng PUT đồng thời ({unitPrice:88000} và {active:false}) không mất cập nhật")
+    void ts06_br110_10_concurrentPriceAndActiveUpdatesSerializeCleanly() throws Exception {
+        int updatedPrice = 88000;
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var ready = new CountDownLatch(2);
+            var start = new CountDownLatch(1);
+            Future<MvcResult> priceTask = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("unitPrice", updatedPrice))))
+                        .andExpect(status().isOk())
+                        .andReturn();
+            });
+            Future<MvcResult> activeTask = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return mvc.perform(put("/service-catalog/MB01").header("Authorization", adminToken)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("active", false))))
+                        .andExpect(status().isOk())
+                        .andReturn();
+            });
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            priceTask.get(20, TimeUnit.SECONDS);
+            activeTask.get(20, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        ServiceCatalogItemEntity finalState = serviceCatalogRepository.findById("MB01").orElseThrow();
+        assertThat(finalState.getUnitPrice()).isEqualByComparingTo(BigDecimal.valueOf(updatedPrice));
+        assertThat(finalState.isActive()).isFalse();
+    }
+
+    private static JsonNode findCatalogItem(JsonNode list, String code) {
+        for (JsonNode item : list) {
+            if (code.equals(item.get("code").asText())) {
+                return item;
+            }
+        }
+        return null;
     }
 
     // =========================================================================

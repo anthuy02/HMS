@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, RotateCcw, Ban } from 'lucide-react';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useNotification } from '../../../app/providers/NotificationProvider';
@@ -32,59 +32,154 @@ export function ServiceCatalogPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [editor, setEditor] = useState<ServiceCatalogItem | 'new' | null>(null);
   const [deactivate, setDeactivate] = useState<ServiceCatalogItem | null>(null);
+
   const { data: items = [], isPending, isError, refetch } = useQuery({
     queryKey: serviceCatalogQueryKey,
     queryFn: serviceHkService.getCatalogItems,
   });
+
   const save = useMutation({
-    mutationFn: async ({ item, existingCode }: { item: ServiceCatalogItem; existingCode?: string; deactivate?: boolean }) => {
+    mutationFn: async (
+      action:
+        | { kind: 'save'; item: ServiceCatalogItem; existingCode?: string }
+        | { kind: 'toggle'; code: string; active: boolean },
+    ) => {
       if (!canEdit) throw new Error('Không có quyền thay đổi danh mục dịch vụ.');
-      return serviceHkService.saveCatalogItem(item, role, existingCode);
+      if (action.kind === 'toggle') {
+        return serviceHkService.setCatalogItemActive(action.code, action.active);
+      }
+      return serviceHkService.saveCatalogItem(action.item, role, action.existingCode);
     },
     onSuccess: async (item, action) => {
       await queryClient.invalidateQueries({ queryKey: serviceCatalogQueryKey });
       setEditor(null);
       setDeactivate(null);
-      notify({
-        type: 'success',
-        message: action.deactivate ? `Đã ngừng phục vụ ${item.name}.` : `Đã lưu ${item.name}.`,
-      });
+      const message =
+        action.kind === 'toggle'
+          ? action.active
+            ? `Đã mở phục vụ lại ${item.name}.`
+            : `Đã ngừng phục vụ ${item.name}.`
+          : `Đã lưu ${item.name}.`;
+      notify({ type: 'success', message });
     },
     onError: (error, action) => {
-      if (action.deactivate) notify({ type: 'error', message: error.message });
+      if (action.kind === 'toggle') {
+        notify({ type: 'error', message: error.message });
+      }
     },
   });
 
   const rows = items
-    .filter((item) => item.active && (filter === 'ALL' || item.category === filter))
+    .filter((item) => (canEdit || item.active) && (filter === 'ALL' || item.category === filter))
     .map((item) => ({ ...item, id: item.code }));
 
   const columns: Column<CatalogRow>[] = [
-    { key: 'code', header: 'Mã dịch vụ', width: '18%', render: (item) => <strong style={{ fontSize: '14.5px', color: '#362118' }}>{item.code}</strong> },
-    { key: 'name', header: 'Tên món / dịch vụ', width: '38%', render: (item) => <strong style={{ fontSize: '14px', color: '#362118' }}>{item.name}</strong> },
-    { key: 'category', header: 'Loại', width: '18%', render: (item) => <StatusBadge status={item.category} /> },
     {
-      key: 'unitPrice', header: 'Đơn giá (VNĐ)', width: '16%',
-      render: (item) => <strong style={{ fontSize: '14.5px', color: '#362118', whiteSpace: 'nowrap' }}>{formatCurrencyVND(item.unitPrice)}</strong>,
+      key: 'code',
+      header: 'Mã dịch vụ',
+      width: '14%',
+      render: (item) => <strong style={{ fontSize: '14.5px', color: '#362118' }}>{item.code}</strong>,
+    },
+    {
+      key: 'name',
+      header: 'Tên món / dịch vụ',
+      width: canEdit ? '30%' : '42%',
+      render: (item) => <strong style={{ fontSize: '14px', color: item.active ? '#362118' : '#786c65' }}>{item.name}</strong>,
+    },
+    {
+      key: 'category',
+      header: 'Loại',
+      width: '14%',
+      render: (item) => <StatusBadge status={item.category} />,
+    },
+    {
+      key: 'unitPrice',
+      header: 'Đơn giá (VNĐ)',
+      width: '16%',
+      render: (item) => (
+        <strong style={{ fontSize: '14.5px', color: '#362118', whiteSpace: 'nowrap' }}>
+          {formatCurrencyVND(item.unitPrice)}
+        </strong>
+      ),
     },
   ];
+
   if (canEdit) {
-    columns.push({
-      key: 'actions', header: 'Thao tác', width: '10%', align: 'right',
-      render: (item) => (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-          <Button
-            type="button" variant="ghost" size="icon" icon={<Pencil size={16} aria-hidden="true" />} title="Sửa dịch vụ"
-            aria-label={`Sửa dịch vụ ${item.code}`} onClick={() => { save.reset(); setEditor(item); }}
-          />
-          <Button
-            type="button" variant="ghost" size="icon" icon={<Trash2 size={16} aria-hidden="true" />} title="Xóa dịch vụ"
-            aria-label={`Xóa dịch vụ ${item.code} khỏi danh sách phục vụ`}
-            onClick={() => { save.reset(); setDeactivate(item); }}
-          />
-        </div>
-      ),
-    });
+    columns.push(
+      {
+        key: 'status',
+        header: 'Trạng thái',
+        width: '14%',
+        render: (item) => (
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '3px 10px',
+              borderRadius: '9999px',
+              fontSize: '12px',
+              fontWeight: 600,
+              backgroundColor: item.active ? '#dcfce7' : '#fee2e2',
+              color: item.active ? '#15803d' : '#b91c1c',
+              border: item.active ? '1px solid #86efac' : '1px solid #fca5a5',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {item.active ? 'Đang phục vụ' : 'Ngừng phục vụ'}
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        header: 'Thao tác',
+        width: '12%',
+        align: 'right',
+        render: (item) => (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              icon={<Pencil size={16} aria-hidden="true" />}
+              title="Sửa dịch vụ"
+              aria-label={`Sửa dịch vụ ${item.code}`}
+              onClick={() => {
+                save.reset();
+                setEditor(item);
+              }}
+            />
+            {item.active ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                icon={<Ban size={16} aria-hidden="true" />}
+                title="Ngừng phục vụ"
+                aria-label={`Ngừng phục vụ ${item.code}`}
+                onClick={() => {
+                  save.reset();
+                  setDeactivate(item);
+                }}
+              />
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon={<RotateCcw size={14} aria-hidden="true" />}
+                aria-label={`Phục vụ lại ${item.code}`}
+                disabled={save.isPending}
+                onClick={() => {
+                  save.reset();
+                  save.mutate({ kind: 'toggle', code: item.code, active: true });
+                }}
+              >
+                Phục vụ lại
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    );
   }
 
   const editedItem = editor && editor !== 'new' ? editor : undefined;
@@ -93,28 +188,31 @@ export function ServiceCatalogPage() {
       <PageHeader
         title="Danh mục dịch vụ"
         subtitle="Quản lý danh sách đồ uống Minibar, dịch vụ Giặt ủi và đơn giá niêm yết toàn khách sạn."
-        actions={canEdit && (
-          <Button type="button" icon={<Plus size={16} aria-hidden="true" />} onClick={() => { save.reset(); setEditor('new'); }}>
-            Thêm dịch vụ
-          </Button>
-        )}
+        actions={
+          canEdit && (
+            <Button
+              type="button"
+              icon={<Plus size={16} aria-hidden="true" />}
+              onClick={() => {
+                save.reset();
+                setEditor('new');
+              }}
+            >
+              Thêm dịch vụ
+            </Button>
+          )
+        }
       />
 
-      {role === 'ADMIN' && !canEdit && (
-        <p style={{ margin: '0 0 16px', fontSize: '13px', color: '#73675e' }}>
-          Danh mục ở chế độ chỉ xem.
-        </p>
-      )}
-
-      <div
-        className="hms-fade-up"
-        style={{ marginBottom: '20px' }}
-      >
+      <div className="hms-fade-up" style={{ marginBottom: '20px' }}>
         <SegmentedControl
           label="Lọc loại dịch vụ"
           options={filters}
           value={filter}
-          onChange={(value) => { setFilter(value); setCurrentPage(1); }}
+          onChange={(value) => {
+            setFilter(value);
+            setCurrentPage(1);
+          }}
         />
       </div>
 
@@ -123,32 +221,49 @@ export function ServiceCatalogPage() {
       ) : isError && items.length === 0 ? (
         <div role="alert">
           <p>Không thể tải danh mục dịch vụ.</p>
-          <Button type="button" variant="secondary" onClick={() => void refetch()}>Thử lại</Button>
+          <Button type="button" variant="secondary" onClick={() => void refetch()}>
+            Thử lại
+          </Button>
         </div>
       ) : (
         <DataTable
-          columns={columns} data={rows}
-          currentPage={currentPage} onPageChange={setCurrentPage}
-          itemLabel="dịch vụ" emptyMessage={items.length ? 'Không tìm thấy dịch vụ phù hợp.' : 'Chưa có dịch vụ.'}
+          columns={columns}
+          data={rows}
+          currentPage={currentPage}
+          onPageChange={setCurrentPage}
+          itemLabel="dịch vụ"
+          emptyMessage={items.length ? 'Không tìm thấy dịch vụ phù hợp.' : 'Chưa có dịch vụ.'}
         />
       )}
 
       {canEdit && editor && (
         <ServiceCatalogForm
-          item={editedItem} defaultCategory={filter === 'LAUNDRY' ? 'LAUNDRY' : 'MINIBAR'}
-          saving={save.isPending} error={save.error?.message}
-          onSave={(item) => save.mutate({ item, existingCode: editedItem?.code })}
-          onClose={() => { if (!save.isPending) setEditor(null); }}
+          key={editedItem?.code ?? 'new'}
+          item={editedItem}
+          defaultCategory={filter === 'LAUNDRY' ? 'LAUNDRY' : 'MINIBAR'}
+          saving={save.isPending}
+          error={save.error?.message}
+          onSave={(item) => save.mutate({ kind: 'save', item, existingCode: editedItem?.code })}
+          onClose={() => {
+            if (!save.isPending) setEditor(null);
+          }}
         />
       )}
 
       {canEdit && deactivate && (
         <ConfirmModal
-          isOpen title="Ngừng phục vụ"
-          message={`${deactivate.name} sẽ được bỏ khỏi danh mục và danh sách chọn khi ghi dịch vụ mới.`}
-          confirmText="Ngừng phục vụ" isDangerous isLoading={save.isPending}
-          onCancel={() => { if (!save.isPending) setDeactivate(null); }}
-          onConfirm={() => save.mutate({ item: { ...deactivate, active: false }, existingCode: deactivate.code, deactivate: true })}
+          isOpen
+          title="Ngừng phục vụ"
+          message={`${deactivate.name} sẽ chuyển sang trạng thái ngừng phục vụ và không còn hiện khi ghi dịch vụ mới.`}
+          confirmText="Ngừng phục vụ"
+          isDangerous
+          isLoading={save.isPending}
+          onCancel={() => {
+            if (!save.isPending) setDeactivate(null);
+          }}
+          onConfirm={() =>
+            save.mutate({ kind: 'toggle', code: deactivate.code, active: false })
+          }
         />
       )}
     </section>

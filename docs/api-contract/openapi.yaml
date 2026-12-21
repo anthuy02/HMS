@@ -1076,7 +1076,7 @@ paths:
   /service-catalog/{code}:
     put:
       summary: Cập nhật hoặc vô hiệu hóa mục danh mục dịch vụ [UC-03 - BR-110]
-      description: Chỉ ADMIN. Không cho phép đổi category của mục hiện có.
+      description: Chỉ ADMIN. Trường vắng hoặc null giữ giá trị hiện có; gửi {active} để chỉ đổi trạng thái. Không cho phép đổi category của mục hiện có.
       parameters:
         - name: code
           in: path
@@ -1088,14 +1088,25 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, unitPrice, active]
               properties:
-                name: { type: string, minLength: 1, maxLength: 100 }
-                category: { type: string, enum: [MINIBAR, LAUNDRY] }
-                unitPrice: { type: number, minimum: 1, maximum: 5000000 }
-                active: { type: boolean }
+                name: { type: string, minLength: 1, maxLength: 100, nullable: true }
+                category: { type: string, enum: [MINIBAR, LAUNDRY, null], nullable: true }
+                unitPrice: { type: number, minimum: 1, maximum: 5000000, nullable: true }
+                active: { type: boolean, nullable: true }
       responses:
-        '200': { description: Cập nhật thành công }
+        '200':
+          description: Cập nhật thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, name, category, unitPrice, active]
+                properties:
+                  code: { type: string, pattern: '^[A-Za-z0-9]{2,10}$' }
+                  name: { type: string, minLength: 1, maxLength: 100 }
+                  category: { type: string, enum: [MINIBAR, LAUNDRY] }
+                  unitPrice: { type: number, minimum: 1, maximum: 5000000 }
+                  active: { type: boolean }
         '400': { description: Nội dung JSON sai định dạng }
         '401': { description: Thiếu hoặc sai token }
         '403': { description: Chỉ ADMIN được ghi }
