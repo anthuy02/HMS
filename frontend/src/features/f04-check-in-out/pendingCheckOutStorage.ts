@@ -6,6 +6,12 @@ export interface StoredCheckOutAttempt {
   payload: CheckOutPayload;
   amountDue: number;
   savedAt: number;
+  /**
+   * true khi lần gửi gần nhất bị chặn ở bước xác thực (401) và trước đó chưa có lần gửi nào mơ hồ (C4, PR #37 vòng 4).
+   * Sau khi đăng nhập lại, lần gửi tiếp (cùng key, cùng payload) được phân loại như lần gửi đầu.
+   * Bản ghi ghi trước khi gửi (write-ahead) luôn không có cờ này.
+   */
+  awaitingAuth?: true;
 }
 
 const STORAGE_KEY_PREFIX = 'hms.pendingCheckOuts.v1.';
@@ -54,6 +60,7 @@ function sanitizeAttempt(raw: unknown, now: number): StoredCheckOutAttempt | nul
     payload?: unknown;
     amountDue?: unknown;
     savedAt?: unknown;
+    awaitingAuth?: unknown;
   };
   if (typeof item.reservationId !== 'string' || !item.reservationId.trim()) return null;
   if (typeof item.key !== 'string' || !item.key.trim()) return null;
@@ -64,12 +71,14 @@ function sanitizeAttempt(raw: unknown, now: number): StoredCheckOutAttempt | nul
   const payload = sanitizePayload(item.payload);
   if (!payload) return null;
 
+  const awaitingAuth = item.awaitingAuth === true ? { awaitingAuth: true as const } : {};
   return {
     reservationId: item.reservationId,
     key: item.key,
     payload,
     amountDue: item.amountDue,
     savedAt: item.savedAt,
+    ...awaitingAuth,
   };
 }
 
@@ -136,6 +145,7 @@ export const pendingCheckOutStorage = {
       payload,
       amountDue: attempt.amountDue,
       savedAt,
+      ...(attempt.awaitingAuth === true ? { awaitingAuth: true as const } : {}),
     };
 
     const others = current.filter((item) => item.reservationId !== record.reservationId);
