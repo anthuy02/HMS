@@ -118,3 +118,58 @@ jobs:
       - name: Check Business Rules (BR-01 -> BR-124) Coverage
         working-directory: .
         run: python3 tools/br_coverage.py
+
+  qa02-concurrency-100:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            backend/pom.xml
+            backend/hms-domain/pom.xml
+
+      - name: Configure Maven Central Mirror & Settings
+        run: |
+          mkdir -p ~/.m2
+          cat << 'EOF' > ~/.m2/settings.xml
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>GCS Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
+      - name: Install hms-domain
+        run: mvn -f hms-domain/pom.xml install -Dmaven.test.skip=true -B
+
+      - name: Run QA-02 Concurrency (100 rounds) and Fault Injection (BR-91)
+        run: mvn verify -B -Dqa.rounds=100 -Dtest='Qa02*ConcurrencyTest,Qa02FaultInjectionTest' -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Upload JaCoCo and Surefire Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa02-concurrency-100-reports
+          path: |
+            backend/target/site/jacoco
+            backend/target/surefire-reports
