@@ -5,7 +5,17 @@ import { User, LoginCredentials, AuthResponse, Role } from '../types/rbac.types'
 import { Room, RoomStatus, RoomType, RoomTypeDto, RoomPayload, RoomTypePayload, CleaningTask } from '../types/room.types';
 import { Reservation, AvailabilityQuery, BookingType } from '../types/reservation.types';
 import { Invoice, InterimBalance } from '../types/billing.types';
-import { SystemConfig, Holiday, ServiceCatalogItem, Voucher } from '../types/systemConfig.types';
+import {
+  CreateCatalogItemRequest,
+  Holiday,
+  HolidayRequest,
+  ServiceCatalogItem,
+  SystemConfig,
+  UpdateCatalogItemRequest,
+  UpdateConfigRequest,
+  Voucher,
+  VoucherRequest,
+} from '../types/systemConfig.types';
 import {
   validateNightlyDates,
   validateHourlyBooking,
@@ -1229,46 +1239,83 @@ export const mockHandlers = {
   // [F06] Service & Housekeeping (BR-34..36, BR-110..114)
   // ==========================================
   getCatalogItems: async (): Promise<ServiceCatalogItem[]> => {
+    const role = getStoredMockRole();
+    if (role === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem danh mục dịch vụ.');
+    }
     return mockDb.getCatalog();
   },
 
-  saveCatalogItem: async (
-    item: ServiceCatalogItem,
-    role: Role,
-    existingCode?: string,
-  ): Promise<ServiceCatalogItem> => {
-    if (role !== 'ADMIN') {
-      throw new Error('Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
+  createCatalogItem: async (body: CreateCatalogItemRequest): Promise<ServiceCatalogItem> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
     }
-
     const catalog = mockDb.getCatalog();
-    const current = catalog.find((entry) => entry.code === existingCode);
-    if (existingCode !== undefined && !current) {
-      throw new Error('Không tìm thấy dịch vụ cần cập nhật.');
-    }
-
-    const code = current?.code ?? item.code.trim();
-    const category = current?.category ?? item.category;
-    const name = item.name.trim();
+    const code = body.code.trim();
+    const name = body.name.trim();
     if (!/^[A-Za-z0-9]{2,10}$/.test(code)) {
-      throw new Error('Mã dịch vụ phải có từ 2 đến 10 ký tự chữ hoặc số.');
+      throw createMockHttpError(422, 'Mã dịch vụ phải có từ 2 đến 10 ký tự chữ hoặc số.');
     }
-    if (!current && catalog.some((entry) => entry.code.toLowerCase() === code.toLowerCase())) {
-      throw new Error('Mã dịch vụ này đã tồn tại.');
+    if (catalog.some((entry) => entry.code.toLowerCase() === code.toLowerCase())) {
+      throw createMockHttpError(409, 'Mã dịch vụ này đã tồn tại.');
     }
     if (!name || name.length > 100) {
-      throw new Error('Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+      throw createMockHttpError(422, 'Tên dịch vụ phải có từ 1 đến 100 ký tự.');
     }
-    if (category !== 'MINIBAR' && category !== 'LAUNDRY') {
-      throw new Error('Loại dịch vụ phải là Minibar hoặc Giặt ủi.');
+    if (body.category !== 'MINIBAR' && body.category !== 'LAUNDRY') {
+      throw createMockHttpError(422, 'Loại dịch vụ phải là Minibar hoặc Giặt ủi.');
     }
-    if (!Number.isInteger(item.unitPrice) || item.unitPrice < 1 || item.unitPrice > 5_000_000) {
-      throw new Error('Đơn giá phải là số nguyên từ 1 đến 5.000.000 ₫.');
+    if (!Number.isInteger(body.unitPrice) || body.unitPrice < 1 || body.unitPrice > 5_000_000) {
+      throw createMockHttpError(422, 'Đơn giá phải là số nguyên từ 1 đến 5.000.000đ.');
     }
+    const created: ServiceCatalogItem = {
+      code,
+      name,
+      category: body.category,
+      unitPrice: body.unitPrice,
+      active: body.active ?? true,
+    };
+    mockDb.saveCatalog([...catalog, created]);
+    return created;
+  },
 
-    const saved = { code, name, category, unitPrice: item.unitPrice, active: item.active };
-    mockDb.saveCatalog(current ? catalog.map((entry) => entry.code === code ? saved : entry) : [...catalog, saved]);
-    return saved;
+  updateCatalogItem: async (
+    code: string,
+    body: UpdateCatalogItemRequest,
+  ): Promise<ServiceCatalogItem> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên được thay đổi danh mục dịch vụ.');
+    }
+    const catalog = mockDb.getCatalog();
+    const current = catalog.find((entry) => entry.code === code);
+    if (!current) {
+      throw createMockHttpError(404, 'Không tìm thấy dịch vụ cần cập nhật.');
+    }
+    let nextName = current.name;
+    if (body.name !== undefined && body.name !== null) {
+      const trimmed = body.name.trim();
+      if (!trimmed || trimmed.length > 100) {
+        throw createMockHttpError(422, 'Tên dịch vụ phải có từ 1 đến 100 ký tự.');
+      }
+      nextName = trimmed;
+    }
+    let nextPrice = current.unitPrice;
+    if (body.unitPrice !== undefined && body.unitPrice !== null) {
+      if (!Number.isInteger(body.unitPrice) || body.unitPrice < 1 || body.unitPrice > 5_000_000) {
+        throw createMockHttpError(422, 'Đơn giá phải là số nguyên từ 1 đến 5.000.000đ.');
+      }
+      nextPrice = body.unitPrice;
+    }
+    const nextActive = body.active !== undefined && body.active !== null ? body.active : current.active;
+    const updated: ServiceCatalogItem = {
+      code: current.code,
+      name: nextName,
+      category: current.category,
+      unitPrice: nextPrice,
+      active: nextActive,
+    };
+    mockDb.saveCatalog(catalog.map((entry) => (entry.code === current.code ? updated : entry)));
+    return updated;
   },
 
   orderService: async (roomNumber: string, itemCode: string, quantity: number): Promise<Invoice> => {
@@ -1454,34 +1501,51 @@ export const mockHandlers = {
   // [F07] Reports & Settings (BR-88, BR-89, BR-120..124)
   // ==========================================
   getSystemConfig: async (): Promise<SystemConfig> => {
+    if (getStoredMockRole() === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem tham số hệ thống.');
+    }
     return mockDb.getConfig();
   },
 
-  updateSystemConfig: async (configData: Partial<SystemConfig>, userRole: Role): Promise<SystemConfig> => {
-    if (userRole !== 'ADMIN') {
-      throw new Error('Quy tắc [BR-88, BR-75]: Chỉ có vai trò ADMIN mới được cấu hình tham số hệ thống.');
+  updateSystemConfig: async (configData: UpdateConfigRequest): Promise<SystemConfig> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được cấu hình tham số hệ thống.');
     }
 
+    const hasMaxTwoDecimals = (val: number) => /^\d+(\.\d{1,2})?$/.test(String(val));
     const config = mockDb.getConfig();
-    if (configData.depositRatePercent !== undefined) {
-      if (configData.depositRatePercent <= 0 || configData.depositRatePercent > 100) {
-        throw new Error('Quy tắc [BR-88]: Tỷ lệ cọc phải lớn hơn 0% và không quá 100%.');
+
+    if (configData.depositRatePercent !== undefined && configData.depositRatePercent !== null) {
+      const val = configData.depositRatePercent;
+      if (typeof val !== 'number' || Number.isNaN(val)) {
+        throw createMockHttpError(400, 'Tỷ lệ cọc phải là số hợp lệ.');
       }
-      config.depositRatePercent = configData.depositRatePercent;
+      if (val <= 0 || val > 100 || !hasMaxTwoDecimals(val)) {
+        throw createMockHttpError(422, 'Tỷ lệ cọc phải lớn hơn 0% và tối đa 100% (tối đa 2 chữ số thập phân).');
+      }
+      config.depositRatePercent = val;
     }
 
-    if (configData.serviceFeeRatePercent !== undefined) {
-      if (configData.serviceFeeRatePercent < 0 || configData.serviceFeeRatePercent > 20) {
-        throw new Error('Quy tắc [BR-88]: Phí dịch vụ phải từ 0% đến 20%.');
+    if (configData.serviceFeeRatePercent !== undefined && configData.serviceFeeRatePercent !== null) {
+      const val = configData.serviceFeeRatePercent;
+      if (typeof val !== 'number' || Number.isNaN(val)) {
+        throw createMockHttpError(400, 'Phí dịch vụ phải là số hợp lệ.');
       }
-      config.serviceFeeRatePercent = configData.serviceFeeRatePercent;
+      if (val < 0 || val > 20 || !hasMaxTwoDecimals(val)) {
+        throw createMockHttpError(422, 'Phí dịch vụ phải từ 0% đến 20% (tối đa 2 chữ số thập phân).');
+      }
+      config.serviceFeeRatePercent = val;
     }
 
-    if (configData.vatRatePercent !== undefined) {
-      if (configData.vatRatePercent < 0 || configData.vatRatePercent > 20) {
-        throw new Error('Quy tắc [BR-88]: Thuế VAT phải từ 0% đến 20%.');
+    if (configData.vatRatePercent !== undefined && configData.vatRatePercent !== null) {
+      const val = configData.vatRatePercent;
+      if (typeof val !== 'number' || Number.isNaN(val)) {
+        throw createMockHttpError(400, 'Thuế VAT phải là số hợp lệ.');
       }
-      config.vatRatePercent = configData.vatRatePercent;
+      if (val < 0 || val > 20 || !hasMaxTwoDecimals(val)) {
+        throw createMockHttpError(422, 'Thuế VAT phải từ 0% đến 20% (tối đa 2 chữ số thập phân).');
+      }
+      config.vatRatePercent = val;
     }
 
     config.updatedAt = new Date().toISOString();
@@ -1490,11 +1554,179 @@ export const mockHandlers = {
   },
 
   getHolidays: async (): Promise<Holiday[]> => {
-    return mockDb.getHolidays();
+    if (getStoredMockRole() === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem danh sách ngày lễ.');
+    }
+    return [...mockDb.getHolidays()].sort((a, b) => a.monthDay.localeCompare(b.monthDay));
+  },
+
+  createHoliday: async (body: HolidayRequest): Promise<Holiday> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được quản lý ngày lễ.');
+    }
+    const monthDay = body.monthDay.trim();
+    const name = body.name.trim();
+    if (!/^\d{2}-\d{2}$/.test(monthDay)) {
+      throw createMockHttpError(400, 'Định dạng ngày lễ phải là MM-dd.');
+    }
+    const daysByMonth: Record<number, number> = { 1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31 };
+    const month = Number(monthDay.slice(0, 2));
+    const day = Number(monthDay.slice(3, 5));
+    if (monthDay === '02-29' || !daysByMonth[month] || day < 1 || day > daysByMonth[month]) {
+      throw createMockHttpError(422, 'Ngày lễ không hợp lệ.');
+    }
+    if (!name || name.length > 100) {
+      throw createMockHttpError(422, 'Tên ngày lễ phải dài từ 1 đến 100 ký tự.');
+    }
+    const holidays = mockDb.getHolidays();
+    if (holidays.some((h) => h.monthDay === monthDay)) {
+      throw createMockHttpError(409, 'Ngày lễ đã tồn tại.');
+    }
+    const created: Holiday = { monthDay, name };
+    mockDb.saveHolidays([...holidays, created].sort((a, b) => a.monthDay.localeCompare(b.monthDay)));
+    return created;
+  },
+
+  updateHoliday: async (oldMonthDay: string, body: HolidayRequest): Promise<Holiday> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được quản lý ngày lễ.');
+    }
+    const holidays = mockDb.getHolidays();
+    const existing = holidays.find((h) => h.monthDay === oldMonthDay);
+    if (!existing) {
+      throw createMockHttpError(404, 'Không tìm thấy ngày lễ.');
+    }
+    const monthDay = body.monthDay.trim();
+    const name = body.name.trim();
+    if (!/^\d{2}-\d{2}$/.test(monthDay)) {
+      throw createMockHttpError(400, 'Định dạng ngày lễ phải là MM-dd.');
+    }
+    const daysByMonth: Record<number, number> = { 1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31 };
+    const month = Number(monthDay.slice(0, 2));
+    const day = Number(monthDay.slice(3, 5));
+    if (monthDay === '02-29' || !daysByMonth[month] || day < 1 || day > daysByMonth[month]) {
+      throw createMockHttpError(422, 'Ngày lễ không hợp lệ.');
+    }
+    if (!name || name.length > 100) {
+      throw createMockHttpError(422, 'Tên ngày lễ phải dài từ 1 đến 100 ký tự.');
+    }
+    if (monthDay !== oldMonthDay && holidays.some((h) => h.monthDay === monthDay)) {
+      throw createMockHttpError(409, 'Ngày lễ đã tồn tại.');
+    }
+    const updated: Holiday = { monthDay, name };
+    mockDb.saveHolidays(
+      holidays
+        .map((h) => (h.monthDay === oldMonthDay ? updated : h))
+        .sort((a, b) => a.monthDay.localeCompare(b.monthDay)),
+    );
+    return updated;
+  },
+
+  deleteHoliday: async (monthDay: string): Promise<void> => {
+    if (getStoredMockRole() !== 'ADMIN') {
+      throw createMockHttpError(403, 'Chỉ Quản trị viên mới được quản lý ngày lễ.');
+    }
+    const holidays = mockDb.getHolidays();
+    if (!holidays.some((h) => h.monthDay === monthDay)) {
+      throw createMockHttpError(404, 'Không tìm thấy ngày lễ.');
+    }
+    mockDb.saveHolidays(holidays.filter((h) => h.monthDay !== monthDay));
   },
 
   getVouchers: async (): Promise<Voucher[]> => {
+    if (getStoredMockRole() === 'HOUSEKEEPER') {
+      throw createMockHttpError(403, 'Bạn không có quyền xem danh sách voucher.');
+    }
     return mockDb.getVouchers();
+  },
+
+  createVoucher: async (body: VoucherRequest): Promise<Voucher> => {
+    if (getStoredMockRole() !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản lý mới được tạo voucher.');
+    }
+    const code = body.code.trim();
+    if (!/^[A-Z0-9]{1,30}$/.test(code)) {
+      throw createMockHttpError(400, 'Mã voucher không hợp lệ (chỉ chữ IN HOA và số, 1–30 ký tự).');
+    }
+    const vouchers = mockDb.getVouchers();
+    if (vouchers.some((v) => v.code === code)) {
+      throw createMockHttpError(400, 'Mã voucher đã tồn tại.');
+    }
+    if (body.type === 'PERCENT') {
+      if (body.value <= 0 || body.value > 100 || !/^\d+(\.\d{1,2})?$/.test(String(body.value))) {
+        throw createMockHttpError(400, 'Giá trị voucher phần trăm không hợp lệ.');
+      }
+      if (body.maxDiscount !== null && (body.maxDiscount <= 0 || body.maxDiscount >= 1e15)) {
+        throw createMockHttpError(400, 'Trần giảm voucher không hợp lệ.');
+      }
+    } else if (body.type === 'FIXED') {
+      if (!Number.isInteger(body.value) || body.value <= 0 || body.value >= 100_000_000) {
+        throw createMockHttpError(400, 'Giá trị voucher cố định không hợp lệ.');
+      }
+    } else {
+      throw createMockHttpError(400, 'Loại voucher không hợp lệ.');
+    }
+    if (!Number.isInteger(body.minNights) || body.minNights < 1 || body.minNights > 32767) {
+      throw createMockHttpError(400, 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.');
+    }
+    if (!body.validFrom || !body.validTo || body.validFrom > body.validTo) {
+      throw createMockHttpError(400, 'Khoảng thời gian hiệu lực không hợp lệ.');
+    }
+    const created: Voucher = {
+      code,
+      type: body.type,
+      value: body.value,
+      maxDiscount: body.type === 'FIXED' ? null : body.maxDiscount,
+      minNights: body.minNights,
+      validFrom: body.validFrom,
+      validTo: body.validTo,
+    };
+    mockDb.saveVouchers([...vouchers, created]);
+    return created;
+  },
+
+  updateVoucher: async (code: string, body: VoucherRequest): Promise<Voucher> => {
+    if (getStoredMockRole() !== 'MANAGER') {
+      throw createMockHttpError(403, 'Chỉ Quản lý mới được chỉnh sửa voucher.');
+    }
+    if (body.code && body.code.trim() !== code) {
+      throw createMockHttpError(400, 'Mã voucher trong dữ liệu không khớp với đường dẫn.');
+    }
+    const vouchers = mockDb.getVouchers();
+    if (!vouchers.some((v) => v.code === code)) {
+      throw createMockHttpError(404, 'Không tìm thấy voucher.');
+    }
+    if (body.type === 'PERCENT') {
+      if (body.value <= 0 || body.value > 100 || !/^\d+(\.\d{1,2})?$/.test(String(body.value))) {
+        throw createMockHttpError(400, 'Giá trị voucher phần trăm không hợp lệ.');
+      }
+      if (body.maxDiscount !== null && (body.maxDiscount <= 0 || body.maxDiscount >= 1e15)) {
+        throw createMockHttpError(400, 'Trần giảm voucher không hợp lệ.');
+      }
+    } else if (body.type === 'FIXED') {
+      if (!Number.isInteger(body.value) || body.value <= 0 || body.value >= 100_000_000) {
+        throw createMockHttpError(400, 'Giá trị voucher cố định không hợp lệ.');
+      }
+    } else {
+      throw createMockHttpError(400, 'Loại voucher không hợp lệ.');
+    }
+    if (!Number.isInteger(body.minNights) || body.minNights < 1 || body.minNights > 32767) {
+      throw createMockHttpError(400, 'Số đêm tối thiểu phải là số nguyên từ 1 đến 32.767.');
+    }
+    if (!body.validFrom || !body.validTo || body.validFrom > body.validTo) {
+      throw createMockHttpError(400, 'Khoảng thời gian hiệu lực không hợp lệ.');
+    }
+    const updated: Voucher = {
+      code,
+      type: body.type,
+      value: body.value,
+      maxDiscount: body.type === 'FIXED' ? null : body.maxDiscount,
+      minNights: body.minNights,
+      validFrom: body.validFrom,
+      validTo: body.validTo,
+    };
+    mockDb.saveVouchers(vouchers.map((v) => (v.code === code ? updated : v)));
+    return updated;
   },
 
   getRevenueReport: async () => {

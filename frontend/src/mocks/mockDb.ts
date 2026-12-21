@@ -29,6 +29,17 @@ const STORAGE_KEYS = {
   INVOICES: 'hms_mock_v12_invoices',
 };
 
+/** Đánh dấu danh sách ngày lễ đã ở dạng MM-dd, để chuyển đổi dữ liệu cũ chỉ chạy một lần. */
+const HOLIDAYS_FORMAT_KEY = 'hms_mock_v12_holidays_format';
+const HOLIDAYS_FORMAT = 'MM-dd';
+
+/** Ba dòng seed cũ lưu theo dd-MM trước FE-08, kèm ngày MM-dd tương ứng. */
+const LEGACY_HOLIDAY_SEED: Record<string, { name: string; nextMonthDay: string }> = {
+  '30-04': { name: 'Ngày Giải phóng miền Nam', nextMonthDay: '04-30' },
+  '01-05': { name: 'Quốc tế Lao động', nextMonthDay: '05-01' },
+  '02-09': { name: 'Quốc khánh', nextMonthDay: '09-02' },
+};
+
 class MockDatabase {
   constructor() {
     this.init();
@@ -75,7 +86,20 @@ class MockDatabase {
   }
 
   getVouchers(): Voucher[] {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.VOUCHERS) || '[]');
+    const raw = localStorage.getItem(STORAGE_KEYS.VOUCHERS);
+    if (!raw) {
+      this.saveVouchers(SEED_VOUCHERS);
+      return SEED_VOUCHERS;
+    }
+    const parsed = JSON.parse(raw) as Voucher[];
+    if (parsed.length === 0) {
+      this.saveVouchers(SEED_VOUCHERS);
+      return SEED_VOUCHERS;
+    }
+    return parsed.map((v) => ({
+      ...v,
+      maxDiscount: v.maxDiscount ?? null,
+    }));
   }
   saveVouchers(vouchers: Voucher[]) {
     localStorage.setItem(STORAGE_KEYS.VOUCHERS, JSON.stringify(vouchers));
@@ -89,10 +113,33 @@ class MockDatabase {
   }
 
   getHolidays(): Holiday[] {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.HOLIDAYS) || '[]');
+    const raw = localStorage.getItem(STORAGE_KEYS.HOLIDAYS);
+    if (!raw) {
+      this.saveHolidays(SEED_HOLIDAYS);
+      return SEED_HOLIDAYS;
+    }
+    const parsed = JSON.parse(raw) as Holiday[];
+    if (localStorage.getItem(HOLIDAYS_FORMAT_KEY) === HOLIDAYS_FORMAT) {
+      return parsed;
+    }
+    // Dữ liệu lưu trước khi seed đổi sang MM-dd: chuyển đúng một lần các dòng seed cũ
+    // (khớp cả ngày lẫn tên). Nếu ngày đích đã có bản ghi khác thì giữ bản ghi đó và bỏ dòng seed cũ.
+    const legacyRows = parsed.filter((h) => LEGACY_HOLIDAY_SEED[h.monthDay]?.name === h.name);
+    const keptRows = parsed.filter((h) => !legacyRows.includes(h));
+    const occupied = new Set(keptRows.map((h) => h.monthDay));
+    const migrated = parsed.flatMap((h) => {
+      if (!legacyRows.includes(h)) return [h];
+      const target = LEGACY_HOLIDAY_SEED[h.monthDay].nextMonthDay;
+      if (occupied.has(target)) return [];
+      occupied.add(target);
+      return [{ ...h, monthDay: target }];
+    });
+    this.saveHolidays(migrated);
+    return migrated;
   }
   saveHolidays(holidays: Holiday[]) {
     localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(holidays));
+    localStorage.setItem(HOLIDAYS_FORMAT_KEY, HOLIDAYS_FORMAT);
   }
 
   getReservations(): Reservation[] {
@@ -129,7 +176,7 @@ class MockDatabase {
     localStorage.setItem(STORAGE_KEYS.CATALOG, JSON.stringify(SEED_CATALOG_ITEMS));
     localStorage.setItem(STORAGE_KEYS.VOUCHERS, JSON.stringify(SEED_VOUCHERS));
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(SEED_CONFIG));
-    localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(SEED_HOLIDAYS));
+    this.saveHolidays(SEED_HOLIDAYS);
     localStorage.setItem(STORAGE_KEYS.RESERVATIONS, JSON.stringify(SEED_RESERVATIONS));
     localStorage.setItem(STORAGE_KEYS.CLEANING_TASKS, JSON.stringify(SEED_CLEANING_TASKS));
     localStorage.setItem(STORAGE_KEYS.INVOICES, JSON.stringify(SEED_INVOICES));
