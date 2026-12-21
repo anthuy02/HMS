@@ -253,6 +253,7 @@ def check_qa02_results(errors, rtm_rows):
     expected_qa02 = {row["tc_id"] for row in rtm_rows if row["dau_viec"] == "QA-02"}
     rows = read_csv(results_path)
     seen = set()
+    file_cache = {}
     for line, row in enumerate(rows, start=2):
         where = f"QA02_RESULTS.csv dòng {line} ({row.get('tc_id', '?')})"
         if None in row or None in row.values():
@@ -272,6 +273,37 @@ def check_qa02_results(errors, rtm_rows):
             errors.append(f"{where}: ket_qua không hợp lệ '{ket_qua}'")
         if ket_qua == "Không đạt" and not row["defect"].strip():
             errors.append(f"{where}: dòng Không đạt phải có mã defect")
+        if ket_qua == "Đạt" and not row.get("bang_chung", "").strip():
+            errors.append(f"{where}: dòng Đạt thiếu cột bang_chung")
+
+        # QA02-F05: kiểm file tồn tại và từng hàm trong cột test xuất hiện dạng void <tên>(
+        rel_file = row["file"].strip()
+        abs_file = REPO / rel_file
+        if not rel_file or not abs_file.is_file():
+            errors.append(f"{where}: file test không tồn tại '{rel_file}'")
+        else:
+            if rel_file not in file_cache:
+                file_cache[rel_file] = abs_file.read_text(encoding="utf-8")
+            content = file_cache[rel_file]
+            test_names = [t.strip() for t in row["test"].split(";") if t.strip()]
+            if not test_names:
+                errors.append(f"{where}: cột test rỗng")
+            for tname in test_names:
+                if not re.search(rf"\bvoid\s+{re.escape(tname)}\s*\(", content):
+                    errors.append(f"{where}: không tìm thấy 'void {tname}(' trong {rel_file}")
+
+        # QA02-F05: dòng Concurrency và QA02-C* phải có so_vong >= 100
+        is_concurrency = tc_id.startswith("QA02-C") or (
+            tc_id in rtm_by_id and "Concurrency" in rtm_by_id[tc_id]["loai_test"]
+        )
+        if is_concurrency:
+            try:
+                rounds = int(row["so_vong"].strip())
+            except ValueError:
+                rounds = 0
+            if rounds < 100:
+                errors.append(f"{where}: ca Concurrency phải có so_vong >= 100 (thực tế '{row['so_vong']}')")
+
         if tc_id in rtm_by_id:
             rtm_status = rtm_by_id[tc_id]["trang_thai"].strip()
             if ket_qua != rtm_status:

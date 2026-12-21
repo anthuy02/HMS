@@ -124,3 +124,52 @@ docker compose exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U hms_user -d hm
 ```
 
 Kết quả rỗng (0 dòng) nghĩa là toàn bộ bất biến I1–I8 đều đạt.
+
+### Bảng đối chiếu 44 giá trị biên (`money_oracles.json`)
+
+| # | BR | `fn` | `args` | `expected` | Test kiểm |
+| :---: | :---: | :--- | :--- | :---: | :--- |
+| 1 | BR-04 | `hourly` | `[800000, 1]` | `240000` | `BillingServiceTest#calcHourlyCharge_boundariesAndRounding` (hms-domain) |
+| 2 | BR-04 | `hourly` | `[800000, 3]` | `240000` | `BillingServiceTest#calcHourlyCharge_boundariesAndRounding` (hms-domain) |
+| 3 | BR-04 | `hourly` | `[800000, 4]` | `320000` | `BillingServiceTest#calcHourlyCharge_boundariesAndRounding` (hms-domain) |
+| 4 | BR-04 | `hourly` | `[800000, 10]` | `800000` | `BillingServiceTest#calcHourlyCharge_boundariesAndRounding` (hms-domain) |
+| 5 | BR-04 | `hourly` | `[1234565, 1]` | `370370` | `BillingServiceTest#calcHourlyCharge_boundariesAndRounding` (hms-domain) |
+| 6 | BR-20 | `deposit` | `[1000005]` | `300002` | `Qa02BoundaryAndLifecycleTest#ts02_br09_br32_and_ts04_br20_br40_boundaries` (API) & `BillingServiceTest#calcDepositRequired_roundingAndHourly` (hms-domain) |
+| 7 | BR-20 | `deposit` | `[1]` | `0` | `Qa02BoundaryAndLifecycleTest#ts02_br09_br32_and_ts04_br20_br40_boundaries` (API) & `BillingServiceTest#calcDepositRequired_roundingAndHourly` (hms-domain) |
+| 8 | BR-21 | `refund` | `[370371, "24:00:00"]` | `370371` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 9 | BR-21 | `refund` | `[370371, "23:59:59"]` | `185186` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 10 | BR-21 | `refund` | `[370371, "12:00:00"]` | `185186` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 11 | BR-21 | `refund` | `[370371, "11:59:59"]` | `0` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 12 | BR-10 | `early` | `[600000, "05:59:59"]` | `600000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 13 | BR-10 | `early` | `[600000, "06:00:00"]` | `300000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 14 | BR-10 | `early` | `[600000, "11:59:59"]` | `300000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 15 | BR-10 | `early` | `[600000, "12:00:00"]` | `180000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 16 | BR-10 | `early` | `[600000, "13:59:59"]` | `180000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 17 | BR-10 | `early` | `[600000, "14:00:00"]` | `0` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 18 | BR-11 | `late` | `[600000, "12:00:00"]` | `0` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 19 | BR-11 | `late` | `[600000, "12:00:01"]` | `180000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 20 | BR-11 | `late` | `[600000, "15:00:00"]` | `180000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 21 | BR-11 | `late` | `[600000, "15:00:01"]` | `300000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 22 | BR-11 | `late` | `[600000, "18:00:00"]` | `300000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 23 | BR-11 | `late` | `[600000, "18:00:01"]` | `600000` | `Qa02MoneyOracleTest#apiObservableMoneyBoundariesMatchOracles` (API) |
+| 24 | BR-30 | `extra_adult` | `[2, 2]` | `0` | `BillingServiceTest#extraPersonAndHolidaySurcharges` (hms-domain) |
+| 25 | BR-30 | `extra_adult` | `[3, 2]` | `400000` | `BillingServiceTest#extraPersonAndHolidaySurcharges` (hms-domain) |
+| 26 | BR-30 | `extra_adult` | `[4, 2]` | `800000` | `BillingServiceTest#extraPersonAndHolidaySurcharges` (hms-domain) |
+| 27 | BR-31 | `extra_child` | `[1, 2]` | `200000` | `BillingServiceTest#extraPersonAndHolidaySurcharges` (hms-domain) |
+| 28 | BR-33 | `holiday_stay` | `["2027-04-28", 2, 600000]` | `0` | `HolidayCalendarTest#newYearStay_countsOneHolidayNight` / `aprilStay_checkOutOnHolidayNotCounted` / `allNightsAreHolidays` (hms-domain) |
+| 29 | BR-33 | `holiday_stay` | `["2027-04-29", 2, 600000]` | `120000` | `HolidayCalendarTest#newYearStay_countsOneHolidayNight` / `aprilStay_checkOutOnHolidayNotCounted` / `allNightsAreHolidays` (hms-domain) |
+| 30 | BR-33 | `holiday_stay` | `["2027-04-30", 2, 600000]` | `240000` | `HolidayCalendarTest#newYearStay_countsOneHolidayNight` / `aprilStay_checkOutOnHolidayNotCounted` / `allNightsAreHolidays` (hms-domain) |
+| 31 | BR-33 | `holiday_stay` | `["2026-12-31", 2, 600000]` | `120000` | `HolidayCalendarTest#newYearStay_countsOneHolidayNight` / `aprilStay_checkOutOnHolidayNotCounted` / `allNightsAreHolidays` (hms-domain) |
+| 32 | BR-40 | `discount` | `[1200000, 2, false, ["PERCENT", "10", 200000]]` | `120000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 33 | BR-40 | `discount` | `[3000000, 3, false, ["PERCENT", "10", 200000]]` | `200000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 34 | BR-41 | `discount` | `[1800000, 3, true, null]` | `0` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 35 | BR-41 | `discount` | `[2400000, 4, true, null]` | `240000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 36 | BR-42 | `discount` | `[2400000, 4, true, ["PERCENT", "10", 200000]]` | `240000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 37 | BR-42 | `discount` | `[2400000, 4, true, ["FIXED", "300000", null]]` | `300000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 38 | BR-42 | `discount` | `[3000000, 5, true, ["FIXED", "300000", null]]` | `300000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 39 | BR-43 | `discount` | `[600000, 1, false, ["FIXED", "1000000", null]]` | `600000` | `DiscountSelectorTest#percentVoucherCapAndRounding` / `vipDiscountBoundariesAndRounding` / `compareVoucherAndVip` / `capAtRoomCharge` (hms-domain) |
+| 40 | BR-51 | `percent` | `[1234570, "5"]` | `61729` | `BillingServiceTest#calculateInvoice_exampleD` / `calculateInvoice_br52VatHalfUpRounding` (hms-domain) |
+| 41 | BR-52 | `percent` | `[1296295, "10"]` | `129630` | `BillingServiceTest#calculateInvoice_exampleD` / `calculateInvoice_br52VatHalfUpRounding` (hms-domain) |
+| 42 | BR-121 | `cancel_rate` | `[1, 3]` | `33.3` | `ReportCalculatorTest#calcCancellationRatePercent_boundaries` (hms-domain) |
+| 43 | BR-121 | `cancel_rate` | `[2, 3]` | `66.7` | `ReportCalculatorTest#calcCancellationRatePercent_boundaries` (hms-domain) |
+| 44 | BR-121 | `cancel_rate` | `[0, 0]` | `0` | `ReportCalculatorTest#calcCancellationRatePercent_boundaries` (hms-domain) |

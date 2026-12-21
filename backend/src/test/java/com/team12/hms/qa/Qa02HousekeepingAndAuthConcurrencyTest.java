@@ -357,6 +357,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         List<UUID> originalAdmins = jdbc.queryForList(
                 "SELECT user_id FROM users WHERE role = 'ADMIN' AND active = TRUE", UUID.class);
+        Map<Integer, Integer> loserStatusCounts = new java.util.TreeMap<>();
         try {
             for (int round = 1; round <= rounds; round++) {
                 String u1 = createFreshUserSql("c19a", "ADMIN");
@@ -398,7 +399,10 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                     int successes = (s1 == 200 ? 1 : 0) + (s2 == 200 ? 1 : 0);
                     assertThat(successes).as("C19 vòng %d: đúng 1 thành công, thực tế [%d, %d]", round, s1, s2).isEqualTo(1);
                     int loserSt = s1 == 200 ? s2 : s1;
+                    // BR-78 & BR-93: khi Admin thắng commit đổi vai trò trước, token của Admin kia bị thu hồi ngay
+                    // nên request của Admin kia nhận 401 (ở TokenAuthFilter) hoặc 403/409 tùy thời điểm tuần tự hóa.
                     assertThat(loserSt).as("C19 vòng %d: bên thua phải 401, 403 hoặc 409 (PL-01)", round).isIn(401, 403, 409);
+                    loserStatusCounts.merge(loserSt, 1, Integer::sum);
                     assertThat(count("SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND active = TRUE"))
                             .as("C19 vòng %d: luôn còn ít nhất 1 Admin hoạt động", round)
                             .isEqualTo(1);
@@ -412,6 +416,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                 DbInvariants.assertNone(jdbc, "C19 round " + round);
             }
         } finally {
+            System.out.println("[QA-02][C19] loser status distribution over " + rounds + " rounds: " + loserStatusCounts);
             for (UUID orig : originalAdmins) {
                 jdbc.update("UPDATE users SET active = TRUE WHERE user_id = ?", orig);
             }

@@ -238,11 +238,13 @@ class Qa02MoneyOracleTest extends Qa02IntegrationBase {
     void apiObservableMoneyBoundariesMatchOracles() throws Exception {
         JsonNode boundaries = oracles.get("boundaries");
         UUID clerkId = userId("letan01");
+        java.util.Set<String> checkedApiFns = new java.util.LinkedHashSet<>();
 
-        // 1. Biên phụ thu check-in sớm (BR-10) và check-out trễ (BR-11) từ JSON
+        // 1. Biên phụ thu check-in sớm (BR-10) và check-out trễ (BR-11) và hoàn hủy (BR-21) từ JSON
         for (JsonNode b : boundaries) {
             String fn = b.get("fn").asText();
             if ("early".equals(fn)) {
+                checkedApiFns.add(fn);
                 long rate = b.get("args").get(0).asLong();
                 LocalTime at = LocalTime.parse(b.get("args").get(1).asText());
                 long expectedEarly = b.get("expected").asLong();
@@ -278,6 +280,7 @@ class Qa02MoneyOracleTest extends Qa02IntegrationBase {
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.earlyCheckInSurcharge").value(expectedEarly));
             } else if ("late".equals(fn)) {
+                checkedApiFns.add(fn);
                 long rate = b.get("args").get(0).asLong();
                 LocalTime at = LocalTime.parse(b.get("args").get(1).asText());
                 long expectedLate = b.get("expected").asLong();
@@ -297,6 +300,7 @@ class Qa02MoneyOracleTest extends Qa02IntegrationBase {
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.lateCheckOutSurcharge").value(expectedLate));
             } else if ("refund".equals(fn)) {
+                checkedApiFns.add(fn);
                 long depositPaid = b.get("args").get(0).asLong();
                 String notice = b.get("args").get(1).asText(); // HH:MM:SS
                 long expectedRefund = b.get("expected").asLong();
@@ -332,6 +336,11 @@ class Qa02MoneyOracleTest extends Qa02IntegrationBase {
                         .andExpect(jsonPath("$.refundAmount").value(expectedRefund));
             }
         }
+
+        // Xác nhận tập fn đã kiểm trực tiếp qua API (các fn còn lại thuộc lớp thuần được đối chiếu trong e2e-tests/qa/README.md)
+        assertThat(checkedApiFns)
+                .as("QA02-F06: tập hàm biên kiểm trực tiếp qua API từ money_oracles.json")
+                .containsExactlyInAnyOrder("early", "late", "refund");
 
         // 2. BR-85: amountDue - 1, amountDue + 1 -> 422 và không gọi gateway; amountDue -> 200
         UUID rt = createRoomTypeSql("BR85", 600000, 2);

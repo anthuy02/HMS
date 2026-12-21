@@ -328,25 +328,55 @@ class Qa02BoundaryAndLifecycleTest extends Qa02IntegrationBase {
         postReservation(clerk, nightly(rt2, base.plusDays(2), 2)).andExpect(status().isCreated());
         postReservation(clerk, nightly(rt2, base.plusDays(1), 2)).andExpect(status().isCreated());
 
-        // BR-61: bảo trì giảm nguồn cung (1 phòng OOS -> còn 1 suất; 2 phòng OOS -> 0 suất)
+        // BR-61 (TS02-BR61-02): bảo trì giảm nguồn cung: 2 phòng OOS -> 0 suất; 1 phòng OOS -> 1 suất; 0 phòng OOS -> 2 suất
         UUID rt3 = createRoomTypeSql("OCC3", 1000000, 3);
         UUID r3a = createRoomSql(rt3, "AVAILABLE");
         UUID r3b = createRoomSql(rt3, "AVAILABLE");
         mvc.perform(post("/rooms/{id}/out-of-service", r3a).header("Authorization", manager)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Bao tri A\"}"))
                 .andExpect(status().isOk());
-        postReservation(clerk, nightly(rt3, base, 1)).andExpect(status().isCreated());
+        mvc.perform(post("/rooms/{id}/out-of-service", r3b).header("Authorization", manager)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Bao tri B\"}"))
+                .andExpect(status().isOk());
+        postReservation(clerk, nightly(rt3, base, 1)).andExpect(status().isConflict()); // 0 suất
+
+        mvc.perform(post("/rooms/{id}/return-to-service", r3b).header("Authorization", manager))
+                .andExpect(status().isOk());
+        postReservation(clerk, nightly(rt3, base, 1)).andExpect(status().isCreated());  // 1 suất
         postReservation(clerk, nightly(rt3, base, 1)).andExpect(status().isConflict());
 
-        // BR-63: hủy đơn giải phóng suất ngay
+        mvc.perform(post("/rooms/{id}/return-to-service", r3a).header("Authorization", manager))
+                .andExpect(status().isOk());
+        postReservation(clerk, nightly(rt3, base.plusDays(3), 1)).andExpect(status().isCreated()); // 2 suất
+        postReservation(clerk, nightly(rt3, base.plusDays(3), 1)).andExpect(status().isCreated());
+        postReservation(clerk, nightly(rt3, base.plusDays(3), 1)).andExpect(status().isConflict());
+
+        // BR-63 (TS02-BR63-01): hủy, NO_SHOW và CHECKED_OUT đều giải phóng suất
         UUID rt4 = createRoomTypeSql("OCC4", 1800000, 4);
-        createRoomSql(rt4, "AVAILABLE");
+        UUID r4 = createRoomSql(rt4, "AVAILABLE");
         MvcResult first = postReservation(clerk, nightly(rt4, base, 1)).andExpect(status().isCreated()).andReturn();
         UUID resId = UUID.fromString(json.readTree(first.getResponse().getContentAsByteArray()).get("id").asText());
         postReservation(clerk, nightly(rt4, base, 1)).andExpect(status().isConflict());
         mvc.perform(post("/reservations/{id}/cancel", resId).header("Authorization", clerk).header("Idempotency-Key", newKey()))
                 .andExpect(status().isOk());
-        postReservation(clerk, nightly(rt4, base, 1)).andExpect(status().isCreated());
+        MvcResult second = postReservation(clerk, nightly(rt4, base, 1)).andExpect(status().isCreated()).andReturn();
+        UUID res2 = UUID.fromString(json.readTree(second.getResponse().getContentAsByteArray()).get("id").asText());
+        jdbc.update("UPDATE reservations SET status = 'NO_SHOW', no_show_at = now(), deposit_forfeited = TRUE WHERE reservation_id = ?", res2);
+        MvcResult third = postReservation(clerk, nightly(rt4, base, 1)).andExpect(status().isCreated()).andReturn();
+        UUID res3 = UUID.fromString(json.readTree(third.getResponse().getContentAsByteArray()).get("id").asText());
+        setClock(base, LocalTime.of(14, 0));
+        String clerkBase = login("letan01");
+        mvc.perform(post("/reservations/{id}/check-in", res3).header("Authorization", clerkBase).header("Idempotency-Key", newKey())
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("roomId", r4.toString()))))
+                .andExpect(status().isOk());
+        setClock(base.plusDays(1), LocalTime.of(11, 0));
+        clerkBase = login("letan01");
+        // 1 đêm 1.800.000 -> fee 90.000 -> taxable 1.890.000 -> vat 189.000 -> total 2.079.000, cọc 540.000 -> due 1.539.000
+        mvc.perform(post("/reservations/{id}/check-out", res3).header("Authorization", clerkBase).header("Idempotency-Key", newKey())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"paymentAmount\":1539000}"))
+                .andExpect(status().isOk());
+        setClock(d, LocalTime.of(9, 0));
+        postReservation(login("letan01"), nightly(rt4, base, 1)).andExpect(status().isCreated());
 
         DbInvariants.assertNone(jdbc, "BR-60/61/63");
     }

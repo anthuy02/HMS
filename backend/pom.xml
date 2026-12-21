@@ -25,6 +25,7 @@
         <testcontainers.version>1.21.4</testcontainers.version>
         <jacoco.version>0.8.12</jacoco.version>
         <qa.rounds>10</qa.rounds>
+        <argLine></argLine>
     </properties>
 
     <dependencies>

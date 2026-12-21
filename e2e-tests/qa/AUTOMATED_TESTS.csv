@@ -48,6 +48,7 @@ BR-10,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/Bill
 BR-10,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02MoneyOracleTest.java,apiObservableMoneyBoundariesMatchOracles
 BR-11,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calcLateCheckOutSurcharge_boundaries
 BR-11,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts03_br11Hourly_ts04_br54_ts05_br111_ts07_br120
+BR-11,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02FaultInjectionTest.java,f02_ts04Br91_01_step2FailureAndRetry
 BR-11,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02MoneyOracleTest.java,apiObservableMoneyBoundariesMatchOracles
 BR-20,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calcDepositRequired_roundingAndHourly
 BR-20,Ứng dụng,backend/src/test/java/com/team12/hms/application/service/ReservationAppServiceTest.java,nightlyAllowsUpToRoomMaxCapacity
@@ -60,6 +61,7 @@ BR-21,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/Canc
 BR-21,Ứng dụng,backend/src/test/java/com/team12/hms/domain/CancellationPolicyTest.java,testRefund0Percent
 BR-21,Ứng dụng,backend/src/test/java/com/team12/hms/domain/CancellationPolicyTest.java,testRefund100Percent
 BR-21,Ứng dụng,backend/src/test/java/com/team12/hms/domain/CancellationPolicyTest.java,testRefund50Percent
+BR-21,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02MoneyOracleTest.java,apiObservableMoneyBoundariesMatchOracles
 BR-22,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/ReservationTest.java,cancel_refundsAndNoShowBoundary
 BR-22,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/CancellationPolicyTest.java,calcRefund_allTiersAndRounding
 BR-22,Ứng dụng,backend/src/test/java/com/team12/hms/domain/CancellationPolicyTest.java,testRefund0Percent
@@ -147,6 +149,7 @@ BR-50,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/Disc
 BR-50,Ứng dụng,backend/src/test/java/com/team12/hms/domain/BillingServiceTest.java,testFullSurchargesAndDiscounts
 BR-50,Ứng dụng,backend/src/test/java/com/team12/hms/domain/BillingServiceTest.java,testStandardInvoiceCalculation
 BR-50,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02DbInvariantsSelfTest.java,i7DetectsCheckoutPaymentTotalMismatch
+BR-50,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02FaultInjectionTest.java,f02_ts04Br91_01_step2FailureAndRetry
 BR-51,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calculateInvoice_exampleD
 BR-52,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calculateInvoice_br52VatHalfUpRounding
 BR-53,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calculateInvoice_exampleD
@@ -212,7 +215,6 @@ BR-71,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/UserTe
 BR-71,Ứng dụng,backend/src/test/java/com/team12/hms/domain/UserDomainTest.java,testFailedLoginAndLockout
 BR-72,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/AuthTokenTest.java,isValid_expirationBoundaries
 BR-72,Ứng dụng,backend/src/test/java/com/team12/hms/infrastructure/persistence/PersistenceAdaptersIntegrationTest.java,t7_authTokenAdapterTtlRoleSnapshotExpiryBoundaryAndIdempotentRevoke
-BR-72,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02RbacMatrixTest.java,br77_authThenAuthzThenValidationOrdering
 BR-73,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/AuthTokenTest.java,revoke_invalidatesAndIsIdempotent
 BR-73,Ứng dụng,backend/src/test/java/com/team12/hms/domain/AuthTokenTest.java,testTokenExpiry
 BR-73,Ứng dụng,backend/src/test/java/com/team12/hms/infrastructure/persistence/PersistenceAdaptersIntegrationTest.java,t7_authTokenAdapterTtlRoleSnapshotExpiryBoundaryAndIdempotentRevoke
@@ -234,6 +236,7 @@ BR-77,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02RbacMatrixTest.ja
 BR-77,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/RoomApiIntegrationTest.java,ts05_br101_02_adminAndManagerPricePermissions
 BR-77,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/RoomApiIntegrationTest.java,ts05_br65_02_returnToServiceOnlyFromOutOfService
 BR-78,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02HousekeepingAndAuthConcurrencyTest.java,c16_ts01Br78_01_fourConcurrentWrongPasswords
+BR-78,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02HousekeepingAndAuthConcurrencyTest.java,c19_ts01Br94_02_twoAdminsDemoteEachOther
 BR-79,E2E,e2e-tests/playwright/ts05-rooms.spec.ts,"TS05-UI-09: Nhân viên dọn phòng vào /rooms thấy trạng thái phòng, không thấy giá, loại phòng hay nút thao tác"
 BR-79,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/AuthorizationPolicyTest.java,getPermission_all52CellsFromBrMatrix
 BR-79,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/AuthorizationPolicyTest.java,isAllowed_allLevelsAndBr79Examples
@@ -297,6 +300,7 @@ BR-91,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02FaultInjectionTes
 BR-91,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/ReservationCreateApiIntegrationTest.java,replayReturnsTheWholeFirstResponseEvenIfTheRoomTypeWasRenamedMeanwhile
 BR-92,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BookingConcurrencyTest.java,c20_qa02C20_rescheduleVsCreateLastSlot
 BR-93,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/UserTest.java,validateUsername_boundaries
+BR-93,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02HousekeepingAndAuthConcurrencyTest.java,c19_ts01Br94_02_twoAdminsDemoteEachOther
 BR-94,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/AdminProtectionPolicyTest.java,validateDeactivate_allCasesD1ToD5
 BR-94,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/AdminProtectionPolicyTest.java,validateRoleChange_allCasesR1ToR7
 BR-100,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/RoomTest.java,initialState_isAvailable
@@ -336,6 +340,7 @@ BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/Clean
 BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/CleaningTaskTest.java,claimAndStart_boundaries
 BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/CleaningTaskTest.java,complete_boundaries
 BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/CleaningTaskTest.java,reconstitute_enforcesDbInvariants
+BR-113,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02RbacMatrixTest.java,rbacMatrixMatchesCsvForAllRolesAndUnauthenticated
 BR-114,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02DbInvariantsSelfTest.java,i4BlockedByDbConstraint
 BR-120,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts03_br11Hourly_ts04_br54_ts05_br111_ts07_br120
 BR-121,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/ReportCalculatorTest.java,calcCancellationRatePercent_boundaries

@@ -110,9 +110,15 @@ class Qa02FaultInjectionTest extends Qa02IntegrationBase {
     // ------------------------------------------------------------------ F02: Step 2 fault
 
     @Test
-    @DisplayName("F02 [TS04-BR91-01] Lỗi ở bước 2 (lưu dữ liệu bước 2 cùng key) -> không đổi gì, retry hoàn tất")
+    @DisplayName("F02 [TS04-BR91-01] Lỗi ở bước 2 (lưu dữ liệu bước 2 cùng key) -> không đổi gì, retry giữ t1 (BR-11, BR-91)")
     void f02_ts04Br91_01_step2FailureAndRetry() throws Exception {
-        Instant t1 = setClock(STAY_OUT, LocalTime.of(11, 0));
+        // BR_v1.2.md:164: Thời điểm check-out thực tế t được chốt ở lần gọi đầu tiên của idempotency key (t1 = 11:55),
+        // nên retry ở t2 = 12:05 (qua mốc trễ 12:00) vẫn giữ t = t1 và không phát sinh phụ thu trễ.
+        // Phép tính tay (BR-11, BR-50) tại t1 = 11:55:
+        //   roomCharge = 600.000; late(11:55) = 0; serviceFeeBase = 600.000;
+        //   serviceFee = R(5% * 600.000) = 30.000; taxable = 630.000;
+        //   vat = R(10% * 630.000) = 63.000; total = 693.000; depositPaid = 180.000; amountDue = 513.000.
+        Instant t1 = setClock(STAY_OUT, LocalTime.of(11, 55));
         String token = login("letan01");
         CheckoutFixture fx = createCheckoutFixture("CHARGE");
         String key = newKey();
@@ -136,25 +142,41 @@ class Qa02FaultInjectionTest extends Qa02IntegrationBase {
                 .isZero();
         DbInvariants.assertNone(jdbc, "F02 after fault");
 
-        // Đổi thời gian sang t2 (11:15, vẫn không phụ thu trễ để amountDue không đổi, nhưng t2 != t1)
-        Instant t2 = setClock(STAY_OUT, LocalTime.of(11, 15));
+        // Đổi thời gian sang t2 = 12:05 (sau mốc trễ 12:00) rồi retry cùng key
+        Instant t2 = setClock(STAY_OUT, LocalTime.of(12, 5));
         mvc.perform(post("/reservations/{id}/check-out", fx.reservationId())
                         .header("Authorization", token)
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("paymentAmount", fx.expectedAmountDue()))))
+                        .content(json.writeValueAsString(Map.of("paymentAmount", 513000))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("CHECKED_OUT"));
+                .andExpect(jsonPath("$.status").value("CHECKED_OUT"))
+                .andExpect(jsonPath("$.amountDue").value(513000));
 
         Instant actualOut = jdbc.queryForObject(
                 "SELECT actual_check_out_time FROM reservations WHERE reservation_id = ?",
                 java.sql.Timestamp.class, fx.reservationId()
         ).toInstant();
-        System.out.println("[QA-02][F02] t1=" + t1 + ", t2=" + t2 + ", actual_check_out_time=" + actualOut);
-        // Kỳ vọng BR: bước 2 chưa commit nên t phải là thời điểm của lần retry (t2)
+        long lateSurcharge = jdbc.queryForObject(
+                "SELECT late_check_out_surcharge FROM invoices WHERE reservation_id = ?",
+                Long.class, fx.reservationId()
+        );
+        long totalAmount = jdbc.queryForObject(
+                "SELECT total_amount FROM invoices WHERE reservation_id = ?",
+                Long.class, fx.reservationId()
+        );
+        long amountDue = jdbc.queryForObject(
+                "SELECT amount_due FROM invoices WHERE reservation_id = ?",
+                Long.class, fx.reservationId()
+        );
+
         assertThat(actualOut)
-                .as("F02 (BR-91): bước 2 chưa commit nên t phải là thời điểm retry t2=%s (t1=%s)", t2, t1)
-                .isEqualTo(t2);
+                .as("F02 (BR_v1.2.md:164): t phải chốt theo lần gọi đầu t1=%s (không đổi sang t2=%s)", t1, t2)
+                .isEqualTo(t1);
+        assertThat(lateSurcharge).as("F02: phụ thu trễ tại t1=11:55 phải = 0").isZero();
+        assertThat(totalAmount).as("F02: tổng hóa đơn tính theo t1 = 693.000").isEqualTo(693000L);
+        assertThat(amountDue).as("F02: amountDue tính theo t1 = 513.000").isEqualTo(513000L);
+        assertThat(chargeCallsForKey(key)).as("F02: gateway thu đúng 1 lần").isEqualTo(1);
 
         DbInvariants.assertNone(jdbc, "F02 after retry");
     }
