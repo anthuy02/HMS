@@ -8,6 +8,13 @@ export interface StoredReservationActionAttempt {
   key: string;
   body: RescheduleRequestBody | null;
   savedAt: number;
+  /**
+   * true khi lần gửi gần nhất bị chặn ở bước xác thực (401) và trước đó chưa có lần gửi nào mơ hồ (review PR #37
+   * vòng 4). Khi đó chưa có gì về tiền xảy ra với key này: sau khi đăng nhập lại, lần gửi tiếp (cùng key, cùng body)
+   * được phân loại như lần gửi đầu. Bản ghi ghi trước khi gửi (write-ahead) luôn không có cờ này, vì request đã đi
+   * thì kết quả lại là chưa rõ.
+   */
+  awaitingAuth?: true;
 }
 
 const STORAGE_KEY_PREFIX = 'hms.pendingReservationActions.v1.';
@@ -77,6 +84,7 @@ function sanitizeAttempt(raw: unknown, now: number): StoredReservationActionAtte
     key?: unknown;
     body?: unknown;
     savedAt?: unknown;
+    awaitingAuth?: unknown;
   };
   if (typeof item.reservationId !== 'string' || !item.reservationId.trim()) return null;
   if (item.action !== 'cancel' && item.action !== 'reschedule') return null;
@@ -84,6 +92,7 @@ function sanitizeAttempt(raw: unknown, now: number): StoredReservationActionAtte
   if (typeof item.savedAt !== 'number' || !Number.isFinite(item.savedAt)) return null;
   if (isPendingReservationActionExpired(item.savedAt, now)) return null;
 
+  const awaitingAuth = item.awaitingAuth === true ? { awaitingAuth: true as const } : {};
   if (item.action === 'cancel') {
     if (item.body !== null) return null;
     return {
@@ -92,6 +101,7 @@ function sanitizeAttempt(raw: unknown, now: number): StoredReservationActionAtte
       key: item.key,
       body: null,
       savedAt: item.savedAt,
+      ...awaitingAuth,
     };
   }
 
@@ -103,6 +113,7 @@ function sanitizeAttempt(raw: unknown, now: number): StoredReservationActionAtte
     key: item.key,
     body,
     savedAt: item.savedAt,
+    ...awaitingAuth,
   };
 }
 
@@ -178,6 +189,7 @@ export const pendingReservationActionStorage = {
       key: attempt.key,
       body: normalizedBody,
       savedAt,
+      ...(attempt.awaitingAuth === true ? { awaitingAuth: true as const } : {}),
     };
 
     const next = [record, ...others];

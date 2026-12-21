@@ -2389,6 +2389,124 @@ try {
         },
       });
     }
+
+    // RA-18..20 (review PR #37 vòng 4): 401 ngay lần đầu chỉ là "chờ đăng nhập", chưa phải lần gửi chưa rõ kết quả.
+    // Sau khi đăng nhập lại, lần gửi tiếp (cùng key, cùng body) được phân loại như lần gửi đầu: lỗi chắc chắn trước
+    // bước tiền thì xóa bản ghi và cho sửa yêu cầu. Nếu lần gửi tiếp lại mơ hồ (mất mạng) thì từ đó giữ như thường.
+    const reloginReceptionist = async (page) => {
+      await page.waitForURL(/\/login/);
+      await page.locator('input[name="username"]').fill('letan01');
+      await page.locator('input[type="password"]').fill('Hotel@2026');
+      await page.locator('button[type="submit"]').click();
+      await page.waitForURL(/\/reservations/);
+    };
+    const authScenarios = [
+      {
+        code: 'RA-18', action: 'reschedule',
+        steps: ['401', '422-voucher', '200'],
+        verify: async ({ page, requests, openRowAction, resCode, id, labels }) => {
+          await openRowAction(resCode, labels.rowButton);
+          let dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: labels.confirm }).click();
+          await reloginReceptionist(page);
+          const stored = await readRaStored(page, id);
+          assert.ok(stored, '401 on the first send must keep the request for after re-login');
+          assert.equal(stored.awaitingAuth, true, 'First-send 401 must be stored as awaiting login, not uncertain');
+
+          await openRowAction(resCode, labels.rowButton);
+          dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await expect(dialog).toContainText('phiên đăng nhập');
+          await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          await expect(dialog).toContainText('Lỗi 422 voucher.');
+          // Lỗi trước bước tiền ở lần gửi tiếp sau đăng nhập lại: xóa bản ghi, mở khóa ô nhập để sửa yêu cầu.
+          await expect(dialog.getByRole('button', { name: labels.confirm })).toBeEnabled();
+          await expect(dialog.locator('button[aria-haspopup="dialog"]').nth(1)).toBeEnabled();
+          assert.equal(await readRaStored(page, id), null, 'Pre-money 422 after re-login must clear the pending request');
+          await dialog.getByRole('button', { name: labels.confirm }).click();
+          await expect(dialog).toBeHidden();
+
+          const all = requests.reschedule;
+          assert.equal(all.length, 3);
+          assert.equal(all[0].key, all[1].key, 'Resend after re-login must reuse the stored key');
+          assert.equal(all[0].rawBody, all[1].rawBody, 'Resend after re-login must reuse the stored body');
+          assert.notEqual(all[2].key, all[0].key, 'After the pre-money 422 a new request must use a new key');
+          return `3 reschedule requests, keys=${all[0].key} -> ${all[2].key}`;
+        },
+      },
+      {
+        code: 'RA-19', action: 'cancel',
+        steps: ['401', '409-state'],
+        verify: async ({ page, requests, openRowAction, resCode, id, labels }) => {
+          await openRowAction(resCode, labels.rowButton);
+          let dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: labels.confirm }).click();
+          await reloginReceptionist(page);
+          assert.ok(await readRaStored(page, id), '401 on the first send must keep the request for after re-login');
+
+          await openRowAction(resCode, labels.rowButton);
+          dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          await expect(dialog).toBeHidden();
+          await expect(page.getByText('Lỗi 409 trạng thái.')).toBeVisible();
+          assert.equal(await readRaStored(page, id), null, 'Pre-money 409 after re-login must clear the pending request');
+          assert.equal(requests.cancel.length, 2);
+          assert.equal(requests.cancel[0].key, requests.cancel[1].key);
+          return `2 cancel requests, same key=${requests.cancel[0].key}, cleared after 409`;
+        },
+      },
+      {
+        code: 'RA-20', action: 'reschedule',
+        steps: ['401', 'abort', '422-voucher', '200'],
+        verify: async ({ page, requests, openRowAction, resCode, id, labels }) => {
+          await openRowAction(resCode, labels.rowButton);
+          let dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: labels.confirm }).click();
+          await reloginReceptionist(page);
+
+          await openRowAction(resCode, labels.rowButton);
+          dialog = page.getByRole('dialog', { name: labels.dialog(resCode) });
+          await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          await expect.poll(() => requests.reschedule.length).toBe(2);
+          await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
+          const afterAbort = await readRaStored(page, id);
+          assert.ok(afterAbort && !afterAbort.awaitingAuth, 'A lost response after re-login makes the request uncertain');
+
+          // Đã mơ hồ thì 422 cũng phải giữ (quy tắc chung, như RA-16).
+          await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          await expect(dialog).toContainText('Lỗi 422 voucher.');
+          await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
+          assert.ok(await readRaStored(page, id), 'Once uncertain, a 422 must keep the pending request');
+          await dialog.getByRole('button', { name: 'Thử lại' }).click();
+          await expect(dialog).toBeHidden();
+
+          const all = requests.reschedule;
+          assert.equal(all.length, 4);
+          assert.equal(new Set(all.map((r) => r.key)).size, 1);
+          assert.equal(new Set(all.map((r) => r.rawBody)).size, 1);
+          return `4 reschedule requests, same key=${all[0].key}`;
+        },
+      },
+    ];
+    for (const scenario of authScenarios) {
+      const id = scenario.code.toLowerCase();
+      const resCode = scenario.code.replace('-', '');
+      let n = 0;
+      const outcome = () => {
+        const step = scenario.steps[n] ?? '200';
+        n += 1;
+        if (step === '401') return { status: 401, json: { code: 'UNAUTHORIZED', message: 'Phiên đăng nhập đã hết hạn.' } };
+        if (step === 'abort') return { abort: true };
+        if (step === '422-voucher') return { status: 422, json: { code: 'INVALID_VOUCHER', message: 'Lỗi 422 voucher.' } };
+        if (step === '409-state') return { status: 409, json: { code: 'INVALID_OPERATION_STATE', message: 'Lỗi 409 trạng thái.' } };
+        return { status: 200, json: raSuccessJson(scenario.action, id, resCode) };
+      };
+      await runReservationActionScenario(scenario.code, {
+        reservations: [{ id, reservationCode: resCode }],
+        onCancel: scenario.action === 'cancel' ? () => outcome() : undefined,
+        onReschedule: scenario.action === 'reschedule' ? () => outcome() : undefined,
+        verify: (ctx) => scenario.verify({ ...ctx, resCode, id, labels: raLabels(scenario.action) }),
+      });
+    }
   } else for (const type of ['check-in', 'check-out']) {
     await page.evaluate((value) => { window.stayTestCalls = []; window.renderStayTest(value, 'A'); }, type);
     const firstButton = type === 'check-in'

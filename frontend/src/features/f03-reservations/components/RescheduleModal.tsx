@@ -128,6 +128,8 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [hasUncertainAttempt, setHasUncertainAttempt] = useState(false);
+  // Review PR #37 vòng 4: bản ghi đang giữ là do 401 ở lần gửi đầu ("chờ đăng nhập"), chưa phải lần gửi chưa rõ kết quả.
+  const [awaitingAuth, setAwaitingAuth] = useState(false);
   const [retryMode, setRetryMode] = useState<RetryMode>('none');
 
   const existingVoucherCode = reservation?.snapVoucherCode?.trim() || '';
@@ -143,6 +145,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
       openedReservationIdRef.current = null;
       attemptRef.current = null;
       setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
       setRetryMode('none');
       setApiError(null);
       setFieldError(null);
@@ -171,6 +174,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
         savedAt: matchingPending.savedAt,
       };
       setHasUncertainAttempt(true);
+      setAwaitingAuth(matchingPending.awaitingAuth === true);
       setRetryMode('retry');
       return;
     }
@@ -184,6 +188,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
       key: generateIdempotencyKey(),
     };
     setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
     setRetryMode('none');
   }, [reservation, matchingPending]);
 
@@ -227,7 +232,8 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
     event.preventDefault();
     if (!reservation || inFlightRef.current || blockedByPendingCancel) return;
 
-    const wasUncertain = hasUncertainAttempt;
+    // Bản ghi "chờ đăng nhập" được gửi lại cùng key, cùng body nhưng phân loại như lần gửi đầu.
+    const wasUncertain = hasUncertainAttempt && !awaitingAuth;
     if (!attemptRef.current) {
       attemptRef.current = {
         reservationId: reservation.id,
@@ -244,6 +250,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
         key: generateIdempotencyKey(),
       };
       setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
       setRetryMode('none');
       setApiError(
         'Lần thao tác trước đã quá 24 giờ nên khóa không còn hiệu lực. Đã tải lại danh sách đơn.',
@@ -254,7 +261,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
     }
 
     let requestBody: RescheduleRequestBody;
-    if (wasUncertain && attempt.body) {
+    if (hasUncertainAttempt && attempt.body) {
       requestBody = attempt.body;
     } else {
       if (!checkInDate || !checkOutDate) {
@@ -309,6 +316,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
       );
       onPendingActionResolved(reservation.id);
       setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
       setRetryMode('none');
       attemptRef.current = null;
       await queryClient.invalidateQueries({ queryKey: ['reservations'] });
@@ -328,9 +336,12 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
       const decision = classifyActionFailure({ status, code, wasUncertain });
 
       if (decision.keep) {
+        // 401 khi chưa có gì mơ hồ: lưu là "chờ đăng nhập". Mọi trường hợp giữ khác: lần gửi chưa rõ kết quả.
+        const awaitingAuthNow = decision.reason === 'auth' && !wasUncertain;
         setHasUncertainAttempt(true);
+        setAwaitingAuth(awaitingAuthNow);
         setRetryMode(decision.retryMode);
-        onPendingAction(attemptSnapshot);
+        onPendingAction(awaitingAuthNow ? { ...attemptSnapshot, awaitingAuth: true } : attemptSnapshot);
         const keptMessage = describeKeptFailure(decision, status, message, 'đổi lịch');
         setApiError(keptMessage);
         if (decision.reason !== 'in_progress') {
@@ -344,6 +355,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
         // Lần gửi đầu nhận 409 xảy ra trước bước tiền (INVALID_OPERATION_STATE, ROOM_NOT_AVAILABLE)
         onPendingActionResolved(reservation.id);
         setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
         setRetryMode('none');
         resetFreshAttempt();
         queryClient.invalidateQueries({ queryKey: ['reservations'] });
@@ -358,6 +370,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
         // Lần gửi đầu nhận 400, 403, 404, 422 kiểm dữ liệu (trước bước tiền) -> xóa bản ghi, sinh key mới
         onPendingActionResolved(reservation.id);
         setHasUncertainAttempt(false);
+      setAwaitingAuth(false);
         setRetryMode('none');
         resetFreshAttempt();
         setApiError(message);
@@ -445,7 +458,9 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
               fontWeight: 500,
             }}
           >
-            Lần đổi lịch trước chưa có kết quả xác nhận. Bấm &quot;{confirmButtonLabel}&quot; để gửi lại đúng khóa và dữ liệu cũ.
+            {awaitingAuth
+              ? <>Lần đổi lịch trước bị từ chối vì phiên đăng nhập đã hết nên chưa được xử lý. Bấm &quot;{confirmButtonLabel}&quot; để gửi lại đúng yêu cầu cũ.</>
+              : <>Lần đổi lịch trước chưa có kết quả xác nhận. Bấm &quot;{confirmButtonLabel}&quot; để gửi lại đúng khóa và dữ liệu cũ.</>}
           </div>
         )}
 

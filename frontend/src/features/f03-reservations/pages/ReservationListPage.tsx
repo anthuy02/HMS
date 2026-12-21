@@ -106,6 +106,8 @@ export const ReservationListPage: React.FC = () => {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelHasUncertain, setCancelHasUncertain] = useState(false);
+  // Review PR #37 vòng 4: lần gửi đầu nhận 401 là "chờ đăng nhập", không phải lần gửi chưa rõ kết quả.
+  const [cancelAwaitingAuth, setCancelAwaitingAuth] = useState(false);
   const [cancelRetryMode, setCancelRetryMode] = useState<'none' | 'retry' | 'in_progress'>('none');
   const cancelAttemptRef = useRef<{ reservationId: string; key: string; savedAt?: number } | null>(null);
   const cancelInFlightRef = useRef(false);
@@ -173,6 +175,7 @@ export const ReservationListPage: React.FC = () => {
         savedAt: matching.savedAt,
       };
       setCancelHasUncertain(true);
+      setCancelAwaitingAuth(matching.awaitingAuth === true);
       setCancelRetryMode('retry');
     } else {
       cancelAttemptRef.current = {
@@ -180,6 +183,7 @@ export const ReservationListPage: React.FC = () => {
         key: generateIdempotencyKey(),
       };
       setCancelHasUncertain(false);
+      setCancelAwaitingAuth(false);
       setCancelRetryMode('none');
     }
     setCancelRes(reservation);
@@ -197,6 +201,7 @@ export const ReservationListPage: React.FC = () => {
     setCancelRes(null);
     setCancelError(null);
     setCancelHasUncertain(false);
+    setCancelAwaitingAuth(false);
     setCancelRetryMode('none');
   };
 
@@ -224,7 +229,8 @@ export const ReservationListPage: React.FC = () => {
     }
 
     const attempt = cancelAttemptRef.current;
-    const wasUncertain = cancelHasUncertain;
+    // Bản ghi "chờ đăng nhập" (401 ở lần gửi đầu) được gửi lại cùng key, cùng body nhưng phân loại như lần gửi đầu.
+    const wasUncertain = cancelHasUncertain && !cancelAwaitingAuth;
 
     // BR-90: Kiểm tra hạn 24 giờ ngay trước khi thử lại
     if (typeof attempt.savedAt === 'number' && isPendingReservationActionExpired(attempt.savedAt)) {
@@ -234,6 +240,7 @@ export const ReservationListPage: React.FC = () => {
         key: generateIdempotencyKey(),
       };
       setCancelHasUncertain(false);
+      setCancelAwaitingAuth(false);
       setCancelRetryMode('none');
       setCancelError(
         'Lần thao tác trước đã quá 24 giờ nên khóa không còn hiệu lực. Đã tải lại danh sách đơn.',
@@ -274,6 +281,7 @@ export const ReservationListPage: React.FC = () => {
       clearPendingAction(cancelRes.id);
       cancelAttemptRef.current = null;
       setCancelHasUncertain(false);
+      setCancelAwaitingAuth(false);
       setCancelRetryMode('none');
       setCancelRes(null);
       setCancelError(null);
@@ -295,7 +303,10 @@ export const ReservationListPage: React.FC = () => {
       const decision = classifyActionFailure({ status, code, wasUncertain });
 
       if (decision.keep) {
-        rememberPendingAction(attemptSnapshot);
+        // 401 khi chưa có gì mơ hồ: lưu là "chờ đăng nhập". Mọi trường hợp giữ khác: lần gửi chưa rõ kết quả.
+        const awaitingAuthNow = decision.reason === 'auth' && !wasUncertain;
+        rememberPendingAction(awaitingAuthNow ? { ...attemptSnapshot, awaitingAuth: true } : attemptSnapshot);
+        setCancelAwaitingAuth(awaitingAuthNow);
         setCancelHasUncertain(true);
         setCancelRetryMode(decision.retryMode);
         const keptMessage = describeKeptFailure(decision, status, message, 'hủy');
@@ -308,6 +319,7 @@ export const ReservationListPage: React.FC = () => {
         clearPendingAction(cancelRes.id);
         cancelAttemptRef.current = null;
         setCancelHasUncertain(false);
+        setCancelAwaitingAuth(false);
         setCancelRetryMode('none');
         notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
         queryClient.invalidateQueries({ queryKey: ['reservations'] });
@@ -322,6 +334,7 @@ export const ReservationListPage: React.FC = () => {
           key: generateIdempotencyKey(),
         };
         setCancelHasUncertain(false);
+        setCancelAwaitingAuth(false);
         setCancelRetryMode('none');
         setCancelError(message);
         notify({ title: 'Lỗi khi hủy đơn', message, type: 'error' });
@@ -1302,7 +1315,23 @@ export const ReservationListPage: React.FC = () => {
             Đơn đang có lần đổi lịch chưa rõ kết quả, hãy thử lại thao tác đó trước.
           </div>
         )}
-        {cancelHasUncertain && !cancelBlockedByReschedule && (
+        {cancelHasUncertain && cancelAwaitingAuth && !cancelBlockedByReschedule && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: '#fef3c7',
+              border: '1px solid #fde68a',
+              color: '#92400e',
+              fontSize: '13px',
+              fontWeight: 500,
+            }}
+          >
+            Lần hủy trước bị từ chối vì phiên đăng nhập đã hết nên chưa được xử lý. Bấm &quot;Thử lại&quot; để gửi lại đúng yêu cầu cũ.
+          </div>
+        )}
+        {cancelHasUncertain && !cancelAwaitingAuth && !cancelBlockedByReschedule && (
           <div
             role="status"
             style={{
