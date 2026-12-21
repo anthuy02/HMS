@@ -921,6 +921,11 @@ export const ReservationListPage: React.FC = () => {
                 paginatedReservations.map((r, rowIdx) => {
                   const assigned = isRoomAssigned(r);
                   const canCancel = r.status === 'CONFIRMED';
+                  // Review PR #37 vòng 2: đơn đã CANCELLED nhưng còn lần hủy chưa xác nhận (phản hồi bị mất) thì cho gửi lại
+                  // bằng key đã lưu để lấy kết quả hoàn cọc (BR-90 trả lại kết quả cũ).
+                  const canCheckCancelResult =
+                    r.status === 'CANCELLED' &&
+                    pendingActions.some((item) => item.reservationId === r.id && item.action === 'cancel');
                   const canReschedule = r.status === 'CONFIRMED' && r.bookingType === 'NIGHTLY';
                   const canEditGuest = r.status === 'CONFIRMED' || r.status === 'CHECKED_IN';
                   const canPreAssign = r.status === 'CONFIRMED' && !assigned;
@@ -1028,6 +1033,18 @@ export const ReservationListPage: React.FC = () => {
                               aria-label="Hủy đơn"
                               onClick={() => openCancelModal(r)}
                               style={{ ...iconButtonStyle, color: '#ba1a1a' }}
+                            >
+                              <XCircle size={15} />
+                            </button>
+                          )}
+
+                          {canCheckCancelResult && (
+                            <button
+                              type="button"
+                              title="Kiểm tra kết quả hủy"
+                              aria-label="Kiểm tra kết quả hủy"
+                              onClick={() => openCancelModal(r)}
+                              style={{ ...iconButtonStyle, color: '#92400e' }}
                             >
                               <XCircle size={15} />
                             </button>

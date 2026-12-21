@@ -331,8 +331,23 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
         setApiError(
           message || 'Yêu cầu đổi lịch trước vẫn đang được xử lý. Vui lòng kiểm tra lại sau ít giây.',
         );
+      } else if (status === 409 && code === 'ROOM_NOT_AVAILABLE' && wasUncertain) {
+        // Review PR #37 vòng 2: thử lại nhận hết phòng ở bước (1). Theo OPEN-47, tiền chênh lệch có thể đã được xử lý
+        // ở lần gửi trước nên máy chủ không tự hoàn; key mới sẽ bị OPEN-49 chặn. Giữ key, body và bản ghi để thử lại.
+        setHasUncertainAttempt(true);
+        setRetryMode('retry');
+        onPendingAction(attemptSnapshot);
+        setApiError(
+          `${message} Giao dịch tiền của lần đổi lịch trước có thể đã được xử lý nên không tạo yêu cầu mới. `
+            + 'Bấm "Thử lại" khi kỳ mới có phòng trống, hoặc báo Quản lý đối soát.',
+        );
+        notify({
+          title: 'Đổi lịch chưa hoàn tất',
+          message,
+          type: 'error',
+        });
       } else if (status === 409) {
-        // Lần gửi đầu nhận 409 bất kể code, hoặc thử lại nhận 409 khác CONCURRENT_CONFLICT
+        // Lần gửi đầu nhận 409 bất kể code, hoặc thử lại nhận 409 khác CONCURRENT_CONFLICT / ROOM_NOT_AVAILABLE
         onPendingActionResolved(reservation.id);
         setHasUncertainAttempt(false);
         setRetryMode('none');
