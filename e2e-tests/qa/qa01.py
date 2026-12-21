@@ -239,15 +239,60 @@ def scan_tests(known):
     return sorted(found, key=lambda x: (br_key(x[0]),) + x[1:]), sorted(unknown)
 
 
+VALID_QA02_MUC = {"API", "API và DB", "Lớp thuần"}
+VALID_QA02_KET_QUA = {"Đạt", "Không đạt", "Bị chặn"}
+QA02_EXTRA_TC_RE = re.compile(r"^QA02-[CF]\d{2}$")
+
+
+def check_qa02_results(errors, rtm_rows):
+    results_path = QA / "QA02_RESULTS.csv"
+    if not results_path.exists():
+        errors.append("Thiếu e2e-tests/qa/QA02_RESULTS.csv")
+        return 0
+    rtm_by_id = {row["tc_id"]: row for row in rtm_rows}
+    expected_qa02 = {row["tc_id"] for row in rtm_rows if row["dau_viec"] == "QA-02"}
+    rows = read_csv(results_path)
+    seen = set()
+    for line, row in enumerate(rows, start=2):
+        where = f"QA02_RESULTS.csv dòng {line} ({row.get('tc_id', '?')})"
+        if None in row or None in row.values():
+            errors.append(f"{where}: sai số cột")
+            continue
+        tc_id = row["tc_id"].strip()
+        if tc_id in seen:
+            errors.append(f"{where}: trùng tc_id")
+        seen.add(tc_id)
+        if tc_id not in rtm_by_id and not QA02_EXTRA_TC_RE.match(tc_id):
+            errors.append(f"{where}: tc_id không có trong RTM và không đúng dạng QA02-[CF]nn")
+        muc = row["muc"].strip()
+        if muc not in VALID_QA02_MUC:
+            errors.append(f"{where}: muc không hợp lệ '{muc}'")
+        ket_qua = row["ket_qua"].strip()
+        if ket_qua not in VALID_QA02_KET_QUA:
+            errors.append(f"{where}: ket_qua không hợp lệ '{ket_qua}'")
+        if ket_qua == "Không đạt" and not row["defect"].strip():
+            errors.append(f"{where}: dòng Không đạt phải có mã defect")
+        if tc_id in rtm_by_id:
+            rtm_status = rtm_by_id[tc_id]["trang_thai"].strip()
+            if ket_qua != rtm_status:
+                errors.append(f"{where}: ket_qua '{ket_qua}' không khớp trang_thai '{rtm_status}' trong RTM.csv")
+    missing = sorted(expected_qa02 - seen)
+    if missing:
+        errors.append(f"QA02_RESULTS.csv thiếu {len(missing)} ca QA-02 của RTM: {', '.join(missing[:10])}")
+    return len(rows)
+
+
 def main():
     errors = []
     invoices, boundaries = check_money(errors)
     rows, known = check_rtm(errors)
+    qa02_count = check_qa02_results(errors, rows)
     tests, unknown = scan_tests(known)
 
     covered = {t[0] for t in tests}
     print(f"Oracle tiền : {invoices} hóa đơn A–E, {boundaries} giá trị biên")
     print(f"RTM         : {len(rows)} ca, {len({row['br_id'] for row in rows})}/{len(known)} BR")
+    print(f"QA-02 KQ    : {qa02_count} dòng trong QA02_RESULTS.csv")
     print(f"Chờ xác nhận: {sum(bool(row['cho_xac_nhan'].strip()) for row in rows)} ca")
     print(f"Test tự động: {len(covered)}/{len(known)} BR được nhắc trong thân test")
     print("BR chưa có test tự động nào nhắc tới: "

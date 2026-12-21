@@ -94,3 +94,33 @@ RTM theo BR ở mọi điểm dưới đây.
 | Trùng mã dịch vụ | TS06-BR110-02 | 409 |
 | Đăng xuất lần hai với token đã thu hồi | TS01-BR73-01 | Chốt 200 hoặc 401 |
 | Tạo đơn gửi ngày sinh trẻ hay số trẻ theo nhóm tuổi (BR-31)? OpenAPI chưa ghi | TS04-BR31-01 | Gửi ngày sinh như `CreateReservationCmd` của `hms-domain`; CSDL lưu số trẻ theo nhóm |
+
+## QA-02 · Concurrency 100 vòng, Fault Injection BR-91, RBAC, Tiền & Bất biến DB
+
+| File | Nội dung |
+| --- | --- |
+| `sql/qa02_db_invariants.sql` | Câu `SELECT` duy nhất kiểm 8 bất biến DB cuối I1–I8 (0 dòng = đạt), dùng chung cho JUnit và `psql` |
+| `QA02_RESULTS.csv` | Kết quả thực thi toàn bộ 155 ca `dau_viec = QA-02` trong `RTM.csv` + 7 ca bổ sung (`QA02-C03/C09/C18/C20/C21/F08/F10`) |
+| `QA02_DEFECTS.md` | Báo cáo lỗi (`QA02-Dnn`) phát hiện trong QA-02 kèm bước tái hiện, kỳ vọng BR và thực tế |
+| `backend/src/test/java/com/team12/hms/qa/` | Bộ test tích hợp QA-02 (`Qa02IntegrationBase`, `Qa02DbInvariantsSelfTest`, `Qa02*ConcurrencyTest`, `Qa02FaultInjectionTest`, `Qa02RbacMatrixTest`, `Qa02MoneyOracleTest`, `Qa02BoundaryAndLifecycleTest`) |
+
+### Lệnh chạy QA-02
+
+```bash
+# Chạy toàn bộ backend (vòng concurrency mặc định qa.rounds=10) + sinh báo cáo JaCoCo
+mvn -q -pl backend -am clean verify
+
+# Chạy riêng bộ concurrency 100 vòng (BRG-23) và fault injection BR-91
+mvn -pl backend -am verify -Dqa.rounds=100 -Dtest='Qa02*ConcurrencyTest,Qa02FaultInjectionTest' -Dsurefire.failIfNoSpecifiedTests=false
+
+# Kiểm tra tính nhất quán RTM, oracle tiền và QA02_RESULTS.csv
+python e2e-tests/qa/qa01.py
+```
+
+### Kiểm bất biến DB cuối trên Docker Compose bằng `psql`
+
+```bash
+docker compose exec -T postgres psql -X -At -v ON_ERROR_STOP=1 -U hms_user -d hms_db -f - < e2e-tests/qa/sql/qa02_db_invariants.sql
+```
+
+Kết quả rỗng (0 dòng) nghĩa là toàn bộ bất biến I1–I8 đều đạt.
