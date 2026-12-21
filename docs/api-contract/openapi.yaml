@@ -717,6 +717,13 @@ paths:
           description: Không tìm thấy đơn đặt phòng
         '409':
           description: Đơn không ở trạng thái CONFIRMED (ILLEGAL_STATE_TRANSITION), đơn đang có giao dịch tiền dở dang (INVALID_OPERATION_STATE), khoảng ngày mới không còn phòng trống (ROOM_NOT_AVAILABLE) hoặc xung đột đồng thời (CONCURRENT_CONFLICT)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - type: object
+                    required: [code]
         '422':
           description: Đơn HOURLY, H < 24h (OPEN-19), ngày không hợp lệ, có trường cấm, voucher không hợp lệ, voucherCode là null hoặc cùng Idempotency-Key khác nội dung
         '502':
@@ -756,6 +763,13 @@ paths:
           description: Không tìm thấy đơn đặt phòng
         '409':
           description: Đơn không ở trạng thái CONFIRMED hoặc đã đến mốc no-show, BR-24 (ILLEGAL_STATE_TRANSITION), đơn đang có giao dịch tiền dở dang (INVALID_OPERATION_STATE), hoặc xung đột đồng thời (CONCURRENT_CONFLICT)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - type: object
+                    required: [code]
         '422':
           description: Cùng Idempotency-Key nhưng khác nội dung yêu cầu
         '502':

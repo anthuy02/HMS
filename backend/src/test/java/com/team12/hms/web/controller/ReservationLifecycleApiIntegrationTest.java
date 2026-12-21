@@ -429,7 +429,9 @@ class ReservationLifecycleApiIntegrationTest {
         String snapVoucherBefore = snapVoucherCode(resX);
         String k1 = key();
 
-        mvc.perform(reschedule(resX, k1, rescheduleBody(D.plusDays(5), D.plusDays(7), false, null)))
+        // Review PR #39: kỳ đích 3 đêm (X đang 2 đêm) nên chênh lệch cọc > 0. Nếu kiểm tồn phòng bị dời xuống sau bước
+        // xử lý tiền thì K1 sẽ có giao dịch thu thêm; kỳ 2 đêm (chênh lệch 0) không phân biệt được hai thứ tự này.
+        mvc.perform(reschedule(resX, k1, rescheduleBody(D.plusDays(5), D.plusDays(8), false, null)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"));
 
@@ -444,14 +446,20 @@ class ReservationLifecycleApiIntegrationTest {
                 "select count(*) from payment_transactions where idempotency_key = ?", Integer.class, k1);
         assertThat(txForK1).isZero();
 
-        // Đổi lịch X sang khoảng còn trống với key mới K2 -> 200
+        // Đối chứng dương: cùng dữ liệu, đổi sang kỳ 3 đêm còn trống với key mới K2 -> 200 và có đúng một giao dịch thu
+        // chênh lệch SUCCEEDED gắn với K2. Chứng minh kỳ 3 đêm thực sự sinh khoản thu khi qua được bước kiểm tồn phòng.
         String k2 = key();
-        mvc.perform(reschedule(resX, k2, rescheduleBody(D.plusDays(1), D.plusDays(3), false, null)))
+        mvc.perform(reschedule(resX, k2, rescheduleBody(D.plusDays(1), D.plusDays(4), false, null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checkInDate").value(D.plusDays(1).toString()))
-                .andExpect(jsonPath("$.checkOutDate").value(D.plusDays(3).toString()));
+                .andExpect(jsonPath("$.checkOutDate").value(D.plusDays(4).toString()));
         assertThat(checkInDate(resX)).isEqualTo(D.plusDays(1));
-        assertThat(checkOutDate(resX)).isEqualTo(D.plusDays(3));
+        assertThat(checkOutDate(resX)).isEqualTo(D.plusDays(4));
+        Integer chargeForK2 = jdbc.queryForObject(
+                "select count(*) from payment_transactions where idempotency_key = ? and type = 'DEPOSIT_CHARGE' and status = 'SUCCEEDED'",
+                Integer.class, k2);
+        assertThat(chargeForK2).isEqualTo(1);
+        assertThat(depositPaid(resX)).isGreaterThan(paidBefore);
     }
 
     // ------------------------------------------------------------------ TS02-BR25-03
