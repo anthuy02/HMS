@@ -54,6 +54,8 @@ public class ReservationDtos {
             String roomNumber,
             String checkInDate,
             String checkOutDate,
+            String hourlyStartTime,
+            Integer hourlyDurationHours,
             String status,
             BigDecimal totalPrice,
             BigDecimal depositRequired,

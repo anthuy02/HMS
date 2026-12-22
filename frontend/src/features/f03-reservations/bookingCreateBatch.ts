@@ -70,13 +70,18 @@ export async function runBookingBatch(batch: BookingCreateBatch, save: (next: Bo
     try {
       result = await reservationService.createReservation(current.request, current.keys[current.confirmed.length]);
     } catch (error) {
-      const response = isAxiosError<{ code?: string }>(error) ? error.response : undefined;
+      const response = isAxiosError<{ code?: string; noDepositAttempted?: boolean }>(error) ? error.response : undefined;
+      const isValidationFailure = (status: number | undefined, code: string | undefined) =>
+        status === 422 && validationBeforeDeposit.has(code ?? '');
       const decision = classifyUncertainFailure({
         status: response?.status,
         code: response?.data?.code,
         wasUncertain,
         isFailureBeforePayment: (status, code) => status === 400 || status === 403 || status === 404 ||
-          (status === 409 && code === 'ROOM_NOT_AVAILABLE') || (status === 422 && validationBeforeDeposit.has(code ?? '')),
+          (status === 409 && code === 'ROOM_NOT_AVAILABLE') || isValidationFailure(status, code),
+        // OPEN-47: hết phòng lúc thử lại vẫn có thể xảy ra sau khi lần trước đã thu cọc.
+        isRetryResolvedFailure: (status, code) => isValidationFailure(status, code) ||
+          (status === 409 && code === 'ROOM_NOT_AVAILABLE' && response?.data?.noDepositAttempted === true),
       });
       if (!decision.keep) {
         save(current.confirmed.length ? { ...current, attempt: undefined } : null);

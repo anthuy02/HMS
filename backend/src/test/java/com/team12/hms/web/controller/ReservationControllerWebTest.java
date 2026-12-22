@@ -35,6 +35,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +48,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -216,7 +218,40 @@ class ReservationControllerWebTest {
         when(useCase.createReservation(any(), any(), anyString())).thenThrow(new RoomNotAvailableException("Hết phòng"));
         mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"));
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"))
+                .andExpect(jsonPath("$.noDepositAttempted").doesNotExist());
+    }
+
+    @Test
+    void soldOutBeforeAnyDepositAttemptIsExplicit() throws Exception {
+        login(Role.RECEPTIONIST);
+        when(useCase.createReservation(any(), any(), anyString()))
+                .thenThrow(new RoomNotAvailableException("Hết phòng", true));
+        mvc.perform(asUser(create(BODY)).header("Idempotency-Key", K1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_AVAILABLE"))
+                .andExpect(jsonPath("$.noDepositAttempted").value(true));
+    }
+
+    @Test
+    void hourlyScheduleIsReturnedByListAndDetailEvenWhenItEndsAtMidnight() throws Exception {
+        login(Role.MANAGER);
+        var hourly = new com.team12.hms.domain.reservation.Reservation();
+        hourly.setId(UUID.randomUUID());
+        hourly.setBookingType("HOURLY");
+        hourly.setCheckInTime(LocalTime.of(22, 0));
+        hourly.setCheckOutTime(LocalTime.MIDNIGHT);
+        when(useCase.getAllReservations()).thenReturn(List.of(hourly));
+        when(useCase.getById(hourly.getId())).thenReturn(Optional.of(hourly));
+
+        mvc.perform(asUser(get("/reservations")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].hourlyStartTime").value("22:00"))
+                .andExpect(jsonPath("$[0].hourlyDurationHours").value(2));
+        mvc.perform(asUser(get("/reservations/{id}", hourly.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hourlyStartTime").value("22:00"))
+                .andExpect(jsonPath("$.hourlyDurationHours").value(2));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.team12.hms.domain.reservation;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -73,6 +74,13 @@ public class Reservation {
     public void setCheckInTime(LocalTime checkInTime) { this.checkInTime = checkInTime; }
     public LocalTime getCheckOutTime() { return checkOutTime; }
     public void setCheckOutTime(LocalTime checkOutTime) { this.checkOutTime = checkOutTime; }
+    public Integer getHourlyDurationHours() {
+        if (checkInTime == null || checkOutTime == null) return null;
+        long minutes = Duration.between(checkInTime, checkOutTime).toMinutes();
+        // BR-04: 00:00 ở cuối ca theo giờ tương ứng với 24:00.
+        if (minutes <= 0) minutes += 24 * 60;
+        return (int) (minutes / 60);
+    }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public BigDecimal getSnapNightlyRate() { return snapNightlyRate; }

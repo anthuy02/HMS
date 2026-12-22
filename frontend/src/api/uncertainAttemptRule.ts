@@ -4,7 +4,7 @@
  * Bất biến: lần gửi chưa rõ kết quả (key, body/payload, savedAt) chỉ bị xóa khi có phản hồi 2xx cho đúng key đó,
  * hoặc khi client xác định đã quá 24 giờ (`now - savedAt >= 24h`, kiểm ngay trước khi gửi).
  * - Khi thử lại một lần gửi chưa rõ kết quả: mọi lỗi đều giữ lần gửi, trừ ngoại lệ được backend chứng minh
- *   chưa tới bước tiền (`isRetryResolvedFailure`, chỉ dùng cho check-out với 422 INVALID_PAYMENT_AMOUNT).
+ *   chưa tới bước tiền (`isRetryResolvedFailure`, do từng thao tác xác định).
  * - Ở lần gửi đầu: chỉ xóa khi `isFailureBeforePayment(status, code)` trả true theo hợp đồng backend của thao tác đó.
  */
 
@@ -21,7 +21,7 @@ export interface ClassifyUncertainFailureInput {
   wasUncertain: boolean;
   /** true khi hợp đồng backend bảo đảm lỗi xảy ra trước bước xử lý tiền (chỉ dùng cho lần gửi đầu). */
   isFailureBeforePayment: (status: number | undefined, code: string | undefined) => boolean;
-  /** Ngoại lệ tùy chọn cho phép xóa khi thử lại (chỉ check-out dùng cho 422 INVALID_PAYMENT_AMOUNT). */
+  /** Ngoại lệ tùy chọn khi backend xác nhận lần trước chưa tới bước tiền. */
   isRetryResolvedFailure?: (status: number | undefined, code: string | undefined) => boolean;
 }
 

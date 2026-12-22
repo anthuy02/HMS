@@ -216,7 +216,10 @@ public class ReservationService {
                 }
                 if (!roomAvailabilityChecker.isAvailable(activeSupply, occupied, requestedInterval)) {
                     // TODO(OPEN-47): Hết suất khi retry dù đã thu cọc -> trả 409, không gọi gateway, không tự hoàn
-                    throw new RoomNotAvailableException("Không còn phòng trống khả dụng cho loại phòng yêu cầu");
+                    // Gateway chỉ được gọi sau khi dữ liệu bước 2 đã được lưu bền vững.
+                    throw new RoomNotAvailableException(
+                        "Không còn phòng trống khả dụng cho loại phòng yêu cầu", savedStep2 == null
+                    );
                 }
 
                 // Bước 2 BR-91: Tính và chốt dữ liệu bước 2 cùng Idempotency-Key (OPEN-45)

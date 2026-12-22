@@ -262,6 +262,14 @@ class ReservationServiceTest {
             ACTOR_ID, "K-CR-FULL"
         ));
         assertEquals(ErrorCode.ROOM_NOT_AVAILABLE, exFull.getErrorCode());
+        assertTrue(exFull.isNoDepositAttempted());
+
+        // Thử lại cùng khóa của đơn hết phòng vẫn xác nhận chưa tới bước thu cọc.
+        RoomNotAvailableException exRetryFull = assertThrows(RoomNotAvailableException.class, () -> service.create(
+            nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 4, 12), null),
+            ACTOR_ID, "K-CR-FULL"
+        ));
+        assertTrue(exRetryFull.isNoDepositAttempted());
 
         InvalidVoucherException exMissingVoucher = assertThrows(InvalidVoucherException.class, () -> service.create(
             nightlyCmd(deluxeType.getId(), LocalDate.of(2026, 4, 20), LocalDate.of(2026, 4, 22), "NOPE99"),
@@ -940,6 +948,7 @@ class ReservationServiceTest {
         RoomNotAvailableException ex = assertThrows(RoomNotAvailableException.class,
             () -> service.create(cmd, ACTOR_ID, "K-V07-1"));
         assertEquals(ErrorCode.ROOM_NOT_AVAILABLE, ex.getErrorCode());
+        assertFalse(ex.isNoDepositAttempted());
         assertEquals(chargesBeforeRetry, paymentGateway.getChargeCount());
         assertEquals(0, paymentGateway.getRefundCount());
 
