@@ -55,9 +55,16 @@ async function verifyFrontDesk() {
   });
   const date = '2026-12-20';
   const common = { bookingType: 'NIGHTLY', roomTypeId: 'standard', roomTypeName: 'Standard', guestPhone: '0901234567', checkInDate: date, checkOutDate: '2026-12-21', status: 'CONFIRMED' };
+  const rejectedRetries = [
+    { id: 'reassigned', reservationCode: 'A-03', status: 'CONFIRMED', code: 'INVALID_OPERATION_STATE', message: 'Đơn đã được gán phòng khác.' },
+    { id: 'no-show', reservationCode: 'A-04', status: 'NO_SHOW', code: 'ILLEGAL_STATE_TRANSITION', message: 'Đơn đã chuyển sang no-show.' },
+  ];
   const reservations = [
     { ...common, id: 'arrival', reservationCode: 'A-01', guestName: 'Khách chưa gán phòng' },
     { ...common, id: 'assigned', reservationCode: 'A-02', guestName: 'Khách đã gán phòng', roomId: 'held', roomNumber: '103' },
+    ...rejectedRetries.map(({ id, reservationCode }) => ({
+      ...common, id, reservationCode, guestName: 'Khách thử lại check-in', roomId: 'held', roomNumber: '103',
+    })),
   ];
   const rooms = [
     { id: 'first', roomNumber: '101', roomTypeId: 'standard', status: 'AVAILABLE' },
@@ -87,13 +94,24 @@ async function verifyFrontDesk() {
     ]);
     if (pathname.endsWith('/reservations')) return reply(reservations);
     if (pathname.endsWith('/interim-balance')) return reply(balance);
-    assert.match(pathname, /\/reservations\/(arrival|assigned)\/check-in$/);
+    assert.match(pathname, /\/reservations\/[^/]+\/check-in$/);
     const reservation = reservations.find(({ id }) => pathname.includes(`/${id}/`));
+    assert.ok(reservation);
     const { roomId } = request.postDataJSON();
     const room = rooms.find(({ id }) => id === roomId);
     const key = request.headers()['idempotency-key'];
     const firstAttempt = !calls.some(({ reservationId }) => reservationId === reservation.id);
     calls.push({ reservationId: reservation.id, roomId, key });
+    const rejected = rejectedRetries.find(({ id }) => id === reservation.id);
+    if (rejected) {
+      if (firstAttempt) return route.abort('failed');
+      if (rejected.id === 'no-show' && calls.filter(({ reservationId }) => reservationId === rejected.id).length === 2) {
+        return reply({ code: 'CONCURRENT_CONFLICT', message: 'Yêu cầu đang được xử lý.' }, 409);
+      }
+      reservation.status = rejected.status;
+      if (rejected.id === 'reassigned') Object.assign(reservation, { roomId: 'first', roomNumber: '101' });
+      return reply({ code: rejected.code, message: rejected.message }, 409);
+    }
     if (reservation.id === 'arrival' && firstAttempt) {
       room.status = 'OCCUPIED';
       return reply({ code: 'CONCURRENT_CONFLICT', message: 'Phòng vừa được khách khác nhận.' }, 409);
@@ -131,9 +149,10 @@ async function verifyFrontDesk() {
   await expect(dialog.getByRole('alert')).toContainText('Không kết nối được máy chủ');
   await dialog.getByRole('button', { name: 'Hủy bỏ' }).click();
   await expect(dialog).toBeHidden();
-  await arrival.getByRole('button', { name: 'Check-in' }).click();
+  await page.reload();
+  await arrival.getByRole('button', { name: 'Kiểm tra kết quả check-in' }).click();
   await expect(dialog.getByText(/Yêu cầu nhận phòng 104 chưa có kết quả/)).toBeVisible();
-  await expect(dialog.getByText('Chưa có phòng cùng hạng sẵn sàng nhận khách.')).toBeVisible();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(dialog).toBeHidden();
@@ -141,6 +160,7 @@ async function verifyFrontDesk() {
   assert.deepEqual(calls.map(({ roomId }) => roomId), ['first', 'second', 'second']);
   assert.notEqual(calls[0].key, calls[1].key);
   assert.equal(calls[1].key, calls[2].key);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckIns.v1.receptionist')), null);
 
   await page.getByRole('row').filter({ hasText: 'A-02' }).getByRole('button', { name: 'Check-in' }).click();
   await expect(dialog.getByRole('radio')).toHaveCount(0);
@@ -153,6 +173,28 @@ async function verifyFrontDesk() {
   await confirm.click();
   await expect(dialog).toBeHidden();
   assert.deepEqual(calls.slice(3).map(({ roomId }) => roomId), ['held', 'held']);
+
+  for (const rejected of rejectedRetries) {
+    const row = page.getByRole('row').filter({ hasText: rejected.reservationCode });
+    await row.getByRole('button', { name: 'Check-in', exact: true }).click();
+    await confirm.click();
+    await expect(dialog.getByRole('status')).toContainText('chưa có kết quả xác nhận');
+    if (rejected.id === 'no-show') {
+      await confirm.click();
+      await expect(dialog.getByRole('alert')).toHaveText('Yêu cầu đang được xử lý.');
+      await expect(dialog.getByRole('status')).toContainText('chưa có kết quả xác nhận');
+    }
+    const refreshed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/reservations');
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await refreshed;
+    await expect(page.getByText(rejected.message, { exact: true })).toBeVisible();
+    if (rejected.status === 'CONFIRMED') await expect(row).toContainText('101');
+    else await expect(row).toHaveCount(0);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('hms.pendingCheckIns.v1.receptionist')), null);
+    const retries = calls.filter(({ reservationId }) => reservationId === rejected.id);
+    assert.deepEqual(retries, Array.from({ length: rejected.id === 'no-show' ? 3 : 2 }, () => retries[0]));
+  }
 
   await page.goto(`${appUrl}/front-desk?tab=CHECK_OUT&date=2026-12-21`);
   const balanceButton = page.getByRole('row').filter({ hasText: 'A-01' }).getByRole('button', { name: 'Số dư tạm' });
@@ -1974,14 +2016,25 @@ try {
       err.status = 502;
       throw err;
     };
+    const createElement = React.createElement ?? React.default.createElement;
+    function CheckInHarness(props) {
+      const [pendingAttempts, setPendingAttempts] = (React.useState ?? React.default.useState)([]);
+      return createElement(CheckInModal, {
+        ...props,
+        pendingAttempts,
+        onAttemptChange: (attempt, keep) => {
+          setPendingAttempts(keep ? [attempt] : []);
+          return true;
+        },
+      });
+    }
     window.renderStayTest = (type, id, roomId = 'room-' + id) => {
       const reservation = {
-        id, roomId, roomNumber: id,
+        id, roomId, roomNumber: id, status: 'CONFIRMED',
         guestInfo: { fullName: 'Khách thử nghiệm' },
         checkInDate: '2026-12-15', checkOutDate: '2026-12-16',
         totalPrice: 1200000, snapNightlyRate: 600000,
       };
-      const createElement = React.createElement ?? React.default.createElement;
       root.render(
         createElement(
           QueryProvider,
@@ -1989,9 +2042,9 @@ try {
           createElement(
             NotificationProvider,
             null,
-            createElement(type === 'check-in' ? CheckInModal : CheckOutModal, {
+            createElement(type === 'check-in' ? CheckInHarness : CheckOutModal, {
               key: `${type}-${id}-${roomId}`,
-              isOpen: true, reservation, pendingAttempts: [], onFailedAttempt: () => {}, onClose: () => {}, onSuccess: () => {},
+              isOpen: true, reservation, onClose: () => {}, onSuccess: () => {},
             }),
           ),
         ),
@@ -3125,14 +3178,6 @@ try {
     assert.equal(calls[0].key, calls[1].key, 'Retry of reservation A must reuse the key');
     assert.notEqual(calls[0].key, calls[2].key, 'A different reservation needs a different key');
     assert.equal(calls[2].key, calls[3].key, 'Retry of reservation B must reuse the key');
-    if (type === 'check-in') {
-      await page.evaluate(() => window.renderStayTest('check-in', 'B', 'other-room'));
-      await firstButton.click();
-      await page.waitForFunction(() => window.stayTestCalls.length === 5);
-      const updatedCalls = await page.evaluate(() => window.stayTestCalls);
-      assert.equal(updatedCalls[4].roomId, 'other-room');
-      assert.notEqual(updatedCalls[3].key, updatedCalls[4].key, 'Changing the room needs a new key');
-    }
     if (type === 'check-out') {
       assert.deepEqual(calls[0].payload, { paymentAmount: 1026000 });
       assert.deepEqual(calls[0].payload, calls[1].payload);

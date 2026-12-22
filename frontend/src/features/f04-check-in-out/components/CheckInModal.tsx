@@ -9,25 +9,21 @@ import { formatIsoToDisplayVN } from '../../../components/common/CalendarPicker'
 import { Modal, ModalSection } from '../../../components/common/Modal';
 import { Button } from '../../../components/common/Button';
 import { renderQueryState } from '../../../components/common/queryState';
-
-export interface CheckInAttempt {
-  reservationId: string;
-  roomId: string;
-  roomNumber?: string;
-  key: string;
-}
+import { classifyUncertainFailure } from '../../../api/uncertainAttemptRule';
+import { useNotification } from '../../../app/providers/NotificationProvider';
+import { isCheckInAttemptExpired, type CheckInAttempt } from '../pendingCheckInStorage';
 
 interface CheckInModalProps {
   isOpen: boolean;
   reservation: Reservation;
   pendingAttempts: readonly CheckInAttempt[];
-  onFailedAttempt: (attempt: CheckInAttempt, uncertain: boolean) => void;
+  onAttemptChange: (attempt: CheckInAttempt, keep: boolean) => boolean;
   onClose: () => void;
   onSuccess: (result: CheckInResult) => void;
 }
 
 export const CheckInModal: React.FC<CheckInModalProps> = ({
-  isOpen, reservation, pendingAttempts, onFailedAttempt, onClose, onSuccess,
+  isOpen, reservation, pendingAttempts, onAttemptChange, onClose, onSuccess,
 }) => {
   const [loading, setLoading] = useState(false);
   const [selectedRoomId, setSelectedRoomId] = useState(
@@ -36,52 +32,84 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const selectId = useId();
   const queryClient = useQueryClient();
+  const { notify } = useNotification();
   const submitting = useRef(false);
-  const lastAttempt = useRef<CheckInAttempt | null>(null);
+  const pendingAttempt = pendingAttempts.find((attempt) => attempt.reservationId === reservation.id);
   const roomsQuery = useQuery({
     queryKey: ['rooms'],
     queryFn: roomService.getRooms,
-    enabled: isOpen && !reservation.roomId,
+    enabled: isOpen && !reservation.roomId && !pendingAttempt,
     refetchOnMount: 'always',
   });
   const roomOptions = (roomsQuery.data ?? []).filter((room) => room.status === 'AVAILABLE' && (
     reservation.roomTypeId ? room.roomTypeId === reservation.roomTypeId : room.type === reservation.roomType
   ));
   const selectedRoom = roomOptions.find((room) => room.id === selectedRoomId);
-  const roomId = reservation.roomId || selectedRoomId;
-  const pendingAttempt = pendingAttempts.find((attempt) => attempt.reservationId === reservation.id && attempt.roomId === roomId);
-  const canConfirm = Boolean(roomId && (reservation.roomId || pendingAttempt || (selectedRoom && !roomsQuery.isFetching && !roomsQuery.isError)));
+  const roomId = pendingAttempt?.roomId || reservation.roomId || selectedRoomId;
+  const canConfirm = Boolean(pendingAttempt || (reservation.status === 'CONFIRMED' && roomId &&
+    (reservation.roomId || (selectedRoom && !roomsQuery.isFetching && !roomsQuery.isError))));
 
   if (!isOpen) return null;
 
   const handleConfirmCheckIn = async () => {
     if (!canConfirm || submitting.current) return;
-    const previous = lastAttempt.current;
-    const attempt = pendingAttempt ?? (previous?.reservationId === reservation.id && previous.roomId === roomId ? previous : {
+    if (pendingAttempt && isCheckInAttemptExpired(pendingAttempt)) {
+      onAttemptChange(pendingAttempt, false);
+      setErrorMessage('Yêu cầu đã quá 24 giờ. Vui lòng kiểm tra lại tình trạng đơn trước khi tiếp tục.');
+      void queryClient.invalidateQueries({ queryKey: ['reservations'] });
+      return;
+    }
+    const attempt: CheckInAttempt = {
       reservationId: reservation.id,
       roomId,
-      roomNumber: reservation.roomNumber || selectedRoom?.roomNumber,
-      key: generateIdempotencyKey(),
-    });
-    lastAttempt.current = attempt;
+      roomNumber: pendingAttempt?.roomNumber || reservation.roomNumber || selectedRoom?.roomNumber,
+      key: pendingAttempt?.key ?? generateIdempotencyKey(),
+      savedAt: pendingAttempt?.savedAt ?? Date.now(),
+    };
+    if (!onAttemptChange(attempt, true)) {
+      setErrorMessage('Không thể lưu lần nhận phòng trong tab này. Vui lòng bật bộ nhớ phiên rồi thử lại.');
+      return;
+    }
     submitting.current = true;
     setErrorMessage('');
     setLoading(true);
     try {
-      onSuccess(await stayService.checkIn(attempt.reservationId, attempt.roomId, attempt.key));
+      const result = await stayService.checkIn(attempt.reservationId, attempt.roomId, attempt.key);
+      onAttemptChange(attempt, false);
+      onSuccess(result);
     } catch (error) {
       const apiError = isAxiosError<{ message?: string; code?: string }>(error) ? error : undefined;
       const response = apiError?.response;
       const conflict = response?.status === 409;
-      const unresolvedConflict = conflict && response.data?.code === 'CONCURRENT_CONFLICT' && Boolean(pendingAttempt);
-      onFailedAttempt(attempt, Boolean(apiError && (!response || response.status >= 500 || unresolvedConflict)));
-      setErrorMessage(conflict
+      const code = response?.data?.code;
+      // A completed check-in is replayed before the backend checks the current reservation state.
+      const resolvedConflict = conflict && (code === 'INVALID_OPERATION_STATE' || code === 'ILLEGAL_STATE_TRANSITION');
+      const wasUncertain = Boolean(pendingAttempt && !pendingAttempt.awaitingAuth);
+      const decision = classifyUncertainFailure({
+        status: response?.status,
+        code,
+        wasUncertain,
+        isFailureBeforePayment: (status) => status === 400 || status === 403 || status === 404 ||
+          status === 409 || status === 422,
+        isRetryResolvedFailure: () => resolvedConflict,
+      });
+      if (!decision.keep) onAttemptChange(attempt, false);
+      else if (decision.reason === 'auth' && !wasUncertain) onAttemptChange({ ...attempt, awaitingAuth: true }, true);
+      const message = conflict
         ? response.data?.message || 'Đơn đặt hoặc phòng vừa thay đổi. Vui lòng kiểm tra lại.'
-        : error instanceof Error ? error.message : 'Không thể nhận phòng. Vui lòng thử lại.');
+        : error instanceof Error ? error.message : 'Không thể nhận phòng. Vui lòng thử lại.';
       if (conflict) {
         void roomsQuery.refetch();
         void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       }
+      if (pendingAttempt && resolvedConflict) {
+        notify({ title: 'Không thể check-in', message, type: 'error' });
+        onClose();
+        return;
+      }
+      setErrorMessage(decision.keep && decision.reason === 'auth'
+        ? 'Phiên đăng nhập đã hết. Đăng nhập lại cùng tài khoản để kiểm tra yêu cầu nhận phòng.'
+        : message);
     } finally {
       submitting.current = false;
       setLoading(false);
@@ -126,7 +154,7 @@ export const CheckInModal: React.FC<CheckInModalProps> = ({
           <div>Hạng phòng: <b>{reservation.roomType}</b></div>
         </div>
       </ModalSection>
-      {!reservation.roomId && (
+      {!reservation.roomId && !pendingAttempt && (
         <ModalSection title="Phòng nhận">
           {renderQueryState(roomsQuery) ?? (roomOptions.length ? (
             <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
