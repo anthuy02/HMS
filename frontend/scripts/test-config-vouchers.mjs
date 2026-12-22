@@ -252,7 +252,8 @@ try {
   const admin = await createSession('ADMIN', state);
   await admin.page.goto(`${appUrl}/system-settings`);
   await expect(admin.page.getByRole('heading', { level: 1, name: 'Cài đặt hệ thống' })).toBeVisible();
-  await admin.page.getByRole('tab', { name: 'Cọc / Phí / VAT' }).click();
+  await expect(admin.page.getByRole('tab', { name: 'Cọc / Phí / VAT' })).toHaveAttribute('aria-selected', 'true');
+  await expect(admin.page.getByRole('tab', { name: 'Thông tin khách sạn' })).toHaveCount(0);
 
   await runCase('FE08-01', async () => {
     const depositInput = admin.page.getByLabel(/Tỷ lệ cọc/);

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Save, KeyRound, ShieldCheck, RotateCcw } from 'lucide-react';
+import { Save, ShieldCheck, RotateCcw } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { Role } from '../../../types/rbac.types';
 import { ModalSection } from '../../../components/common/Modal';
@@ -9,11 +10,10 @@ import { useNotification } from '../../../app/providers/NotificationProvider';
 import { FinanceParamsTab } from '../../f05-config/components/FinanceParamsTab';
 import { HolidaysTab } from '../../f05-config/components/HolidaysTab';
 import { VouchersTab } from '../../f05-config/components/VouchersTab';
-import './SystemSettingsPage.css';
 
 const OPTIONS_STORAGE_KEY = 'hms_user_preferences_v1';
 
-type SettingsTab = 'HOTEL' | 'FINANCE' | 'HOLIDAYS' | 'VOUCHERS' | 'ACCOUNT' | 'ROLES' | 'OPTIONS';
+type SettingsTab = 'FINANCE' | 'HOLIDAYS' | 'VOUCHERS' | 'ACCOUNT' | 'ROLES' | 'OPTIONS';
 type RbacPermission = 'Có' | 'Xem' | 'Hạn chế' | 'Không';
 
 interface RbacMatrixRow {
@@ -160,7 +160,6 @@ const DEFAULT_USER_PREFS: UserPrefs = {
 };
 
 const TABS: { id: SettingsTab; label: string }[] = [
-  { id: 'HOTEL', label: 'Thông tin khách sạn' },
   { id: 'FINANCE', label: 'Cọc / Phí / VAT' },
   { id: 'HOLIDAYS', label: 'Ngày lễ' },
   { id: 'VOUCHERS', label: 'Voucher' },
@@ -174,22 +173,9 @@ export const SystemSettingsPage: React.FC = () => {
   const { notify } = useNotification();
   const currentRole: Role = user?.role || 'ADMIN';
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
-    currentRole === 'ADMIN' ? 'HOTEL' : 'FINANCE',
-  );
+  const [activeTab, setActiveTab] = useState<SettingsTab>('FINANCE');
 
-  // Account Tab state
-  const [accountName, setAccountName] = useState(user?.fullName || 'Nguyễn Hoàng');
-  const [accountEmail, setAccountEmail] = useState(user?.email || 'admin@hotel.vn');
-  const [accountPhone, setAccountPhone] = useState(user?.phone || '0901111222');
-  const [savedAccountInfo, setSavedAccountInfo] = useState({
-    name: user?.fullName || 'Nguyễn Hoàng',
-    email: user?.email || 'admin@hotel.vn',
-    phone: user?.phone || '0901111222',
-  });
-  const [currPassword, setCurrPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const accountName = user?.fullName || user?.username || 'Tài khoản';
 
   // Roles Tab state
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL');
@@ -204,56 +190,6 @@ export const SystemSettingsPage: React.FC = () => {
     }
     return DEFAULT_USER_PREFS;
   });
-
-  // Hotel info states (local display only; no backend endpoint)
-  const [hotelName, setHotelName] = useState('Royal Hotel');
-  const [address, setAddress] = useState('123 Nguyễn Văn A, Quận 1, TP.HCM');
-  const [phone, setPhone] = useState('028 1234 5678');
-  const [email, setEmail] = useState('contact@royalhotel.com');
-  const [savedHotelInfo, setSavedHotelInfo] = useState({
-    hotelName: 'Royal Hotel',
-    address: '123 Nguyễn Văn A, Quận 1, TP.HCM',
-    phone: '028 1234 5678',
-    email: 'contact@royalhotel.com',
-  });
-  const [savedSuccess, setSavedSuccess] = useState(false);
-
-  const hasHotelChanges =
-    hotelName.trim() !== savedHotelInfo.hotelName ||
-    address.trim() !== savedHotelInfo.address ||
-    phone.trim() !== savedHotelInfo.phone ||
-    email.trim() !== savedHotelInfo.email;
-
-  const hasAccountChanges =
-    accountName.trim() !== savedAccountInfo.name ||
-    accountEmail.trim() !== savedAccountInfo.email ||
-    accountPhone.trim() !== savedAccountInfo.phone;
-
-  const handleSaveHotelInfo = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (currentRole !== 'ADMIN') return;
-    setSavedHotelInfo({
-      hotelName: hotelName.trim(),
-      address: address.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-    });
-    setSavedSuccess(true);
-    notify({
-      type: 'success',
-      title: 'Đã lưu thông tin khách sạn',
-      message: 'Thông tin hiển thị khách sạn đã được cập nhật cục bộ.',
-    });
-    setTimeout(() => setSavedSuccess(false), 3500);
-  };
-
-  const handleLogoChange = () => {
-    notify({
-      type: 'info',
-      title: 'Thay đổi logo khách sạn',
-      message: 'Vui lòng chọn file hình ảnh logo khách sạn mới (.png, .svg, .jpg, tối đa 2MB).',
-    });
-  };
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
@@ -280,7 +216,7 @@ export const SystemSettingsPage: React.FC = () => {
             margin: 0,
           }}
         >
-          Cấu hình thông tin khách sạn, tham số cọc/phí/VAT, ngày lễ, voucher và phân quyền hệ thống.
+          Quản lý tham số cọc/phí/VAT, ngày lễ, voucher và phân quyền hệ thống.
         </p>
       </div>
 
@@ -335,232 +271,20 @@ export const SystemSettingsPage: React.FC = () => {
           })}
         </div>
 
-        {/* Tab 1: Thông tin khách sạn */}
-        {activeTab === 'HOTEL' && (
-          <div className="hms-hotel-settings">
-            <h3
-              style={{
-                fontSize: '16px',
-                fontWeight: 700,
-                color: '#362118',
-                margin: '0 0 24px',
-              }}
-            >
-              Thông tin khách sạn
-            </h3>
-
-            {savedSuccess && (
-              <div
-                role="status"
-                style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#f0fdf4',
-                  color: '#15803d',
-                  borderRadius: '8px',
-                  border: '1px solid #bbf7d0',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  marginBottom: '20px',
-                }}
-              >
-                Lưu thay đổi thông tin khách sạn thành công.
-              </div>
-            )}
-
-            <form onSubmit={handleSaveHotelInfo}>
-              {currentRole !== 'ADMIN' && (
-                <p role="status" style={{ margin: '0 0 16px', fontSize: '13px', color: '#73675e' }}>
-                  Chỉ ADMIN được chỉnh sửa thông tin khách sạn.
-                </p>
-              )}
-              <fieldset disabled={currentRole !== 'ADMIN'} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                  {/* Tên khách sạn */}
-                  <div className="hms-hotel-settings-row">
-                    <label htmlFor="hotel-name" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                      Tên khách sạn
-                    </label>
-                    <input
-                      id="hotel-name"
-                      type="text"
-                      value={hotelName}
-                      onChange={(e) => setHotelName(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '11px 16px',
-                        borderRadius: '8px',
-                        border: '1px solid #ebd9c8',
-                        backgroundColor: '#ffffff',
-                        fontSize: '14px',
-                        color: '#482e24',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Địa chỉ */}
-                  <div className="hms-hotel-settings-row">
-                    <label htmlFor="hotel-address" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                      Địa chỉ
-                    </label>
-                    <input
-                      id="hotel-address"
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '11px 16px',
-                        borderRadius: '8px',
-                        border: '1px solid #ebd9c8',
-                        backgroundColor: '#ffffff',
-                        fontSize: '14px',
-                        color: '#482e24',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Điện thoại */}
-                  <div className="hms-hotel-settings-row">
-                    <label htmlFor="hotel-phone" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                      Điện thoại
-                    </label>
-                    <input
-                      id="hotel-phone"
-                      type="text"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '11px 16px',
-                        borderRadius: '8px',
-                        border: '1px solid #ebd9c8',
-                        backgroundColor: '#ffffff',
-                        fontSize: '14px',
-                        color: '#482e24',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Email */}
-                  <div className="hms-hotel-settings-row">
-                    <label htmlFor="hotel-email" style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                      Email
-                    </label>
-                    <input
-                      id="hotel-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '11px 16px',
-                        borderRadius: '8px',
-                        border: '1px solid #ebd9c8',
-                        backgroundColor: '#ffffff',
-                        fontSize: '14px',
-                        color: '#482e24',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Logo */}
-                  <div className="hms-hotel-settings-row">
-                    <span style={{ fontSize: '13.5px', color: '#6d5b52', fontWeight: 500 }}>
-                      Logo
-                    </span>
-                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
-                      <div
-                        style={{
-                          width: '74px',
-                          height: '44px',
-                          borderRadius: '6px',
-                          backgroundColor: '#362118',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          border: '1px solid #ebd9c8',
-                          color: '#d4af37',
-                        }}
-                      >
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M3 21h18" />
-                          <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16" />
-                          <path d="M9 9h1" />
-                          <path d="M9 13h1" />
-                          <path d="M14 9h1" />
-                          <path d="M14 13h1" />
-                        </svg>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={handleLogoChange}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '8px 16px',
-                          backgroundColor: '#fdfbf7',
-                          border: '1px solid #ebd9c8',
-                          borderRadius: '6px',
-                          fontSize: '13px',
-                          color: '#482e24',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span>Thay đổi</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Save Button */}
-                  {currentRole === 'ADMIN' && (
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
-                      <Button type="submit" variant="primary" disabled={!hasHotelChanges}>
-                        Lưu thay đổi
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </fieldset>
-            </form>
-          </div>
-        )}
-
-        {/* Tab 2: Cọc / Phí / VAT */}
+        {/* Cọc / Phí / VAT */}
         {activeTab === 'FINANCE' && <FinanceParamsTab />}
 
-        {/* Tab 3: Ngày lễ */}
+        {/* Ngày lễ */}
         {activeTab === 'HOLIDAYS' && <HolidaysTab />}
 
-        {/* Tab 4: Voucher */}
+        {/* Voucher */}
         {activeTab === 'VOUCHERS' && <VouchersTab />}
 
-        {/* Tab 5: Tài khoản */}
+        {/* Tài khoản */}
         {activeTab === 'ACCOUNT' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '24px' }}>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setSavedAccountInfo({
-                    name: accountName.trim(),
-                    email: accountEmail.trim(),
-                    phone: accountPhone.trim(),
-                  });
-                  notify({
-                    title: 'Đã cập nhật tài khoản',
-                    message: `Lưu thông tin cá nhân cho ${accountName} thành công.`,
-                    type: 'success',
-                  });
-                }}
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
-              >
+              <div>
                 <ModalSection title="Thông tin Hồ sơ Cá nhân">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
                     <div
@@ -583,50 +307,25 @@ export const SystemSettingsPage: React.FC = () => {
                     <div>
                       <div style={{ fontWeight: 700, color: '#362118', fontSize: '15px' }}>{accountName}</div>
                       <div style={{ fontSize: '12px', color: '#8c7a6b' }}>
-                        @{user?.username || 'admin01'} &bull; <b>{currentRole}</b>
+                        @{user?.username || ''} &bull; <b>{currentRole}</b>
                       </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <LuxuryInput label="Họ và tên" requiredMark value={accountName} onChange={(e) => setAccountName(e.target.value)} />
-                    <LuxuryInput label="Email công việc" requiredMark type="email" value={accountEmail} onChange={(e) => setAccountEmail(e.target.value)} />
-                    <LuxuryInput label="Số điện thoại" requiredMark value={accountPhone} onChange={(e) => setAccountPhone(e.target.value)} />
+                    <LuxuryInput id="account-full-name" label="Họ và tên" readOnly value={accountName} />
+                    <LuxuryInput id="account-email" label="Email công việc" type="email" readOnly value={user?.email ?? ''} />
+                    <LuxuryInput id="account-phone" label="Số điện thoại" readOnly value={user?.phone ?? ''} />
                   </div>
                 </ModalSection>
-                <Button type="submit" variant="primary" icon={<Save size={15} />} disabled={!hasAccountChanges}>
-                  Cập nhật thông tin tài khoản
-                </Button>
-              </form>
+              </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (newPassword.length < 8) {
-                    notify({ title: 'Mật khẩu chưa đạt chuẩn', message: 'Mật khẩu mới cần tối thiểu 8 ký tự.', type: 'warning' });
-                    return;
-                  }
-                  if (newPassword !== confirmPassword) {
-                    notify({ title: 'Không khớp mật khẩu', message: 'Mật khẩu xác nhận không trùng khớp.', type: 'error' });
-                    return;
-                  }
-                  setCurrPassword('');
-                  setNewPassword('');
-                  setConfirmPassword('');
-                  notify({ title: 'Đổi mật khẩu thành công', message: 'Mật khẩu mới đã được áp dụng.', type: 'success', addToCenter: true });
-                }}
-                style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
-              >
-                <ModalSection title="Đổi mật khẩu & Bảo mật">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <LuxuryInput label="Mật khẩu hiện tại" requiredMark type="password" required value={currPassword} onChange={(e) => setCurrPassword(e.target.value)} />
-                    <LuxuryInput label="Mật khẩu mới" requiredMark type="password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
-                    <LuxuryInput label="Xác nhận mật khẩu mới" requiredMark type="password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
-                  </div>
-                </ModalSection>
-                <Button type="submit" variant="secondary" icon={<KeyRound size={15} />}>
-                  Cập nhật mật khẩu
-                </Button>
-              </form>
+              <ModalSection title="Mật khẩu">
+                {currentRole === 'ADMIN' ? (
+                  <p>Đặt lại mật khẩu trong <Link to="/users">Quản lý nhân viên</Link>.</p>
+                ) : (
+                  <p>Liên hệ Quản trị viên để đặt lại mật khẩu.</p>
+                )}
+              </ModalSection>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
@@ -647,7 +346,7 @@ export const SystemSettingsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 6: Phân quyền */}
+        {/* Phân quyền */}
         {activeTab === 'ROLES' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '12px' }}>
@@ -721,7 +420,7 @@ export const SystemSettingsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 7: Tùy chọn */}
+        {/* Tùy chọn */}
         {activeTab === 'OPTIONS' && (
           <div className="hms-fade-in" style={{ padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>

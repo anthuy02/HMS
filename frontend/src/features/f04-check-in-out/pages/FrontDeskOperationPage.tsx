@@ -7,7 +7,8 @@ import { Coffee, AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
 import { reservationService } from '../../../api/services/reservation.service';
 import { serviceCatalogQueryKey, serviceHkService } from '../../../api/services/serviceHk.service';
 import { Reservation } from '../../../types/reservation.types';
-import { CheckInModal, type CheckInAttempt } from '../components/CheckInModal';
+import { CheckInModal } from '../components/CheckInModal';
+import { isCheckInAttemptExpired, pendingCheckInStorage, type CheckInAttempt } from '../pendingCheckInStorage';
 import { CheckOutModal, type CheckOutAttempt } from '../components/CheckOutModal';
 import { pendingCheckOutStorage } from '../pendingCheckOutStorage';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -24,6 +25,7 @@ interface CheckInRow {
   customerName: string;
   roomNumber: string;
   time: string;
+  hasPendingAttempt: boolean;
   rawRes: Reservation;
 }
 
@@ -73,7 +75,7 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Modals
   const [selectedCheckInRes, setSelectedCheckInRes] = useState<Reservation | null>(null);
-  const [pendingCheckIns, setPendingCheckIns] = useState<CheckInAttempt[]>([]);
+  const [pendingCheckIns, setPendingCheckIns] = useState(() => pendingCheckInStorage.load(currentUserId));
   const [selectedCheckOutRes, setSelectedCheckOutRes] = useState<Reservation | null>(null);
   const [pendingCheckOuts, setPendingCheckOuts] = useState<CheckOutAttempt[]>(() =>
     pendingCheckOutStorage.load(currentUserId),
@@ -108,6 +110,7 @@ export const FrontDeskOperationPage: React.FC = () => {
   }, [searchQuery, selectedDate]);
 
   useEffect(() => {
+    setPendingCheckIns(pendingCheckInStorage.load(currentUserId));
     setPendingCheckOuts(pendingCheckOutStorage.load(currentUserId));
   }, [currentUserId]);
 
@@ -128,11 +131,14 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   const openBilling = (link: string) => navigate(link, { state: { fromFrontDesk: true } });
 
-  const rememberFailedCheckIn = (attempt: CheckInAttempt, uncertain: boolean) => {
+  const updateCheckInAttempt = (attempt: CheckInAttempt, keep: boolean) => {
+    const persisted = pendingCheckInStorage.update(currentUserId, attempt, keep);
+    if (!persisted && keep) return false;
     setPendingCheckIns((pending) => {
-      const others = pending.filter(({ reservationId, roomId }) => reservationId !== attempt.reservationId || roomId !== attempt.roomId);
-      return uncertain ? [attempt, ...others] : others;
+      const others = pending.filter(({ reservationId }) => reservationId !== attempt.reservationId);
+      return keep ? [attempt, ...others] : others;
     });
+    return persisted;
   };
 
   // Trả về false khi không ghi được sessionStorage để CheckOutModal chặn lần gửi mới (review PR #33).
@@ -199,14 +205,17 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   // Filtered check-in items
   const filteredCheckInRows = useMemo(() => {
+    const waiting = new Set(pendingCheckIns.filter((attempt) => !isCheckInAttemptExpired(attempt))
+      .map((attempt) => attempt.reservationId));
     const baseRows: CheckInRow[] = reservations
-        .filter((r) => (!selectedDate || r.checkInDate === selectedDate) && r.status === 'CONFIRMED')
+        .filter((r) => waiting.has(r.id) || ((!selectedDate || r.checkInDate === selectedDate) && r.status === 'CONFIRMED'))
         .map((r) => ({
           id: r.id,
           reservationCode: r.reservationCode,
           customerName: r.guestInfo.fullName,
           roomNumber: r.roomNumber || 'Chờ gán',
           time: r.bookingType === 'HOURLY' ? r.hourlyStartTime?.slice(0, 5) || '—' : '14:00',
+          hasPendingAttempt: waiting.has(r.id),
           rawRes: r,
         }));
     if (!searchQuery.trim()) return baseRows;
@@ -217,7 +226,7 @@ export const FrontDeskOperationPage: React.FC = () => {
         r.customerName.toLowerCase().includes(q) ||
         r.roomNumber.includes(q)
     );
-  }, [searchQuery, selectedDate, reservations]);
+  }, [searchQuery, selectedDate, reservations, pendingCheckIns]);
 
   // Filtered check-out items
   const filteredCheckOutRows = useMemo(() => {
@@ -490,7 +499,7 @@ export const FrontDeskOperationPage: React.FC = () => {
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
-                        Check-in
+                        {r.hasPendingAttempt && r.rawRes.status !== 'CONFIRMED' ? 'Kiểm tra kết quả check-in' : 'Check-in'}
                       </button>
                     </td>
                   </tr>
@@ -756,10 +765,9 @@ export const FrontDeskOperationPage: React.FC = () => {
           isOpen
           reservation={selectedCheckInRes}
           pendingAttempts={pendingCheckIns}
-          onFailedAttempt={rememberFailedCheckIn}
+          onAttemptChange={updateCheckInAttempt}
           onClose={() => setSelectedCheckInRes(null)}
           onSuccess={({ roomNumber }) => {
-            setPendingCheckIns((pending) => pending.filter((attempt) => attempt.reservationId !== selectedCheckInRes.id));
             setSelectedCheckInRes(null);
             queryClient.invalidateQueries({ queryKey: ['reservations'] });
             queryClient.invalidateQueries({ queryKey: ['rooms'] });

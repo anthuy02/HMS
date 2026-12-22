@@ -81,6 +81,29 @@ try {
   assert.equal(user.username, 'admin01');
   assert.equal(user.role, 'ADMIN');
 
+  await page.goto('/system-settings');
+  await expect(page.getByRole('tab', { name: 'Cọc / Phí / VAT' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Thông tin khách sạn' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Tài khoản', exact: true }).click();
+  await expect(page.getByLabel('Họ và tên')).toHaveValue(user.fullName || user.username);
+  await expect(page.getByRole('button', { name: 'Cập nhật mật khẩu' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Quản lý nhân viên' }).last().click();
+  await expect(page).toHaveURL(/\/users$/);
+  await search.fill(usernameWithoutContact);
+  await userRow.getByRole('button', { name: `Đặt lại mật khẩu ${usernameWithoutContact}` }).click();
+  const resetDialog = page.getByRole('dialog', { name: 'Đặt lại mật khẩu' });
+  const newPassword = 'Smoke@2026-new';
+  await resetDialog.getByLabel(/Mật khẩu mới/).fill(newPassword);
+  const passwordReset = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === `/api/auth/users/${userData.id}/password` && response.request().method() === 'PUT');
+  await resetDialog.getByRole('button', { name: 'Đặt lại mật khẩu', exact: true }).click();
+  assert.equal((await passwordReset).status(), 204);
+  await expect(resetDialog).toBeHidden();
+  const resetLogin = await page.request.post('/api/auth/login', {
+    data: { username: usernameWithoutContact, password: newPassword },
+  });
+  assert.equal(resetLogin.status(), 200, 'The employee must be able to sign in with the reset password');
+
   const rooms = await page.request.get('/api/rooms', { headers });
   assert.equal(rooms.status(), 200, 'Rooms must be available through the proxy');
   const seededRoom = (await rooms.json()).find((room) => room.roomNumber === '101');
@@ -301,7 +324,7 @@ try {
   await expect(bookingPage.getByRole('row').filter({ hasText: reservationCode })).toBeVisible();
   await bookingPage.close();
 
-  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry, logout revocation, read-only config, and hourly booking through the real API.');
+  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry, logout revocation, read-only config, admin password reset, and hourly booking through the real API.');
 } finally {
   await browser.close();
 }

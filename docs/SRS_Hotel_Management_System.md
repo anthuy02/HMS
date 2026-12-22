@@ -108,7 +108,7 @@ graph TD
 
 ### 2.3. Operating Environment
 - **OE-1:** The HMS web application operates on client workstations running current versions of major modern web browsers, including Google Chrome, Mozilla Firefox, Microsoft Edge, and Apple Safari.
-- **OE-2:** The mobile application (for Housekeeper task updates) is compatible with mobile devices running Android 10.0+ and iOS 15.0+.
+- **OE-2:** Housekeepers view and update cleaning tasks from the HMS web application in a mobile browser. Native Android and iOS applications are outside the project scope.
 - **OE-3:** The backend application services run on a Java Runtime Environment (JRE 17+) using Spring Boot or Node.js LTS, communicating with an ACID-compliant relational database engine (PostgreSQL, MySQL, or MS SQL Server) supporting pessimistic and optimistic locking strategies.
 - **OE-4:** The system supports secure user access over HTTPS across the hotel local area network (LAN), virtual private networks (VPN), and public mobile cellular networks (4G/5G).
 - **OE-5:** The system operates synchronously under the business timezone **`Asia/Ho_Chi_Minh` (UTC+7)** across client applications, backend services, and database servers to guarantee accuracy for time-critical business thresholds.

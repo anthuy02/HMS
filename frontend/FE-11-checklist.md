@@ -14,7 +14,7 @@ Truy vết SRS Usability và BR-06, BR-53, BR-77, BR-90 theo bảng phân công 
 | F04 · Bàn lễ tân | Nhận phòng đã gán ở 360 px. Gửi form thêm phí hai lần liên tiếp, kiểm chỉ có một request và số dư cập nhật. | `*-front-desk-quanly01.png`, `staging-stay.log` |
 | F05 · Hóa đơn | Trả phòng với API thật, đối chiếu số hóa đơn trên UI và phản hồi. Mở danh sách hóa đơn trên 360 px và 1440 px. | `360-hoa-don-check-out.png`, `*-billing-quanly01.png`, `staging-stay.log` |
 | F06 · Dịch vụ và dọn phòng | Kiểm tiền VNĐ và số lượng trên mobile, gửi kép chỉ tạo một request. Kiểm tải, lỗi 503, thử lại và danh mục rỗng bằng phản hồi mô phỏng. Lễ tân giao việc, nhân viên nhận và hoàn tất, API xác nhận phòng về `AVAILABLE`. Gửi lại thao tác bắt đầu sau khi hoàn tất trả `409 ILLEGAL_STATE_TRANSITION`. | `360-them-dich-vu.png`, `360-dich-vu-*.png`, `360-nhan-viec-don-phong.png`, `staging-states.log`, `staging-stay.log` |
-| F07 · Tổng quan, báo cáo và cài đặt | Đọc số liệu và cài đặt theo quyền. Form thông tin khách sạn và nút đổi logo hiển thị đủ ở 360 px. Kiểm ngày UTC+7, biên kỳ và tổng tiền trong test báo cáo. | `*-reports-admin01.png`, `360-system-settings-admin01.png`, `staging-ui.log`, `reports.log` |
+| F07 · Tổng quan, báo cáo và cài đặt | Đọc số liệu và cài đặt theo quyền. Cấu hình mặc định mở tab Cọc / Phí / VAT. Kiểm ngày UTC+7, biên kỳ và tổng tiền trong test báo cáo. | `*-reports-admin01.png`, `staging-ui.log`, `reports.log` |
 
 ## Bàn giao
 
