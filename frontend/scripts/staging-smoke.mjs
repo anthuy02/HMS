@@ -205,9 +205,10 @@ try {
   await receptionist.goto('/reservations');
   await receptionist.getByRole('button', { name: 'Thêm đặt phòng' }).click();
   const booking = receptionist.getByRole('dialog', { name: 'Tạo đặt phòng mới' });
-  await booking.getByRole('button', { name: /Standard.*600\.000/ }).click();
+  await booking.getByLabel('Chọn loại phòng').click();
   const standardOptions = booking.getByRole('option', { name: /standard/i });
   await expect(standardOptions).toHaveCount(1);
+  await expect(standardOptions).toContainText('600.000');
   // A 403 on /room-types for any role other than housekeeping is shown as an error, not replaced by defaults.
   await receptionist.unroute('**/api/room-types');
   await receptionist.route('**/api/room-types', (route) =>
@@ -268,7 +269,39 @@ try {
   assert.equal((await holidaysReq).status(), 200, 'Manager must be able to read /api/holidays');
   await managerContext.close();
 
-  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry, logout revocation, and FE-08 read-only config smoke.');
+  const bookingPage = await browser.newPage({ baseURL });
+  const businessDate = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format();
+  const tomorrowMorning = new Date(`${businessDate}T08:00:00+07:00`);
+  tomorrowMorning.setUTCDate(tomorrowMorning.getUTCDate() + 1);
+  await bookingPage.clock.setFixedTime(tomorrowMorning);
+  await bookingPage.goto('/login');
+  await bookingPage.locator('input[name="username"]').fill('letan01');
+  await bookingPage.locator('input[type="password"]').fill('Hotel@2026');
+  await bookingPage.locator('button[type="submit"]').click();
+  await expect(bookingPage).not.toHaveURL(/\/login$/);
+  await bookingPage.goto('/reservations');
+  await bookingPage.getByRole('button', { name: 'Thêm đặt phòng' }).click();
+  const hourly = bookingPage.getByRole('dialog', { name: 'Tạo đặt phòng mới' });
+  await hourly.getByRole('radio', { name: 'Theo giờ' }).check();
+  await hourly.getByPlaceholder('Nguyễn Văn A').fill('Khách thử đặt phòng theo giờ');
+  await hourly.getByPlaceholder('0901234567').fill('0901234567');
+  await hourly.getByLabel('Giờ nhận phòng').fill('09:30');
+  const hourlyResult = bookingPage.waitForResponse((response) =>
+    new URL(response.url()).pathname === '/api/reservations' && response.request().method() === 'POST');
+  await hourly.getByRole('button', { name: 'Tạo đặt phòng', exact: true }).click();
+  const createdHourly = await hourlyResult;
+  assert.equal(createdHourly.status(), 201);
+  assert.match(createdHourly.request().headers()['idempotency-key'], /^[\da-f-]{36}$/i);
+  assert.equal(createdHourly.request().postDataJSON().bookingType, 'HOURLY');
+  assert.equal(createdHourly.request().postDataJSON().hourlyStartTime, '09:30');
+  const { reservationCode } = await createdHourly.json();
+  await expect(hourly).toBeHidden();
+  await expect(bookingPage.getByRole('row').filter({ hasText: reservationCode })).toBeVisible();
+  await bookingPage.close();
+
+  console.log('PASS: Login, HTTP 400/405, room create/duplicate/edit/delete/maintenance, room-type edit and 403 handling by role, Vietnam date, permission denial, simulated expiry, logout revocation, read-only config, and hourly booking through the real API.');
 } finally {
   await browser.close();
 }

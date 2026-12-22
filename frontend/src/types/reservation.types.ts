@@ -65,6 +65,22 @@ export interface AvailabilityQuery {
   roomType?: RoomType;
 }
 
+export interface CreateReservationRequest {
+  roomTypeId: string;
+  bookingType: BookingType;
+  guestName: string;
+  guestPhone: string;
+  guestEmail?: string;
+  vipGuest: boolean;
+  adultCount: number;
+  childBirthDates: string[];
+  checkInDate: string;
+  checkOutDate?: string;
+  hourlyStartTime?: string;
+  hourlyDurationHours?: number;
+  voucherCode?: string;
+}
+
 /** Tồn theo hạng phòng trong một kỳ: số suất còn lại, không phải danh sách phòng cụ thể. */
 export interface RoomTypeAvailability {
   roomTypeId: string;

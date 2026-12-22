@@ -6,6 +6,7 @@ import {
   Reservation,
   AvailabilityQuery,
   RoomTypeAvailability,
+  CreateReservationRequest,
   CancelReservationResponse,
   RescheduleReservationInput,
   RescheduleRequestBody,
@@ -216,23 +217,17 @@ export const reservationService = {
   },
 
   createReservation: async (
-    data: Parameters<typeof mockHandlers.createReservation>[0] & { roomTypeId?: string },
-    idempotencyKey?: string,
+    data: CreateReservationRequest | Parameters<typeof mockHandlers.createReservation>[0],
+    idempotencyKey: string,
   ) => {
-    if (isMock) return mockHandlers.createReservation(data);
-    if (data.bookingType === 'HOURLY' || data.vipGuest || data.snapVoucherCode ||
-        (data.adultCount ?? 1) !== 1 || (data.child6to11Count ?? 0) > 0 || (data.childUnder6Count ?? 0) > 0) {
-      throw new Error('Hệ thống chưa hỗ trợ lưu đầy đủ thông tin thuê giờ, VIP, voucher hoặc số khách.');
+    if ('guestInfo' in data) {
+      if (!isMock) throw new Error('Dữ liệu tạo đặt phòng chưa đúng hợp đồng API.');
+      return mockHandlers.createReservation(data);
     }
-    const { roomTypeId, guestInfo, bookingType, checkInDate, checkOutDate } = data;
-    if (!roomTypeId) throw new Error('Vui lòng chọn hạng phòng có trong danh mục.');
-    const res = await axiosClient.post<ReservationResponse>('/reservations', {
-      roomTypeId, bookingType, checkInDate, checkOutDate,
-      guestName: guestInfo.fullName,
-      guestPhone: guestInfo.phone,
-      guestEmail: guestInfo.email,
-    }, { headers: getIdempotencyHeaders(idempotencyKey) });
-    return res.data;
+    const { data: result } = await axiosClient.post<ReservationResponse>(
+      '/reservations', data, { headers: getIdempotencyHeaders(idempotencyKey) },
+    );
+    return mapReservationResponse(result);
   },
 
   rescheduleReservation: async (

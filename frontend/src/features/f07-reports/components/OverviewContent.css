@@ -1,0 +1,337 @@
+.hms-overview-content {
+  display: grid;
+  gap: 22px;
+}
+
+.hms-overview-heading,
+.hms-overview-panel-heading,
+.hms-overview-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hms-overview-heading { flex-wrap: wrap; }
+
+.hms-overview-heading h1 {
+  margin: 0 0 6px;
+  color: #482e24;
+  font: 700 32px/1.15 "Tinos", "Times New Roman", Georgia, serif;
+  letter-spacing: -.3px;
+}
+
+.hms-overview-heading p {
+  margin: 0;
+  color: #73675e;
+  font-size: 13.5px;
+}
+
+.hms-overview-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid #ede8de;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 4px #482e240a;
+  color: #482e24;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hms-overview-date:disabled { cursor: wait; }
+.hms-overview-date svg { color: #95785c; }
+
+.hms-overview-date-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ac9d8f;
+}
+
+.hms-overview-kpis,
+.hms-overview-panels {
+  display: grid;
+}
+
+.hms-overview-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 18px;
+}
+
+.hms-overview-panels {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 20px;
+}
+
+.hms-overview-kpi-card,
+.hms-overview-panel {
+  min-width: 0;
+  border: 1px solid #ede8de;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 6px #482e2408;
+}
+
+.hms-overview-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 24px;
+}
+
+.hms-overview-panel-heading { margin-bottom: 16px; }
+
+.hms-overview-content .hms-overview-panel-heading h2 {
+  margin: 0;
+  color: #482e24;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hms-overview-kpi-link {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 115px;
+  padding: 20px 22px;
+  color: #73675e;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.hms-overview-kpi-card .hms-kpi-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  color: #95785c;
+  background: #f7f1e7;
+}
+
+.hms-overview-kpi-value,
+.hms-overview-donut-center strong {
+  color: #482e24;
+  font-family: "Tinos", "Times New Roman", Georgia, serif;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hms-overview-kpi-value {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hms-overview-kpi-value small {
+  margin-left: 6px;
+  color: #8c7a6b;
+  font: 700 12px sans-serif;
+}
+
+.hms-overview-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  color: #8c7a6b;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.hms-overview-link:hover { text-decoration: underline; }
+
+.hms-overview-unit {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f5efe6;
+  color: #775e49;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .4px;
+  text-decoration: none;
+}
+
+.hms-overview-revenue-plot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 190px;
+}
+
+.hms-overview-line-chart {
+  display: block;
+  width: 100%;
+  max-height: 190px;
+}
+
+.hms-overview-bookings {
+  width: 100%;
+  min-width: 350px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12.5px;
+}
+
+.hms-overview-summary-table { min-width: 0; }
+
+.hms-overview-bookings th,
+.hms-overview-bookings td {
+  padding: 11px 12px;
+  border-bottom: 1px solid #f6f2ec;
+}
+
+.hms-overview-bookings th {
+  background: #eee7da;
+  color: #6d5b52;
+  font-size: 10.5px;
+  letter-spacing: .28px;
+  text-transform: uppercase;
+}
+
+.hms-overview-bookings td:first-child { font-weight: 600; }
+.hms-overview-bookings td:last-child,
+.hms-overview-bookings th:last-child { text-align: right; }
+
+.hms-overview-room-chart {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px 24px;
+  padding: 10px 0;
+}
+
+.hms-overview-donut {
+  position: relative;
+  width: 160px;
+  max-width: 100%;
+}
+
+.hms-overview-donut svg { display: block; }
+
+.hms-overview-donut-center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.hms-overview-donut-center strong { font-size: 26px; }
+
+.hms-overview-donut-center small {
+  margin-top: 3px;
+  color: #8c7a6b;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+}
+
+.hms-overview-room-legend {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  color: #73675e;
+  font-size: 13px;
+  list-style: none;
+}
+
+.hms-overview-room-legend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.hms-overview-room-legend li:hover { background: #f5efe6; }
+.hms-overview-room-legend b { color: #482e24; }
+
+.hms-overview-legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.hms-overview-schedule {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.hms-overview-schedule li,
+.hms-overview-schedule-summary > div {
+  display: grid;
+  grid-template-columns: 45px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 16px;
+  border: 1px solid #f3eee4;
+  border-radius: 10px;
+  background: #faf7f2;
+  color: #482e24;
+  font-size: 13px;
+}
+
+.hms-overview-schedule-summary > div { grid-template-columns: 1fr auto; }
+.hms-overview-schedule-summary dd { margin: 0; font-weight: 700; }
+.hms-overview-schedule-time { font-weight: 700; }
+.hms-overview-schedule-name { overflow-wrap: anywhere; }
+
+.hms-overview-schedule-action {
+  padding: 6px 16px;
+  border-radius: 8px;
+  background: #482e24;
+  color: #f8f5ec;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.hms-overview-schedule-action.is-departure {
+  background: #ede4d6;
+  color: #482e24;
+}
+
+@media (max-width: 600px) {
+  .hms-overview-panel { padding: 16px; }
+  .hms-overview-schedule li {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 8px;
+  }
+  .hms-overview-schedule-action { padding: 6px 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hms-overview-content .hms-fade-up,
+  .hms-overview-content .hms-fade-in,
+  .hms-overview-content .hms-row-animate,
+  .hms-overview-content .hms-dot-pop,
+  .hms-overview-content .hms-line-draw {
+    animation: none;
+  }
+
+  .hms-overview-content .hms-line-draw { stroke-dashoffset: 0; }
+  .hms-overview-content .hms-overview-section-card,
+  .hms-overview-content .hms-overview-kpi-card,
+  .hms-overview-content .hms-kpi-icon { transition: none; transform: none; }
+}

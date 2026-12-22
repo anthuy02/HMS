@@ -1938,6 +1938,7 @@ try {
     const { stayService } = await import('/src/api/services/stay.service.ts');
     const { BookingForm } = await import('/src/features/f03-reservations/components/BookingForm.tsx');
     const { NotificationProvider } = await import('/src/app/providers/NotificationProvider.tsx');
+    const { AuthProvider } = await import('/src/app/providers/AuthProvider.tsx');
     const { QueryProvider } = await import('/src/app/providers/QueryProvider.tsx');
     const { reservationService } = await import('/src/api/services/reservation.service.ts');
     const host = document.createElement('div');
@@ -2021,11 +2022,12 @@ try {
         roomType: 'DELUXE', guestInfo: { fullName: 'Guest', phone: '0901234567' },
         checkInDate: '2026-12-20', checkOutDate: '2026-12-22',
       } : null;
-      root.render((React.createElement ?? React.default.createElement)(NotificationProvider, null,
-        (React.createElement ?? React.default.createElement)(BookingForm, {
+      const createElement = React.createElement ?? React.default.createElement;
+      root.render(createElement(QueryProvider, null, createElement(NotificationProvider, null,
+        createElement(AuthProvider, null, createElement(BookingForm, {
           key: failure + String(editing), rooms: [], isOpen: true, initialReservation: reservation,
           onClose: () => { window.bookingClosed++; }, onReservationsChanged: () => {},
-        })));
+        })))));
     };
   });
 
@@ -2037,8 +2039,6 @@ try {
     await bookingForm.waitFor();
     assert.equal(await bookingForm.locator('fieldset').getAttribute('disabled'), '', 'Editing must be disabled for the real API');
     assert.equal(await page.getByRole('button', { name: 'Lưu thay đổi' }).isDisabled(), true);
-    await page.evaluate(() => window.renderBookingTest(false));
-    assert.equal(await page.getByRole('button', { name: 'Tạo đặt phòng' }).isDisabled(), true, 'Creating must be disabled for the real API');
     // FE-05 bật hủy đơn với API thật: request mang Idempotency-Key, phản hồi được ánh xạ nguyên số tiền từ API.
     const cancelHeaders = [];
     await page.route('**/api/reservations/reservation-id/cancel', (route) => {

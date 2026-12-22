@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { renderQueryState } from '../../../components/common/queryState';
@@ -7,7 +7,9 @@ import { reservationService } from '../../../api/services/reservation.service';
 import { LuxurySelect, LuxuryInput, QuantityStepper } from '../../../components/common/FormControls';
 import { Button } from '../../../components/common/Button';
 import { ModalSection } from '../../../components/common/Modal';
+import { PageHeader } from '../../../components/common/PageHeader';
 import { useNotification } from '../../../app/providers/NotificationProvider';
+import { formatCurrencyVND } from '../../../utils/formatters';
 
 export const RoomServiceOrderPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -25,6 +27,7 @@ export const RoomServiceOrderPage: React.FC = () => {
   const [damageNote, setDamageNote] = useState('');
 
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   const catalogQuery = useQuery({
     queryKey: serviceCatalogQueryKey,
@@ -48,7 +51,8 @@ export const RoomServiceOrderPage: React.FC = () => {
 
   const handleOrderCatalog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedStay || !selectedItem) return;
+    if (submittingRef.current || !selectedStay || !selectedItem) return;
+    submittingRef.current = true;
     setLoading(true);
     try {
       await serviceHkService.orderService(selectedStay, selectedItem.code, quantity);
@@ -67,19 +71,21 @@ export const RoomServiceOrderPage: React.FC = () => {
       void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       notify({ title: 'Lỗi khi gọi dịch vụ', message: err.message || 'Không thể thêm dịch vụ.', type: 'error' });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleRecordDamage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedStay) return;
+    if (submittingRef.current || !selectedStay || !damageNote.trim()) return;
+    submittingRef.current = true;
     setLoading(true);
     try {
-      await serviceHkService.recordDamage(selectedStay, damageAmount, damageNote);
+      await serviceHkService.recordDamage(selectedStay, damageAmount, damageNote.trim());
       notify({
         title: 'Đã gửi thông tin bồi thường',
-        message: `Phòng ${selectedStay.roomNumber} • ${damageAmount.toLocaleString('vi-VN')}đ.`,
+        message: `Phòng ${selectedStay.roomNumber} • ${formatCurrencyVND(damageAmount)}.`,
         type: 'warning',
         addToCenter: true,
       });
@@ -92,40 +98,23 @@ export const RoomServiceOrderPage: React.FC = () => {
       void queryClient.invalidateQueries({ queryKey: ['reservations'] });
       notify({ title: 'Lỗi ghi nhận hư hao', message: err.message || 'Không thể ghi nhận hư hao.', type: 'error' });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const queryState = renderQueryState(catalogQuery, staysQuery);
-  if (queryState) return queryState;
+  const header = (
+    <PageHeader
+      title="Gọi Dịch vụ Phòng & Báo hỏng Hư hại"
+      subtitle="Ghi nhận dịch vụ minibar, giặt ủi và bồi thường hư hại tài sản phòng đang lưu trú."
+    />
+  );
+  if (queryState) return <>{header}{queryState}</>;
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      <div style={{ marginBottom: '22px' }}>
-        <h1
-          style={{
-            fontFamily: '"Tinos", "Times New Roman", Georgia, serif',
-            fontSize: '32px',
-            fontWeight: 700,
-            color: '#482e24',
-            lineHeight: 1.15,
-            margin: '0 0 6px 0',
-            letterSpacing: '-0.3px',
-          }}
-        >
-          Gọi Dịch vụ Phòng &amp; Báo hỏng Hư hại
-        </h1>
-        <p
-          style={{
-            fontFamily: '"Inter", "Nimbus Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-            fontSize: '13.5px',
-            color: '#73675e',
-            margin: 0,
-          }}
-        >
-          Ghi nhận dịch vụ minibar, giặt ủi và bồi thường hư hại tài sản phòng đang lưu trú.
-        </p>
-      </div>
+      {header}
 
       {/* Tabs synchronized with Royal Luxury palette */}
       <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap' }}>
@@ -191,16 +180,18 @@ export const RoomServiceOrderPage: React.FC = () => {
                 disabled={!stays.length}
               />
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px', alignItems: 'end' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'end' }}>
                 <LuxurySelect
                   label="Mặt hàng dịch vụ trong danh mục"
                   requiredMark
                   required
                   value={selectedItem?.code ?? ''}
+                  disabled={!catalog.length}
+                  containerStyle={{ flex: '1 1 160px', minWidth: 0 }}
                   onChange={(e) => setSelectedServiceCode(e.target.value)}
                   options={catalog.map((item) => ({
                     value: item.code,
-                    label: `${item.code} - ${item.name} - ${item.unitPrice.toLocaleString('vi-VN')} ₫`,
+                    label: `${item.code} - ${item.name} - ${formatCurrencyVND(item.unitPrice)}`,
                   }))}
                 />
                 <QuantityStepper label="Số lượng" requiredMark value={quantity} min={1} max={99} onChange={setQuantity} />
@@ -208,6 +199,7 @@ export const RoomServiceOrderPage: React.FC = () => {
             </div>
           </ModalSection>
 
+          {!catalog.length && <p role="status">Chưa có dịch vụ đang phục vụ.</p>}
           <Button type="submit" variant="primary" fullWidth isLoading={loading} disabled={!selectedStay || !selectedItem}>
             {loading ? 'Đang gửi...' : 'Thêm vào Hóa đơn Phòng'}
           </Button>
@@ -252,10 +244,11 @@ export const RoomServiceOrderPage: React.FC = () => {
               />
 
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '5px' }}>
+                <label htmlFor="room-service-damage-note" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '5px' }}>
                   Ghi chú giải trình <span style={{ color: '#ba1a1a' }}>*</span>
                 </label>
                 <textarea
+                  id="room-service-damage-note"
                   required
                   maxLength={200}
                   rows={3}

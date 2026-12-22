@@ -7,6 +7,11 @@ export type PeriodPreset = 'TODAY' | 'WEEK' | 'MONTH';
 const asUTC = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const asISO = (date: Date) => date.toISOString().slice(0, 10);
 
+export function getRecentDates(today: string): string[] {
+  const end = asUTC(today).getTime();
+  return Array.from({ length: 7 }, (_, index) => asISO(new Date(end - (6 - index) * DAY_MS)));
+}
+
 export function getPresetPeriods(today: string): Record<PeriodPreset, ReportPeriod> {
   const monday = asUTC(today);
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);

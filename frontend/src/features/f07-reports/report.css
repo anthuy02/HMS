@@ -107,3 +107,18 @@
 }
 
 .hms-report-daily { min-width: 0; margin-bottom: 20px; }
+
+.hms-report-room-status { animation-delay: 210ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hms-executive-report .hms-fade-up,
+  .hms-executive-report .hms-row-animate,
+  .hms-executive-report .hms-bar-grow {
+    animation: none;
+  }
+
+  .hms-executive-report .hms-card-interactive {
+    transform: none;
+    transition: none;
+  }
+}

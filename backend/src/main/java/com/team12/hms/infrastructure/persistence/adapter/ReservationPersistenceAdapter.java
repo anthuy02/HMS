@@ -9,9 +9,7 @@ import com.team12.hms.infrastructure.persistence.repository.RoomTypeRepository;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -150,7 +148,8 @@ public class ReservationPersistenceAdapter implements ReservationPort {
         e.setCheckOutDate(d.getCheckOutDate());
         if (HOURLY.equals(d.getBookingType())) {
             e.setHourlyStartTime(d.getCheckInTime());
-            e.setHourlyDurationHours(hours(d.getCheckInTime(), d.getCheckOutTime()));
+            Integer duration = d.getHourlyDurationHours();
+            e.setHourlyDurationHours(duration == null ? null : duration.shortValue());
         } else {
             e.setHourlyStartTime(null);
             e.setHourlyDurationHours(null);
@@ -166,11 +165,4 @@ public class ReservationPersistenceAdapter implements ReservationPort {
         return e;
     }
 
-    /** Số giờ HOURLY từ giờ bắt đầu đến giờ kết thúc; 00:00 nghĩa là 24:00 (BR-04). */
-    private static Short hours(LocalTime start, LocalTime end) {
-        if (start == null || end == null) return null;
-        long minutes = Duration.between(start, end).toMinutes();
-        if (minutes <= 0) minutes += 24 * 60;
-        return (short) (minutes / 60);
-    }
 }

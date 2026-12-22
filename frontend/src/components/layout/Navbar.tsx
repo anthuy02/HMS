@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Bell, CheckCheck, Trash2, Settings, LogOut, ChevronDown, Crown } from 'lucide-react';
+import { Settings, LogOut, ChevronDown, Crown } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
-import { useNotification, NotificationType } from '../../app/providers/NotificationProvider';
+import { useNotification } from '../../app/providers/NotificationProvider';
 import { Role } from '../../types/rbac.types';
 import { LuxurySelect } from '../common/FormControls';
 import { useMockApi } from '../../api/config';
@@ -23,36 +23,18 @@ function getInitials(fullName?: string, role?: Role): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-function getNotifAccent(type: NotificationType): { border: string; badgeBg: string; dot: string } {
-  switch (type) {
-    case 'warning':
-      return { border: '#d97706', badgeBg: '#fef3c7', dot: '#d97706' };
-    case 'error':
-      return { border: '#ba1a1a', badgeBg: '#fee2e2', dot: '#ba1a1a' };
-    case 'success':
-      return { border: '#15803d', badgeBg: '#dcfce7', dot: '#16a34a' };
-    default:
-      return { border: '#95785c', badgeBg: '#f1ebe1', dot: '#95785c' };
-  }
-}
-
 export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user, role, logout, switchRole } = useAuth();
-  const { notifications, unreadCount, markAsRead, markAllAsRead, clearRead, notify } = useNotification();
+  const { notify } = useNotification();
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
-      }
-      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
-        setNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -103,239 +85,12 @@ export const Navbar: React.FC<{ menuButton?: React.ReactNode }> = ({ menuButton 
         </div>
       )}
       <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-        {!isHousekeeper && <div style={{ position: 'relative' }} ref={notifRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setNotifOpen(!notifOpen);
-              setDropdownOpen(false);
-            }}
-            aria-label="Thông báo hệ thống"
-            style={{
-              position: 'relative',
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              border: notifOpen ? '1px solid #dfd2be' : '1px solid transparent',
-              backgroundColor: notifOpen ? '#ffffff' : 'transparent',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              color: '#301910',
-              transition: 'all 0.15s ease',
-            }}
-            onMouseEnter={(e) => {
-              if (!notifOpen) e.currentTarget.style.backgroundColor = 'rgba(72, 46, 36, 0.06)';
-            }}
-            onMouseLeave={(e) => {
-              if (!notifOpen) e.currentTarget.style.backgroundColor = 'transparent';
-            }}
-          >
-            <Bell size={19} strokeWidth={1.9} />
-            {unreadCount > 0 && (
-              <span
-                style={{
-                  position: 'absolute',
-                  top: '4px',
-                  right: '4px',
-                  minWidth: '17px',
-                  height: '17px',
-                  padding: '0 4px',
-                  borderRadius: '99px',
-                  backgroundColor: '#ba1a1a',
-                  color: '#ffffff',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: '1.5px solid #f8f5ec',
-                  boxShadow: '0 2px 4px rgba(186, 26, 26, 0.25)',
-                }}
-              >
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </span>
-            )}
-          </button>
-
-          {/* Notification Center Dropdown */}
-          {notifOpen && (
-            <div
-              className="hms-fade-in"
-              style={{
-                position: 'absolute',
-                right: 0,
-                top: '48px',
-                width: 'min(360px, calc(100vw - 32px))',
-                backgroundColor: '#fdfbf7',
-                border: '1px solid #e5ded3',
-                borderRadius: '14px',
-                boxShadow: '0 18px 40px rgba(48, 25, 16, 0.16)',
-                overflow: 'hidden',
-                zIndex: 120,
-              }}
-            >
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderBottom: '1px solid #ede5d8',
-                  backgroundColor: '#f7f2e9',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontFamily: '"Tinos", "Times New Roman", Georgia, serif', fontWeight: 700, fontSize: '15px', color: '#362118' }}>
-                    Thông báo
-                  </span>
-                  {unreadCount > 0 && (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#ba1a1a',
-                        backgroundColor: '#fee2e2',
-                        padding: '2px 8px',
-                        borderRadius: '99px',
-                      }}
-                    >
-                      {unreadCount} mới
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={markAllAsRead}
-                      title="Đánh dấu tất cả đã đọc"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        border: '1px solid #e3d8c7',
-                        backgroundColor: '#ffffff',
-                        color: '#482e24',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <CheckCheck size={12} />
-                      Đọc tất cả
-                    </button>
-                  )}
-                  {notifications.some((n) => n.read) && (
-                    <button
-                      type="button"
-                      onClick={clearRead}
-                      title="Xóa thông báo đã đọc"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        padding: '4px 6px',
-                        borderRadius: '6px',
-                        border: '1px solid #e3d8c7',
-                        backgroundColor: '#ffffff',
-                        color: '#8c7a6b',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ maxHeight: '320px', overflowY: 'auto', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {notifications.length === 0 ? (
-                  <div style={{ padding: '28px 16px', textAlign: 'center', color: '#8c7a6b', fontSize: '13px' }}>
-                    Không có thông báo nào. Mọi hoạt động đều ổn định.
-                  </div>
-                ) : (
-                  notifications.map((item) => {
-                    const accent = getNotifAccent(item.type);
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => {
-                          markAsRead(item.id);
-                          if (item.link) {
-                            setNotifOpen(false);
-                            navigate(item.link);
-                          }
-                        }}
-                        style={{
-                          padding: '10px 12px',
-                          backgroundColor: item.read ? '#ffffff' : '#faf5ec',
-                          borderRadius: '10px',
-                          border: `1px solid ${item.read ? '#ede5d8' : '#dfd2be'}`,
-                          borderLeft: `4px solid ${accent.border}`,
-                          cursor: item.link ? 'pointer' : 'default',
-                          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateX(2px)';
-                          e.currentTarget.style.boxShadow = '0 4px 12px rgba(72,46,36,0.06)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'none';
-                          e.currentTarget.style.boxShadow = 'none';
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {!item.read && (
-                              <span
-                                style={{
-                                  width: '7px',
-                                  height: '7px',
-                                  borderRadius: '50%',
-                                  backgroundColor: accent.dot,
-                                  flexShrink: 0,
-                                }}
-                              />
-                            )}
-                            <span style={{ fontWeight: item.read ? 600 : 700, fontSize: '12.5px', color: '#362118' }}>
-                              {item.title}
-                            </span>
-                          </div>
-                          <span style={{ fontSize: '10.5px', color: '#9c8f83', flexShrink: 0 }}>{item.timeLabel}</span>
-                        </div>
-                        <div style={{ fontSize: '12px', color: '#6d5b52', marginTop: '4px', lineHeight: 1.45 }}>
-                          {item.description}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-        </div>}
-
-        {/* Vertical Divider */}
-        {!isHousekeeper && <div
-          style={{
-            width: '1px',
-            height: '26px',
-            backgroundColor: '#ddd5c7',
-            margin: '0 14px',
-          }}
-        />}
-
         {/* Redesigned User Avatar & Profile Trigger */}
         <div style={{ position: 'relative' }} ref={dropdownRef}>
           <button
             type="button"
             onClick={() => {
               setDropdownOpen(!dropdownOpen);
-              setNotifOpen(false);
             }}
             style={{
               display: 'flex',

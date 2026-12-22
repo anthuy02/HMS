@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -101,13 +102,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DomainException.class)
     public ResponseEntity<Map<String, Object>> handleDomainException(DomainException ex) {
         HttpStatus status = HttpStatus.valueOf(ex.getErrorCode().getHttpStatus());
-        return ResponseEntity.status(status).body(Map.of(
+        Map<String, Object> body = new LinkedHashMap<>(Map.of(
                 "status", status.value(),
                 "error", status.getReasonPhrase(),
                 "code", ex.getErrorCode().name(),
                 "message", ex.getMessage(),
                 "timestamp", Instant.now().toString()
         ));
+        if (ex instanceof com.hms.domain.exception.RoomNotAvailableException unavailable
+                && unavailable.isNoDepositAttempted()) {
+            body.put("noDepositAttempted", true);
+        }
+        return ResponseEntity.status(status).body(body);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

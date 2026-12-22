@@ -1,5 +1,5 @@
 import { useMockApi } from '../../../api/config';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { renderQueryState } from '../../../components/common/queryState';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -86,6 +86,7 @@ export const FrontDeskOperationPage: React.FC = () => {
   const [damageAmount, setDamageAmount] = useState(200000);
   const [damageNote, setDamageNote] = useState('');
   const [serviceSubmitting, setServiceSubmitting] = useState(false);
+  const serviceSubmittingRef = useRef(false);
 
   // TanStack Queries
   const reservationsQuery = useQuery({
@@ -161,7 +162,8 @@ export const FrontDeskOperationPage: React.FC = () => {
 
   const handleQuickServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serviceTargetRow) return;
+    if (!serviceTargetRow || serviceSubmittingRef.current) return;
+    serviceSubmittingRef.current = true;
     setServiceSubmitting(true);
     try {
       if (serviceMode === 'CATALOG') {
@@ -190,6 +192,7 @@ export const FrontDeskOperationPage: React.FC = () => {
     } catch (err: any) {
       notify({ title: 'Không thể ghi nhận', message: err?.message || 'Vui lòng kiểm tra trạng thái phòng OCCUPIED.', type: 'error' });
     } finally {
+      serviceSubmittingRef.current = false;
       setServiceSubmitting(false);
     }
   };
@@ -813,7 +816,7 @@ export const FrontDeskOperationPage: React.FC = () => {
       {/* Quick Add Service & Damage Modal */}
       <Modal
         isOpen={Boolean(serviceTargetRow)}
-        onClose={() => setServiceTargetRow(null)}
+        onClose={() => { if (!serviceSubmittingRef.current) setServiceTargetRow(null); }}
         title={`Thêm Dịch vụ • Phòng ${serviceTargetRow?.roomNumber || ''}`}
         subtitle={`Khách hàng: ${serviceTargetRow?.customerName || ''} • ${serviceTargetRow?.reservationCode || ''}`}
         badge="BR-34 • BR-36"
@@ -824,6 +827,7 @@ export const FrontDeskOperationPage: React.FC = () => {
               type="button"
               variant="ghost"
               size="sm"
+              disabled={serviceSubmitting}
               icon={<ExternalLink size={14} />}
               onClick={() => {
                 setServiceTargetRow(null);
@@ -833,7 +837,7 @@ export const FrontDeskOperationPage: React.FC = () => {
               Mở trang Dịch vụ
             </Button>
             <div style={{ flex: 1 }} />
-            <Button type="button" variant="outline" onClick={() => setServiceTargetRow(null)}>
+            <Button type="button" variant="outline" disabled={serviceSubmitting} onClick={() => setServiceTargetRow(null)}>
               Hủy
             </Button>
             <Button type="submit" form="fd-quick-service-form" variant="primary" isLoading={serviceSubmitting} disabled={serviceMode === 'CATALOG' && !catalogItems.length}>

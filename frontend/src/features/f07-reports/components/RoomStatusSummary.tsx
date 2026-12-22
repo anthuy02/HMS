@@ -10,11 +10,11 @@ const roomStates = [
   ['outOfService', 'OUT_OF_SERVICE'],
 ] satisfies [keyof RoomStatusReport, RoomStatus][];
 
-export function RoomStatusSummary({ rooms }: { rooms: RoomStatusReport }) {
+export function RoomStatusSummary({ rooms, className = '' }: { rooms: RoomStatusReport; className?: string }) {
   const occupancy = rooms.total > 0 ? rooms.occupied / rooms.total : 0;
 
   return (
-    <section className="hms-report-panel hms-fade-up" aria-labelledby="room-status-heading">
+    <section className={`hms-report-panel hms-fade-up ${className}`} aria-labelledby="room-status-heading">
       <h2 id="room-status-heading">Tình trạng phòng hiện tại</h2>
       <dl className="hms-report-list">
         {roomStates.map(([field, status]) => (

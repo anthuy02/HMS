@@ -611,7 +611,16 @@ paths:
       summary: Tra cứu và lọc danh sách đơn đặt phòng [F03 - BR-66]
       responses:
         '200':
-          description: Danh sách đơn đặt
+          description: Danh sách đơn đặt. Đơn theo giờ có hourlyStartTime và hourlyDurationHours.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    hourlyStartTime: { type: string, nullable: true, example: '09:30' }
+                    hourlyDurationHours: { type: integer, nullable: true, minimum: 1, maximum: 10 }
     post:
       summary: Tạo đơn đặt phòng NIGHTLY / HOURLY kèm thu cọc [F03 - BR-03, BR-04, BR-20]
       description: >
@@ -641,6 +650,16 @@ paths:
           description: Vai trò không được tạo đơn; chỉ RECEPTIONIST và MANAGER (FORBIDDEN_ACTION)
         '409':
           description: Hết phòng thuộc loại trong khoảng thời gian yêu cầu, hoặc tranh chấp khóa (ROOM_NOT_AVAILABLE, CONCURRENT_CONFLICT) (BR-60, BR-64), hoặc cùng Idempotency-Key đang được xử lý
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - type: object
+                    properties:
+                      noDepositAttempted:
+                        type: boolean
+                        description: Chỉ trả true khi hết phòng và khóa này chưa từng đến bước thu cọc. Nếu vắng trường này, lần gửi trước vẫn có thể đã thu cọc (OPEN-47).
         '422':
           description: Thông tin khách, ngày giờ, sức chứa hoặc voucher không hợp lệ; hoặc cùng Idempotency-Key nhưng khác nội dung (BR-09, BR-62, BR-90)
         '502':
