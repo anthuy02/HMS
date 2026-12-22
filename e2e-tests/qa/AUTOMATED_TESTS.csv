@@ -2,6 +2,7 @@ br_id,muc,file,test
 BR-01,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/ReservationTest.java,getOccupancyInterval_andOverlaps
 BR-02,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calcRoomCharge_nightlyBoundaries
 BR-02,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts02_br03_to_br07_and_br62_stayDateAndTimeBoundaries
+BR-02,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts04_br02_01_invoiceRoomChargeForOneAndThirtyNights
 BR-03,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/StayValidatorTest.java,validateNightly_stayNightsBoundaries
 BR-03,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts02_br03_to_br07_and_br62_stayDateAndTimeBoundaries
 BR-04,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/BillingServiceTest.java,calcHourlyCharge_allTenHours
@@ -324,6 +325,7 @@ BR-102,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/RoomT
 BR-102,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/RoomApiIntegrationTest.java,ts05_br101_03_duplicateRoomTypeNameCaseAndWhitespace
 BR-103,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/CapacityValidatorTest.java,canReduceCapacity_boundaries
 BR-103,Ứng dụng,backend/src/test/java/com/team12/hms/domain/RoomTypeDomainTest.java,testValidRoomType
+BR-103,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts04_br103_02_invoiceKeepsOldRateAfterPriceChange
 BR-103,Ứng dụng,backend/src/test/java/com/team12/hms/web/controller/RoomApiIntegrationTest.java,ts05_br102_03_changeRoomTypeRules
 BR-104,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/RoomTest.java,transitionToOutOfService_maintenanceReasonBoundaries
 BR-104,Ứng dụng,backend/src/test/java/com/team12/hms/domain/RoomDomainTest.java,testInvalidMaintenanceReason

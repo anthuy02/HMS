@@ -7,6 +7,8 @@ on:
       - 'backend/**'
       - 'tools/**'
       - 'db/**'
+      - 'e2e-tests/qa/**'
+      - 'docs/Test_Plan_HMS.md'
       - '.github/workflows/backend-ci.yml'
   pull_request:
     paths:
@@ -14,9 +16,22 @@ on:
       - 'backend/**'
       - 'tools/**'
       - 'db/**'
+      - 'e2e-tests/qa/**'
+      - 'docs/Test_Plan_HMS.md'
       - '.github/workflows/backend-ci.yml'
 
 jobs:
+  # RTM, oracle tiền và QA02_RESULTS.csv nhất quán với nhau và với source test (chưa nói gì về kết quả chạy).
+  qa-consistency:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check RTM, money oracles and QA-02 results
+        run: python3 e2e-tests/qa/qa01.py
+
   # Kiểm tra riêng domain thuần trước khi phát hành thay đổi của Spring app.
   hms-domain-verify:
     runs-on: ubuntu-latest
@@ -63,6 +78,12 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python3 tools/br_coverage.py
 
+      - name: Upload Surefire Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-hms-domain
+          path: backend/hms-domain/target/surefire-reports
+          if-no-files-found: error
 
   backend-verify-and-test:
     runs-on: ubuntu-latest
@@ -114,6 +135,13 @@ jobs:
 
       - name: Run Integration Tests with Testcontainers (PostgreSQL 17)
         run: mvn verify -B
+
+      - name: Upload Surefire Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-backend
+          path: backend/target/surefire-reports
+          if-no-files-found: error
 
       - name: Check Business Rules (BR-01 -> BR-124) Coverage
         working-directory: .
@@ -173,3 +201,20 @@ jobs:
           path: |
             backend/target/site/jacoco
             backend/target/surefire-reports
+
+  # Dòng Đạt trong QA02_RESULTS.csv phải có test đã chạy và đạt ở chính lần CI này, ca tranh chấp đủ 100 vòng.
+  qa02-evidence:
+    needs: [hms-domain-verify, backend-verify-and-test, qa02-concurrency-100]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Surefire Reports
+        uses: actions/download-artifact@v4
+        with:
+          path: surefire
+
+      - name: Check QA-02 results against Surefire reports
+        run: python3 e2e-tests/qa/qa01.py --surefire surefire/surefire-hms-domain surefire/surefire-backend surefire/qa02-concurrency-100-reports

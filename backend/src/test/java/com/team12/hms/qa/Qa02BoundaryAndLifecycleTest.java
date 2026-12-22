@@ -455,6 +455,85 @@ class Qa02BoundaryAndLifecycleTest extends Qa02IntegrationBase {
         DbInvariants.assertNone(jdbc, "BR-11/54/111/120");
     }
 
+    @Test
+    @DisplayName("TS04-BR02-01 (BR-02): roomCharge trên hóa đơn của kỳ 1 đêm = 600.000 và 30 đêm = 18.000.000")
+    void ts04_br02_01_invoiceRoomChargeForOneAndThirtyNights() throws Exception {
+        // 05/10 đến 04/11/2026 không có đêm lễ; vào 14:00, trả 12:00 nên không có phụ thu.
+        LocalDate d = LocalDate.of(2026, 10, 5);
+        UUID rt = createRoomTypeSql("BR02", 600000, 2);
+        UUID firstRoom = createRoomSql(rt, "AVAILABLE");
+        UUID secondRoom = createRoomSql(rt, "AVAILABLE");
+
+        // 1 đêm: 600.000 + phí 30.000 = 630.000; VAT 63.000; tổng 693.000; cọc 180.000 -> thu 513.000
+        JsonNode oneNight = stayAndGetInvoice(bookNightly(rt, d, 1), firstRoom, d, 1, 513_000L);
+        assertThat(oneNight.get("roomCharge").asLong()).isEqualTo(600_000L);
+        assertThat(oneNight.get("totalAmount").asLong()).isEqualTo(693_000L);
+
+        // 30 đêm: 18.000.000 + phí 900.000 = 18.900.000; VAT 1.890.000; tổng 20.790.000; cọc 5.400.000 -> thu 15.390.000
+        JsonNode thirtyNights = stayAndGetInvoice(bookNightly(rt, d, 30), secondRoom, d, 30, 15_390_000L);
+        assertThat(thirtyNights.get("roomCharge").asLong()).isEqualTo(18_000_000L);
+        assertThat(thirtyNights.get("totalAmount").asLong()).isEqualTo(20_790_000L);
+
+        DbInvariants.assertNone(jdbc, "TS04-BR02-01");
+    }
+
+    @Test
+    @DisplayName("TS04-BR103-02 (BR-103): Đổi giá 600.000 -> 700.000, hóa đơn đơn cũ 1.200.000, đơn mới 1.400.000")
+    void ts04_br103_02_invoiceKeepsOldRateAfterPriceChange() throws Exception {
+        LocalDate d = LocalDate.of(2026, 10, 5);
+        UUID rt = createRoomTypeSql("BR103", 600000, 2);
+        UUID oldRoom = createRoomSql(rt, "AVAILABLE");
+        UUID newRoom = createRoomSql(rt, "AVAILABLE");
+        UUID oldReservation = bookNightly(rt, d, 2);
+
+        String name = jdbc.queryForObject("SELECT room_type_name FROM room_types WHERE room_type_id = ?", String.class, rt);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/room-types/{id}", rt)
+                        .header("Authorization", login("quanly01"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("name", name, "maxCapacity", 2, "baseNightlyRate", 700000))))
+                .andExpect(status().isOk());
+        UUID newReservation = bookNightly(rt, d, 2);
+
+        // Đơn cũ: 1.200.000 + phí 60.000 = 1.260.000; VAT 126.000; tổng 1.386.000; cọc 360.000 -> thu 1.026.000
+        assertThat(stayAndGetInvoice(oldReservation, oldRoom, d, 2, 1_026_000L).get("roomCharge").asLong())
+                .isEqualTo(1_200_000L);
+        // Đơn mới: 1.400.000 + phí 70.000 = 1.470.000; VAT 147.000; tổng 1.617.000; cọc 420.000 -> thu 1.197.000
+        assertThat(stayAndGetInvoice(newReservation, newRoom, d, 2, 1_197_000L).get("roomCharge").asLong())
+                .isEqualTo(1_400_000L);
+
+        DbInvariants.assertNone(jdbc, "TS04-BR103-02");
+    }
+
+    /** Đặt đơn NIGHTLY lúc 09:00 ngày nhận phòng. */
+    private UUID bookNightly(UUID roomTypeId, LocalDate checkIn, int nights) throws Exception {
+        setClock(checkIn, LocalTime.of(9, 0));
+        MvcResult created = postReservation(login("letan01"), nightly(roomTypeId, checkIn, nights))
+                .andExpect(status().isCreated()).andReturn();
+        return UUID.fromString(json.readTree(created.getResponse().getContentAsByteArray()).get("id").asText());
+    }
+
+    /** Nhận phòng 14:00, trả phòng 12:00 đúng hạn rồi đọc hóa đơn qua GET /invoices/{id}. */
+    private JsonNode stayAndGetInvoice(UUID reservationId, UUID roomId, LocalDate checkIn, int nights, long amountDue) throws Exception {
+        setClock(checkIn, LocalTime.of(14, 0));
+        mvc.perform(post("/reservations/{id}/check-in", reservationId)
+                        .header("Authorization", login("letan01")).header("Idempotency-Key", newKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("roomId", roomId.toString()))))
+                .andExpect(status().isOk());
+
+        setClock(checkIn.plusDays(nights), LocalTime.of(12, 0));
+        String clerk = login("letan01");
+        MvcResult checkedOut = mvc.perform(post("/reservations/{id}/check-out", reservationId)
+                        .header("Authorization", clerk).header("Idempotency-Key", newKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("paymentAmount", amountDue))))
+                .andExpect(status().isOk()).andReturn();
+        String invoiceId = json.readTree(checkedOut.getResponse().getContentAsByteArray()).get("invoiceId").asText();
+        MvcResult invoice = mvc.perform(get("/invoices/{id}", invoiceId).header("Authorization", clerk))
+                .andExpect(status().isOk()).andReturn();
+        return json.readTree(invoice.getResponse().getContentAsByteArray());
+    }
+
     private org.springframework.test.web.servlet.ResultActions postReservation(String token, Map<String, Object> body) throws Exception {
         return mvc.perform(post("/reservations")
                 .header("Authorization", token)

@@ -115,7 +115,19 @@ mvn -pl backend -am verify -Dqa.rounds=100 -Dtest='Qa02*ConcurrencyTest,Qa02Faul
 
 # Kiểm tra tính nhất quán RTM, oracle tiền và QA02_RESULTS.csv
 python e2e-tests/qa/qa01.py
+
+# Đối chiếu dòng Đạt với report Surefire. Lần chạy 100 vòng ghi đè backend/target, nên chép report ra thư mục riêng sau mỗi lần chạy
+python e2e-tests/qa/qa01.py --surefire <report backend> <report hms-domain> <report 100 vòng>
 ```
+
+### `QA02_RESULTS.csv` chứng minh được gì
+
+`QA02_RESULTS.csv` do người lập, nên cột `ket_qua` và `so_vong` tự nó không phải kết quả chạy.
+
+- `qa01.py` không tham số chỉ kiểm CSV khớp RTM và hàm test có trong source. Test bị `@Disabled` vẫn qua bước này.
+- `qa01.py --surefire` yêu cầu mọi test của dòng `Đạt` có trong report và không fail, error hay skip. Dòng ghi 100 vòng phải có test tự in ra ít nhất 100 vòng.
+- Backend CI chạy cả hai: job `qa-consistency` và job `qa02-evidence`. Job sau dùng report của chính lần CI đó.
+- Script không kiểm được test có assert đủ expected của RTM hay không. Phần này vẫn phải rà bằng cột `bang_chung`.
 
 ### Kiểm bất biến DB cuối trên Docker Compose bằng `psql`
 

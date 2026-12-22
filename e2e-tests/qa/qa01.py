@@ -4,15 +4,21 @@ Kiểm bộ QA-01: oracle tiền, RTM và bản đồ test tự động.
 
     python e2e-tests/qa/qa01.py          # chỉ kiểm, mã thoát 1 nếu có lỗi
     python e2e-tests/qa/qa01.py --write  # kiểm rồi sinh lại AUTOMATED_TESTS.csv
+    python e2e-tests/qa/qa01.py --surefire <thư mục>...  # đối chiếu thêm QA02_RESULTS.csv với report Surefire
+
+Không có --surefire thì script chỉ biết hàm test tồn tại trong source, không biết test đã chạy và đạt.
 
 Phép tính tiền ở đây viết từ câu chữ BR v1.2, không gọi và không chép code backend.
 Kết quả tính chỉ dùng để đối chiếu với expected nhập tay trong money_oracles.json.
 """
 
+import argparse
 import csv
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
+from collections import defaultdict
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -314,17 +320,70 @@ def check_qa02_results(errors, rtm_rows):
     return len(rows)
 
 
+ROUNDS_LOG = re.compile(r"\[QA-02\] .+ executing rounds=(\d+)")
+
+
+def read_surefire(errors, folders):
+    """Gom kết quả theo (lớp, hàm): danh sách (trạng thái, số vòng test tự in ra)."""
+    runs = defaultdict(list)
+    for folder in folders:
+        reports = sorted(Path(folder).rglob("TEST-*.xml"))
+        if not reports:
+            errors.append(f"Không có report Surefire trong '{folder}'")
+        for report in reports:
+            for case in ET.parse(report).getroot().iter("testcase"):
+                # Lớp @Nested có dạng Outer$Inner; test tham số có dạng ten(kiểu)[1].
+                cls = case.get("classname").split("$")[0]
+                method = re.match(r"\w*", case.get("name")).group()
+                status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+                rounds = [int(n) for n in ROUNDS_LOG.findall(case.findtext("system-out") or "")]
+                runs[cls, method].append((status, max(rounds, default=0)))
+    return runs
+
+
+def check_qa02_runs(errors, folders):
+    """Mọi test của dòng Đạt phải có trong report, không fail/error/skip, và chạy đủ so_vong nếu là ca nhiều vòng."""
+    runs = read_surefire(errors, folders)
+    checked = 0
+    for row in read_csv(QA / "QA02_RESULTS.csv"):
+        if row["ket_qua"].strip() != "Đạt":
+            continue
+        checked += 1
+        cls = row["file"].strip().split("src/test/java/")[-1].removesuffix(".java").replace("/", ".")
+        rounds = row["so_vong"].strip()
+        required = int(rounds) if rounds.isdigit() else 1
+        for method in filter(None, map(str.strip, row["test"].split(";"))):
+            where = f"{row['tc_id']}: {cls.rsplit('.', 1)[-1]}#{method}"
+            found = runs.get((cls, method), [])
+            bad = sorted({status for status, _ in found} - {"passed"})
+            if not found:
+                errors.append(f"{where} không có trong report Surefire")
+            elif bad:
+                errors.append(f"{where} có kết quả {', '.join(bad)} trong report Surefire")
+            elif required > 1 and max(n for _, n in found) < required:
+                errors.append(f"{where} chạy {max(n for _, n in found)} vòng, CSV ghi {required}")
+    return checked
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Kiểm bộ QA-01/QA-02")
+    parser.add_argument("--write", action="store_true", help="sinh lại AUTOMATED_TESTS.csv")
+    parser.add_argument("--surefire", nargs="+", metavar="DIR", help="thư mục chứa TEST-*.xml của lần chạy cần đối chiếu")
+    args = parser.parse_args()
+
     errors = []
     invoices, boundaries = check_money(errors)
     rows, known = check_rtm(errors)
     qa02_count = check_qa02_results(errors, rows)
+    checked_runs = check_qa02_runs(errors, args.surefire) if args.surefire else None
     tests, unknown = scan_tests(known)
 
     covered = {t[0] for t in tests}
     print(f"Oracle tiền : {invoices} hóa đơn A–E, {boundaries} giá trị biên")
     print(f"RTM         : {len(rows)} ca, {len({row['br_id'] for row in rows})}/{len(known)} BR")
     print(f"QA-02 KQ    : {qa02_count} dòng trong QA02_RESULTS.csv")
+    print("QA-02 chạy  : " + ("chưa đối chiếu, cần --surefire (mới kiểm tên hàm có trong source)" if checked_runs is None
+                              else f"đã đối chiếu {checked_runs} dòng Đạt với report Surefire"))
     print(f"Chờ xác nhận: {sum(bool(row['cho_xac_nhan'].strip()) for row in rows)} ca")
     print(f"Test tự động: {len(covered)}/{len(known)} BR được nhắc trong thân test")
     print("BR chưa có test tự động nào nhắc tới: "
@@ -332,7 +391,7 @@ def main():
     for br, _, path, name in unknown:
         print(f"Cảnh báo: {path} ({name}) nhắc {br}, không có trong BR v1.2")
 
-    if "--write" in sys.argv[1:]:
+    if args.write:
         with (QA / "AUTOMATED_TESTS.csv").open("w", encoding="utf-8", newline="") as f:
             writer = csv.writer(f, lineterminator="\n")
             writer.writerow(("br_id", "muc", "file", "test"))
