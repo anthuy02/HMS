@@ -9,6 +9,7 @@ import com.team12.hms.infrastructure.domainport.JpaCleaningTaskRepositoryAdapter
 import com.team12.hms.infrastructure.domainport.JpaInvoiceRepositoryAdapter;
 import com.team12.hms.infrastructure.domainport.JpaReservationRepositoryAdapter;
 import com.team12.hms.infrastructure.domainport.JpaRoomRepositoryAdapter;
+import com.team12.hms.infrastructure.persistence.adapter.CleaningTaskPersistenceAdapter;
 import com.team12.hms.infrastructure.persistence.adapter.JpaIdempotencyStoreAdapter;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +77,8 @@ public abstract class Qa02IntegrationBase {
     @SpyBean protected JpaInvoiceRepositoryAdapter invoiceAdapter;
     @SpyBean protected JpaCleaningTaskRepositoryAdapter cleaningTaskAdapter;
     @SpyBean protected JpaIdempotencyStoreAdapter idempotencyStoreAdapter;
+    /** Bean CleaningTaskPort mà ServiceHkAppService dùng để đọc và lưu nhiệm vụ dọn. */
+    @SpyBean protected CleaningTaskPersistenceAdapter cleaningTaskPort;
 
     protected final AtomicReference<Instant> currentNow = new AtomicReference<>(DEFAULT_NOW);
     protected final ThreadLocal<Instant> threadClockOverride = new ThreadLocal<>();
@@ -90,7 +93,7 @@ public abstract class Qa02IntegrationBase {
     @BeforeEach
     void qa02BaseSetUp() {
         SHARED_JDBC.set(jdbc);
-        Mockito.reset(reservationAdapter, roomAdapter, invoiceAdapter, cleaningTaskAdapter, idempotencyStoreAdapter);
+        Mockito.reset(reservationAdapter, roomAdapter, invoiceAdapter, cleaningTaskAdapter, idempotencyStoreAdapter, cleaningTaskPort);
         resetClock(DEFAULT_NOW);
         resetGateway();
     }

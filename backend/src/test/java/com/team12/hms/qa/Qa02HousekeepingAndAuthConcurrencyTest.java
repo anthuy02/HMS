@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -18,6 +19,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -33,20 +35,34 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
     private static final LocalDate BASE_DAY = LocalDate.of(2026, 8, 1);
 
     @Test
-    @DisplayName("C13 [TS05-BR114-01 (a)] Hai nhân viên dọn cùng nhận nhiệm vụ PENDING chưa giao -> [200, 409]")
+    @DisplayName("C13 [TS05-BR114-01 (a)] Hai nhân viên dọn cùng đọc nhiệm vụ PENDING chưa giao rồi cùng nhận -> [200, 409], người nhận 200 là người được giao")
     void c13_ts05Br114_01a_concurrentClaimUnassignedTask() throws Exception {
         int rounds = QaRounds.get();
         QaRounds.logForTest("C13 (TS05-BR114-01a)", rounds);
         setClock(BASE_DAY, LocalTime.of(10, 0));
         String hk1 = login("donphong01");
         String hk2 = login("donphong02");
+        UUID hk1Id = userId("donphong01");
+        UUID hk2Id = userId("donphong02");
         UUID clerkId = userId("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 UUID rt = createRoomTypeSql("C13", 600000, 2);
                 UUID room = createRoomSql(rt, "CLEANING");
                 UUID taskId = createPendingTaskSql(rt, room, clerkId);
+
+                // bothLoaded: mỗi request đọc nhiệm vụ PENDING chưa giao rồi chờ request kia cũng đọc xong mới được cập nhật.
+                // Nếu không, request đến sau có thể đọc nhiệm vụ đã giao cho người kia và nhận 403 (BR-113), không còn là ca BR-114.
+                int currentRound = round;
+                CountDownLatch bothLoaded = new CountDownLatch(2);
+                doAnswer(invocation -> {
+                    Object snapshot = invocation.callRealMethod();
+                    bothLoaded.countDown();
+                    assertThat(bothLoaded.await(10, TimeUnit.SECONDS)).as("C13 vòng %d: cả hai request đã đọc nhiệm vụ", currentRound).isTrue();
+                    return snapshot;
+                }).when(cleaningTaskPort).findById(taskId);
 
                 CyclicBarrier barrier = new CyclicBarrier(2);
                 String body = json.writeValueAsString(Map.of("status", "IN_PROGRESS"));
@@ -69,17 +85,49 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
 
                 MvcResult r1 = f1.get(30, TimeUnit.SECONDS);
                 MvcResult r2 = f2.get(30, TimeUnit.SECONDS);
-                assertThat(List.of(r1.getResponse().getStatus(), r2.getResponse().getStatus()))
+                int s1 = r1.getResponse().getStatus();
+                int s2 = r2.getResponse().getStatus();
+                assertThat(List.of(s1, s2))
                         .as("C13 vòng %d: đa tập mã HTTP", round)
                         .containsExactlyInAnyOrder(200, 409);
+                assertThat(bothLoaded.getCount()).as("C13 vòng %d: cả hai request đọc nhiệm vụ trước khi cập nhật", round).isZero();
                 assertThat(jdbc.queryForObject("SELECT status FROM cleaning_tasks WHERE task_id = ?", String.class, taskId))
                         .isEqualTo("IN_PROGRESS");
+                assertThat(jdbc.queryForObject("SELECT assigned_housekeeper_id FROM cleaning_tasks WHERE task_id = ?", UUID.class, taskId))
+                        .as("C13 vòng %d: người được giao là người nhận 200", round)
+                        .isEqualTo(s1 == 200 ? hk1Id : hk2Id);
 
                 DbInvariants.assertNone(jdbc, "C13 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C13 (TS05-BR114-01a)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("C13b [TS05-BR113-02] (BR-113) Nhận nhiệm vụ người khác đã nhận xong -> 403, nhiệm vụ giữ nguyên người được giao")
+    void c13b_ts05Br113_02_claimTaskAlreadyClaimedByOtherReturns403() throws Exception {
+        setClock(BASE_DAY, LocalTime.of(10, 0));
+        UUID hk1Id = userId("donphong01");
+        UUID rt = createRoomTypeSql("C13B", 600000, 2);
+        UUID room = createRoomSql(rt, "CLEANING");
+        UUID taskId = createPendingTaskSql(rt, room, userId("letan01"));
+        String body = json.writeValueAsString(Map.of("status", "IN_PROGRESS"));
+
+        mvc.perform(patch("/cleaning-tasks/{id}/status", taskId).header("Authorization", login("donphong01"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/cleaning-tasks/{id}/status", taskId).header("Authorization", login("donphong02"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+
+        assertThat(jdbc.queryForObject("SELECT assigned_housekeeper_id FROM cleaning_tasks WHERE task_id = ?", UUID.class, taskId))
+                .isEqualTo(hk1Id);
+        assertThat(jdbc.queryForObject("SELECT status FROM cleaning_tasks WHERE task_id = ?", String.class, taskId))
+                .isEqualTo("IN_PROGRESS");
+        DbInvariants.assertNone(jdbc, "C13b");
     }
 
     @Test
@@ -92,6 +140,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
         UUID clerkId = userId("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 UUID rt = createRoomTypeSql("C14", 600000, 2);
                 UUID room = createRoomSql(rt, "CLEANING");
@@ -132,7 +181,9 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                         .isEqualTo(2L);
 
                 DbInvariants.assertNone(jdbc, "C14 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C14 (TS05-BR114-01b)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -149,6 +200,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
         UUID clerkId = userId("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 UUID rt = createRoomTypeSql("C15", 600000, 2);
                 UUID room = createRoomSql(rt, "CLEANING");
@@ -197,7 +249,9 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                         .isTrue();
 
                 DbInvariants.assertNone(jdbc, "C15 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C15 (TS05-BR114-02)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -212,6 +266,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
         setClock(BASE_DAY, LocalTime.of(10, 0));
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 String username = createFreshUserSql("c16", "RECEPTIONIST");
                 CyclicBarrier barrier = new CyclicBarrier(4);
@@ -241,7 +296,9 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                 assertThat(lockedUntil).as("C16 vòng %d: chưa bị khóa", round).isNull();
 
                 DbInvariants.assertNone(jdbc, "C16 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C16 (TS01-BR78-01)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -255,6 +312,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
         setClock(BASE_DAY, LocalTime.of(10, 0));
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 String username = createFreshUserSql("c17", "RECEPTIONIST");
                 jdbc.update("UPDATE users SET failed_login_attempts = 4, locked_until = NULL WHERE username = ?", username);
@@ -298,7 +356,9 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                 }
 
                 DbInvariants.assertNone(jdbc, "C17 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C17 (TS01-BR78-02)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -312,6 +372,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
         setClock(BASE_DAY, LocalTime.of(10, 0));
         ExecutorService pool = Executors.newFixedThreadPool(5);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 String token = login("letan01");
                 CyclicBarrier barrier = new CyclicBarrier(5);
@@ -342,7 +403,9 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                         .andExpect(status().isUnauthorized());
 
                 DbInvariants.assertNone(jdbc, "C18 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C18 (QA02-C18)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -359,6 +422,7 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                 "SELECT user_id FROM users WHERE role = 'ADMIN' AND active = TRUE", UUID.class);
         Map<Integer, Integer> loserStatusCounts = new java.util.TreeMap<>();
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 String u1 = createFreshUserSql("c19a", "ADMIN");
                 String u2 = createFreshUserSql("c19b", "ADMIN");
@@ -414,7 +478,9 @@ class Qa02HousekeepingAndAuthConcurrencyTest extends Qa02IntegrationBase {
                 }
 
                 DbInvariants.assertNone(jdbc, "C19 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C19 (TS01-BR94-02)", completedRounds);
         } finally {
             System.out.println("[QA-02][C19] loser status distribution over " + rounds + " rounds: " + loserStatusCounts);
             for (UUID orig : originalAdmins) {

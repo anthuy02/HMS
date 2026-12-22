@@ -47,6 +47,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C05", 600000, 2);
@@ -91,7 +92,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                         .isEqualTo(1);
 
                 DbInvariants.assertNone(jdbc, "C05 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C05 (TS03-BR82-01a)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -105,6 +108,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C06", 600000, 2);
@@ -149,7 +153,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                         .containsExactlyInAnyOrder("OCCUPIED", "AVAILABLE");
 
                 DbInvariants.assertNone(jdbc, "C06 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C06 (TS03-BR82-01b)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -163,6 +169,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C07", 600000, 2);
@@ -203,7 +210,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                         .isEqualTo(1);
 
                 DbInvariants.assertNone(jdbc, "C07 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C07 (TS03-BR82-01c)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -217,6 +226,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         UUID clerkId = userId("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 LocalDate outDay = CHECKIN_DAY.plusDays(1);
                 setClock(outDay, LocalTime.of(11, 0));
@@ -268,7 +278,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                         .isEqualTo(1);
 
                 DbInvariants.assertNone(jdbc, "C08 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C08 (TS04-BR86-02)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -282,6 +294,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         UUID clerkId = userId("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 LocalDate outDay = CHECKIN_DAY.plusDays(1);
                 setClock(outDay, LocalTime.of(11, 0));
@@ -332,7 +345,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                         .isEqualTo(1);
 
                 DbInvariants.assertNone(jdbc, "C09 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C09 (QA02-C09)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -345,6 +360,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         QaRounds.logForTest("C10 (TS03-BR92-01a)", rounds);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 String bookToken = login("letan01");
@@ -389,7 +405,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                 assertThat(totalRefundCalls.get() - refundsBefore).as("C10 vòng %d: 0 hoàn tiền", round).isZero();
 
                 DbInvariants.assertNone(jdbc, "C10 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C10 (TS03-BR92-01a)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -402,6 +420,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         QaRounds.logForTest("C11 (TS03-BR92-01b)", rounds);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 String bookToken = login("letan01");
@@ -455,7 +474,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                 }
 
                 DbInvariants.assertNone(jdbc, "C11 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C11 (TS03-BR92-01b)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -469,6 +490,7 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
         UUID clerkId = userId("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 LocalDate outDay = CHECKIN_DAY.plusDays(1);
                 setClock(outDay, LocalTime.of(11, 0));
@@ -533,7 +555,9 @@ class Qa02StayLifecycleConcurrencyTest extends Qa02IntegrationBase {
                         .isEqualTo(1);
 
                 DbInvariants.assertNone(jdbc, "C21 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C21 (QA02-C21)", completedRounds);
         } finally {
             pool.shutdownNow();
         }

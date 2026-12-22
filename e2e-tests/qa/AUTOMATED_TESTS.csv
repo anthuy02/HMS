@@ -348,8 +348,11 @@ BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/Clean
 BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/CleaningTaskTest.java,claimAndStart_boundaries
 BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/CleaningTaskTest.java,complete_boundaries
 BR-113,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/model/CleaningTaskTest.java,reconstitute_enforcesDbInvariants
+BR-113,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02HousekeepingAndAuthConcurrencyTest.java,c13_ts05Br114_01a_concurrentClaimUnassignedTask
+BR-113,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02HousekeepingAndAuthConcurrencyTest.java,c13b_ts05Br113_02_claimTaskAlreadyClaimedByOtherReturns403
 BR-113,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02RbacMatrixTest.java,rbacMatrixMatchesCsvForAllRolesAndUnauthenticated
 BR-114,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02DbInvariantsSelfTest.java,i4BlockedByDbConstraint
+BR-114,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02HousekeepingAndAuthConcurrencyTest.java,c13_ts05Br114_01a_concurrentClaimUnassignedTask
 BR-120,Ứng dụng,backend/src/test/java/com/team12/hms/qa/Qa02BoundaryAndLifecycleTest.java,ts03_br11Hourly_ts04_br54_ts05_br111_ts07_br120
 BR-121,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/ReportCalculatorTest.java,calcCancellationRatePercent_boundaries
 BR-122,Lớp thuần,backend/hms-domain/src/test/java/com/hms/domain/service/ReportCalculatorTest.java,sumRevenue_boundaries

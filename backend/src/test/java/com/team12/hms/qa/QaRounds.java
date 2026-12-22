@@ -38,6 +38,16 @@ public final class QaRounds {
         return rounds;
     }
 
+    /**
+     * Ghi số vòng đã chạy hết mọi assert. Dòng này là minh chứng số vòng mà {@code qa01.py --surefire} đọc;
+     * test fail giữa chừng thì không in dòng này.
+     */
+    public static void logCompleted(String scenarioId, int completedRounds) {
+        String msg = "[QA-02] " + scenarioId + " completed rounds=" + completedRounds;
+        log.info(msg);
+        System.out.println(msg);
+    }
+
     public static void logForTest(String scenarioId, int rounds) {
         String msg = "[QA-02] " + scenarioId + " executing rounds=" + rounds;
         log.info(msg);

@@ -320,7 +320,7 @@ def check_qa02_results(errors, rtm_rows):
     return len(rows)
 
 
-ROUNDS_LOG = re.compile(r"\[QA-02\] .+ executing rounds=(\d+)")
+ROUNDS_LOG = re.compile(r"\[QA-02\] .+ completed rounds=(\d+)")  # QaRounds.logCompleted, in sau vòng cuối
 
 
 def read_surefire(errors, folders):
@@ -336,6 +336,7 @@ def read_surefire(errors, folders):
                 cls = case.get("classname").split("$")[0]
                 method = re.match(r"\w*", case.get("name")).group()
                 status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+                # Số vòng đã chạy hết mọi assert, không phải số vòng được cấu hình.
                 rounds = [int(n) for n in ROUNDS_LOG.findall(case.findtext("system-out") or "")]
                 runs[cls, method].append((status, max(rounds, default=0)))
     return runs
@@ -361,7 +362,7 @@ def check_qa02_runs(errors, folders):
             elif bad:
                 errors.append(f"{where} có kết quả {', '.join(bad)} trong report Surefire")
             elif required > 1 and max(n for _, n in found) < required:
-                errors.append(f"{where} chạy {max(n for _, n in found)} vòng, CSV ghi {required}")
+                errors.append(f"{where} hoàn tất {max(n for _, n in found)} vòng, CSV ghi {required}")
     return checked
 
 

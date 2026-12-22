@@ -42,6 +42,7 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C01", 1800000, 4);
@@ -89,7 +90,9 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
                         """, rt)).as("C01 vòng %d: đúng 1 giao dịch cọc SUCCEEDED", round).isEqualTo(1);
 
                 DbInvariants.assertNone(jdbc, "C01 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C01 (TS02-BR64-01)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -103,6 +106,7 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C02", 600000, 2);
@@ -147,7 +151,9 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
                         .as("C02 vòng %d: số đơn CONFIRMED", round).isEqualTo(3);
 
                 DbInvariants.assertNone(jdbc, "C02 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C02 (TS02-BR64-02)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -161,6 +167,7 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(3);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C03", 800000, 2);
@@ -210,7 +217,9 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
                 assertThat(totalChargeCalls.get() - chargesBefore).as("C03 vòng %d: số lần gọi gateway", round).isEqualTo(2);
 
                 DbInvariants.assertNone(jdbc, "C03 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C03 (QA02-C03)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -225,6 +234,7 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
         String manager = login("quanly01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C04", 1800000, 4);
@@ -281,7 +291,9 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
                 }
 
                 DbInvariants.assertNone(jdbc, "C04 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C04 (TS05-BR69-04)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
@@ -295,6 +307,7 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C12", 600000, 2);
@@ -333,7 +346,9 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
                 assertThat(extractErrorCode(loser)).as("C12 vòng %d: mã lỗi bên thua", round).isEqualTo("CONCURRENT_CONFLICT");
 
                 DbInvariants.assertNone(jdbc, "C12 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C12 (TS02-BR27-03)", completedRounds);
         } finally {
             Mockito.reset(reservationAdapter);
             pool.shutdownNow();
@@ -348,6 +363,7 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
         String receptionist = login("letan01");
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            int completedRounds = 0;
             for (int round = 1; round <= rounds; round++) {
                 setClock(BOOK_DAY, LocalTime.of(9, 0));
                 UUID rt = createRoomTypeSql("C20", 1000000, 2);
@@ -401,7 +417,9 @@ class Qa02BookingConcurrencyTest extends Qa02IntegrationBase {
                         .isTrue();
 
                 DbInvariants.assertNone(jdbc, "C20 round " + round);
+                completedRounds++;
             }
+            QaRounds.logCompleted("C20 (QA02-C20)", completedRounds);
         } finally {
             pool.shutdownNow();
         }
