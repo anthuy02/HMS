@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - 'db/**'
+      - 'e2e-tests/qa/sql/**'
       - '.github/workflows/db-constraints-ci.yml'
   pull_request:
     paths:
       - 'db/**'
+      - 'e2e-tests/qa/sql/**'
       - '.github/workflows/db-constraints-ci.yml'
 
 jobs:
@@ -49,6 +51,15 @@ jobs:
       - name: Apply user profile migration
         run: |
           PGPASSWORD=test_password_2026 psql -X -v ON_ERROR_STOP=1 -h localhost -U hms_tester -d hms_test_db -f db/migration/V3__user_profile.sql
+
+      - name: Verify QA-02 DB Invariants (I1-I8) after seed
+        run: |
+          VIOLATIONS=$(PGPASSWORD=test_password_2026 psql -X -At -v ON_ERROR_STOP=1 -h localhost -U hms_tester -d hms_test_db -f e2e-tests/qa/sql/qa02_db_invariants.sql)
+          if [ -n "$VIOLATIONS" ]; then
+            echo "QA-02 DB invariant violations detected:"
+            echo "$VIOLATIONS"
+            exit 1
+          fi
 
       - name: Execute 237 Database Constraint Test Cases (fails on any wrong case)
         run: |
