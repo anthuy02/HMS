@@ -10,6 +10,7 @@ import { LuxuryDatePicker } from '../../../components/common/CalendarPicker';
 import { Button } from '../../../components/common/Button';
 import { reservationService } from '../../../api/services/reservation.service';
 import { roomTypesQuery } from '../../../api/services/room.service';
+import { holidaysQueryKey, systemConfigService } from '../../../api/services/systemConfig.service';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { renderQueryState } from '../../../components/common/queryState';
@@ -19,6 +20,7 @@ import { bookingAttemptExpired, readBookingBatch, runBookingBatch, saveBookingBa
 import { BookingType, Reservation } from '../../../types/reservation.types';
 import { Room, RoomType } from '../../../types/room.types';
 import axios from 'axios';
+import './BookingForm.css';
 
 export interface BookingFormProps {
   rooms: Room[];
@@ -33,6 +35,7 @@ const DEFAULT_RATES: Record<RoomType, number> = {
   DELUXE: 1500000,
   SUITE: 2500000,
 };
+const VIP_MIN_NIGHTS = 4;
 
 function addDaysISO(baseDate: string, days: number): string {
   const dt = new Date(baseDate);
@@ -195,6 +198,13 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     return diff > 0 ? diff : 1;
   }, [bookingType, checkInDate, checkOutDate]);
 
+  const previewMockVip = useMockApi && bookingType === 'NIGHTLY' && vipGuest && nights >= VIP_MIN_NIGHTS;
+  const { data: holidays } = useQuery({
+    queryKey: holidaysQueryKey,
+    queryFn: systemConfigService.getHolidays,
+    enabled: isOpen && previewMockVip,
+  });
+
   const pricing = useMemo(() => {
     const unitRate = roomRates.get(roomType) ?? 0;
     let singleRoomBase = 0;
@@ -206,8 +216,10 @@ export const BookingForm: React.FC<BookingFormProps> = ({
     }
     const subtotal = singleRoomBase * roomQuantity;
 
-    // VIP discount: 10% for Nightly >= 3 nights
-    const vipDiscount = bookingType === 'NIGHTLY' && vipGuest && nights >= 3 ? Math.round(subtotal * 0.1) : 0;
+    const qualifiesForVipDiscount = previewMockVip && holidays && !Array.from({ length: nights }, (_, index) =>
+      addDaysISO(checkInDate, index).slice(5),
+    ).some((monthDay) => holidays.some((holiday) => holiday.monthDay === monthDay));
+    const vipDiscount = qualifiesForVipDiscount ? Math.round(subtotal * 0.1) : 0;
 
     // Voucher discount
     let voucherDiscount = 0;
@@ -229,7 +241,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
       totalDiscount,
       depositRequired,
     };
-  }, [roomRates, roomType, bookingType, nights, hourlyDurationHours, roomQuantity, vipGuest, appliedVoucher]);
+  }, [roomRates, roomType, bookingType, nights, hourlyDurationHours, roomQuantity, previewMockVip, checkInDate, holidays, appliedVoucher]);
 
   const handleApplyVoucher = () => {
     const code = voucherInput.trim().toUpperCase();
@@ -564,7 +576,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             />
             <span>
               <b>Khách hàng VIP</b>{' '}
-              <span style={{ color: '#786c65' }}>Ưu đãi giảm 10% nếu đơn đêm ≥ 3 đêm &amp; không ngày lễ</span>
+              <span style={{ color: '#786c65' }}>Giảm 10% cho đơn theo đêm từ {VIP_MIN_NIGHTS} đêm và không có đêm lễ</span>
             </span>
           </label>
         </ModalSection>
@@ -636,7 +648,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
         </div>
 
         {/* Section 3: Room Type & Quantity */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '12px' }}>
+        <div className="booking-room-fields">
           {isRealCreate ? (renderQueryState(roomTypes) ?? (roomTypes.data?.length === 0 ? <p role="status">Chưa có loại phòng.</p> : (
             <LuxurySelect
               id="booking-room-type"
@@ -661,6 +673,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           />}
 
           <LuxurySelect
+            id="booking-room-quantity"
             label="Số lượng phòng"
             requiredMark
             disabled={isEditMode || createdCount > 0}
@@ -700,7 +713,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
             />
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '12px' }}>
+          <div className="booking-hourly-fields">
             <LuxuryDatePicker
               label="Ngày sử dụng"
               disabled={!useMockApi && isEditMode}
@@ -738,7 +751,7 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#482e24', marginBottom: '6px' }}>
             Số lượng khách <span style={{ color: '#ba1a1a' }}>*</span>
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+          <div className="booking-guest-fields">
             <QuantityStepper label="Người lớn" requiredMark value={adultCount} min={1} max={8} onChange={setAdultCount} />
             {isRealCreate ? (
               <QuantityStepper label="Trẻ em" value={childBirthDates.length} min={0} max={10} onChange={(count) =>
@@ -814,7 +827,12 @@ export const BookingForm: React.FC<BookingFormProps> = ({
           icon={<Receipt size={14} color="#5c4638" />}
           rightLabel={isRealCreate ? undefined : 'Tạm tính'}
         >
-          {isRealCreate ? <p style={{ margin: 0, fontSize: '12.5px' }}>Hệ thống kiểm tra tồn phòng và mã voucher, sau đó tính và thu tiền cọc khi tạo đơn.</p> : (
+          {isRealCreate ? (
+            <p style={{ margin: 0, fontSize: '12.5px' }}>
+              Khi tạo đơn, hệ thống kiểm tra phòng trống và mã voucher rồi thu cọc trên tiền phòng trước giảm giá.
+              Ưu đãi hợp lệ được tính khi quyết toán.
+            </p>
+          ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', fontSize: '12.5px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: '#5c4638' }}>
               <span>Tiền phòng dự kiến:</span>
