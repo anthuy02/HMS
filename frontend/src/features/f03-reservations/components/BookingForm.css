@@ -1,0 +1,30 @@
+.booking-room-fields,
+.booking-hourly-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.booking-room-fields {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+
+.booking-hourly-fields {
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+}
+
+.booking-guest-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 480px) {
+  .booking-room-fields,
+  .booking-hourly-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .booking-guest-fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  }
+}

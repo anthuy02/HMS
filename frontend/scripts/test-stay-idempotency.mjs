@@ -3203,8 +3203,11 @@ try {
       await page.getByPlaceholder('Nguyễn Văn A').fill('Guest');
       await page.getByPlaceholder('0901234567').fill('0901234567');
       if (failure === 'partial') {
-        await page.getByRole('button', { name: '1 phòng' }).click();
+        const roomQuantity = page.getByRole('button', { name: /^Số lượng phòng/ });
+        await expect(roomQuantity).toHaveText('1 phòng');
+        await roomQuantity.click();
         await page.getByRole('option', { name: '2 phòng' }).click();
+        await expect(roomQuantity).toHaveText('2 phòng');
       }
       await page.getByRole('button', { name: 'Tạo đặt phòng' }).click();
       await page.getByText('booking rejected').waitFor();

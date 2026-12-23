@@ -16,6 +16,7 @@ import { LuxuryDateRangePicker } from '../../../components/common/CalendarPicker
 import { Button } from '../../../components/common/Button';
 import { useNotification } from '../../../app/providers/NotificationProvider';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { businessDateISO } from '../../../utils/businessDate';
 import { exportToExcel } from '../../../utils/exportExcel';
 import { classifyActionFailure, describeKeptFailure } from '../reservationActionOutcome';
 import {
@@ -455,23 +456,22 @@ export const ReservationListPage: React.FC = () => {
     setCurrentPage(1);
   };
 
-  // Tab counts
-  const tabCounts = useMemo(() => ({
-    ALL: reservations.length,
-    CHECKED_IN: reservations.filter((r) => r.status === 'CHECKED_IN').length,
-    PENDING_TODAY: reservations.filter((r) => r.status === 'CONFIRMED').length,
-    PENDING_PAYMENT: reservations.filter((r) => r.depositPaid < (r.totalPrice ?? r.depositRequired)).length,
-    CANCELLED: reservations.filter((r) => r.status === 'CANCELLED').length,
-  }), [reservations]);
+  const today = businessDateISO();
+  const reservationsByTab = useMemo(() => ({
+    ALL: reservations,
+    CHECKED_IN: reservations.filter((r) => r.status === 'CHECKED_IN'),
+    PENDING_TODAY: reservations.filter((r) => r.status === 'CONFIRMED' && r.checkInDate === today),
+    PENDING_PAYMENT: reservations.filter((r) =>
+      (r.status === 'CONFIRMED' || r.status === 'CHECKED_IN') &&
+      r.depositPaid < (r.totalPrice ?? r.depositRequired),
+    ),
+    CANCELLED: reservations.filter((r) => r.status === 'CANCELLED'),
+  }), [reservations, today]);
+  const activeReservations = reservationsByTab[activeTab];
 
   // Filtered dataset
   const filteredReservations = useMemo(() => {
-    return reservations.filter((r) => {
-      if (activeTab === 'CHECKED_IN' && r.status !== 'CHECKED_IN') return false;
-      if (activeTab === 'PENDING_TODAY' && r.status !== 'CONFIRMED') return false;
-      if (activeTab === 'PENDING_PAYMENT' && r.depositPaid >= (r.totalPrice ?? r.depositRequired)) return false;
-      if (activeTab === 'CANCELLED' && r.status !== 'CANCELLED') return false;
-
+    return activeReservations.filter((r) => {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const codeMatch = r.reservationCode.toLowerCase().includes(q);
@@ -489,7 +489,7 @@ export const ReservationListPage: React.FC = () => {
 
       return true;
     });
-  }, [reservations, activeTab, searchQuery, dateRange, roomTypeFilter, statusFilter]);
+  }, [activeReservations, searchQuery, dateRange, roomTypeFilter, statusFilter]);
 
   const PAGE_SIZE = 8;
   useEffect(() => {
@@ -664,7 +664,7 @@ export const ReservationListPage: React.FC = () => {
               color: activeTab === 'ALL' ? '#ffffff' : '#8c7a6b',
             }}
           >
-            {tabCounts.ALL}
+            {reservationsByTab.ALL.length}
           </span>
         </button>
 
@@ -697,7 +697,7 @@ export const ReservationListPage: React.FC = () => {
               color: '#137333',
             }}
           >
-            {tabCounts.CHECKED_IN}
+            {reservationsByTab.CHECKED_IN.length}
           </span>
         </button>
 
@@ -730,7 +730,7 @@ export const ReservationListPage: React.FC = () => {
               color: '#b06000',
             }}
           >
-            {tabCounts.PENDING_TODAY}
+            {reservationsByTab.PENDING_TODAY.length}
           </span>
         </button>
 
@@ -763,7 +763,7 @@ export const ReservationListPage: React.FC = () => {
               color: '#1a73e8',
             }}
           >
-            {tabCounts.PENDING_PAYMENT}
+            {reservationsByTab.PENDING_PAYMENT.length}
           </span>
         </button>
 
@@ -796,7 +796,7 @@ export const ReservationListPage: React.FC = () => {
               color: '#c5221f',
             }}
           >
-            {tabCounts.CANCELLED}
+            {reservationsByTab.CANCELLED.length}
           </span>
         </button>
       </div>

@@ -99,6 +99,33 @@ test.describe('TS02: Thao tác trên đơn đặt phòng & Hiển thị No-Show 
     await expect(row.getByRole('button', { name: 'Sửa khách' })).toHaveCount(1);
   });
 
+  test('TS02-UI-13: Tab chờ thanh toán chỉ hiện đơn đang hoạt động còn thiếu tiền', async ({ page }) => {
+    await loginAs(page, 'letan01');
+    await page.goto('/reservations');
+    const storageKey = 'hms_mock_v12_reservations';
+    await page.waitForFunction((key) => localStorage.getItem(key), storageKey);
+    await page.evaluate((key) => {
+      const [sample] = JSON.parse(localStorage.getItem(key) ?? '[]');
+      const base = { ...sample, totalPrice: 600000, depositRequired: 180000, depositPaid: 180000 };
+      const cases = [
+        { reservationCode: 'CONFIRMED-DUE', status: 'CONFIRMED' },
+        { reservationCode: 'CHECKED-IN-DUE', status: 'CHECKED_IN' },
+        { reservationCode: 'DEPOSIT-DUE', status: 'CONFIRMED', totalPrice: undefined, depositPaid: 100000 },
+        { reservationCode: 'COVERED', status: 'CHECKED_IN', depositPaid: 600000 },
+        { reservationCode: 'CHECKED-OUT', status: 'CHECKED_OUT' },
+        { reservationCode: 'CANCELLED', status: 'CANCELLED', depositPaid: 0 },
+        { reservationCode: 'NO-SHOW', status: 'NO_SHOW' },
+      ];
+      localStorage.setItem(key, JSON.stringify(cases.map((item) => ({ ...base, ...item, id: item.reservationCode }))));
+    }, storageKey);
+    await page.reload();
+
+    const paymentTab = page.getByRole('button', { name: /Chờ thanh toán \/ cọc/ });
+    await expect(paymentTab).toHaveText(/3$/);
+    await paymentTab.click();
+    await expect(page.locator('tbody tr td:first-child')).toHaveText(['CONFIRMED-DUE', 'CHECKED-IN-DUE', 'DEPOSIT-DUE']);
+  });
+
   test('TS02-UI-05: Đổi lịch đơn có voucher lần lượt chọn Giữ, Gỡ, Dùng mã khác', async ({ page }) => {
     await loginAs(page, 'letan01');
     await page.goto('/reservations');
