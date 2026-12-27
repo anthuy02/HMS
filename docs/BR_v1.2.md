@@ -286,15 +286,20 @@ Hóa đơn được tính theo đúng 11 bước của BR-50, mỗi dòng tiền
 | **BR-94** | Bảo vệ Admin: Admin không được vô hiệu hóa hoặc hạ vai trò chính tài khoản của mình, và luôn còn ít nhất một Admin đang hoạt động. Vi phạm trả HTTP 409 và không đổi dữ liệu. Hai Admin cùng hạ vai trò nhau khi chỉ còn hai Admin: chỉ một thành công (BR-92). | Admin tự vô hiệu hóa; Admin cuối cùng bị hạ vai trò; hai Admin hạ lẫn nhau đồng thời; Admin hạ Admin khác khi còn đủ Admin (thành công) |
 
 #### Bảng Ma trận Phân quyền Chuẩn (RBAC Matrix v1.2)
-*Ghi chú: Có = Đọc và Ghi; Xem = Chỉ đọc (BR-79); Hạn chế = Xem giới hạn (BR-124); Không = Cấm (403)*
+*Có = được thực hiện thao tác. Xem = chỉ đọc (BR-79). Hạn chế = xem giới hạn (BR-124). Không = bị từ chối (HTTP 403).*
 
 | Hành động nghiệp vụ | ADMIN | QUẢN LÝ (MANAGER) | LỄ TÂN (RECEPTIONIST) | DỌN PHÒNG (HOUSEKEEPER) |
 | :--- | :---: | :---: | :---: | :---: |
 | Đăng nhập, đăng xuất | Có | Có | Có | Có |
 | Quản lý tài khoản, vai trò, phân quyền [F01] | Có | Không | Không | Không |
 | Cấu hình hệ thống (ngày lễ, cọc, phí, VAT) và danh mục dịch vụ | Có | Xem | Xem | Không |
-| Tạo, sửa, xóa phòng & loại phòng; đặt OUT_OF_SERVICE [F02] | Có | Có | Xem | Xem |
-| Thiết lập giá phòng, voucher khuyến mãi [F02, F05] | Xem | Có | Xem | Không |
+| Tạo, sửa, xóa phòng hoặc chuyển trạng thái bảo trì [F02] | Có | Có | Không | Không |
+| Xem loại phòng, sức chứa và đơn giá [F02] | Có | Có | Có | Không |
+| Tạo loại phòng và thiết lập đơn giá ban đầu [F02] | Không | Có | Không | Không |
+| Sửa tên và sức chứa của loại phòng [F02] | Có (giữ nguyên đơn giá) | Có | Không | Không |
+| Xóa loại phòng [F02] | Có | Có | Không | Không |
+| Đổi đơn giá loại phòng [F02] | Không | Có | Không | Không |
+| Quản lý voucher khuyến mãi [F05] | Xem | Có | Xem | Không |
 | Xem trạng thái và sơ đồ phòng [F02] | Có | Có | Có | Có |
 | Tìm phòng, đặt phòng, hủy, đổi lịch, gán phòng, sửa thông tin khách [F03] | Không | Có | Có | Không |
 | Check-in, check-out [F04] | Không | Có | Có | Không |
@@ -310,7 +315,7 @@ Hóa đơn được tính theo đúng 11 bước của BR-50, mỗi dòng tiền
 | ID | Quy tắc | Biên cần test |
 | :--- | :--- | :--- |
 | **BR-100** | Phòng: `roomNumber` dài 1 đến 10 ký tự chữ và số, duy nhất không phân biệt hoa thường, thuộc đúng một loại phòng. Phòng mới có trạng thái `AVAILABLE`. Yêu cầu tạo hoặc sửa có trường trạng thái bị từ chối với HTTP 422. | 0, 1, 10, 11 ký tự; "a101" so với "A101"; ký tự cấm; loại phòng không tồn tại; yêu cầu có trường trạng thái |
-| **BR-101** | Loại phòng: tên duy nhất; `maxCapacity` nguyên từ 1 đến 6; `nightlyRate` nguyên từ 1 đến 100.000.000 đ. Dữ liệu mặc định: STANDARD 2, DELUXE 3, SUITE 4. `maxCapacity` là sức chứa dùng trong BR-32. Admin gửi `nightlyRate` khác giá hiện tại bị từ chối HTTP 403. | maxCapacity 0, 1, 6, 7; giá 0, 1, 100.000.000, 100.000.001; tên trùng; Admin đổi giá (403); Admin đổi sức chứa (thành công); Quản lý đổi giá (thành công) |
+| **BR-101** | Tên loại phòng phải duy nhất. `maxCapacity` là số nguyên từ 1 đến 6 và `nightlyRate` là số nguyên từ 1 đến 100.000.000 đ. Sức chứa mặc định là 2 cho STANDARD, 3 cho DELUXE và 4 cho SUITE. `maxCapacity` là sức chứa dùng trong BR-32. Chỉ Quản lý được tạo loại phòng vì yêu cầu tạo phải có đơn giá ban đầu (`baseNightlyRate` trong API). Admin được sửa tên và sức chứa khi gửi kèm đơn giá hiện tại. Chỉ Quản lý được thay đổi đơn giá. Admin tạo loại phòng hoặc gửi đơn giá mới bị từ chối HTTP 403. | Biên sức chứa 0, 1, 6, 7 và biên giá 0, 1, 100.000.000, 100.000.001. Tên trùng. Admin tạo loại phòng hoặc đổi giá (403). Admin đổi tên hoặc sức chứa với giá hiện tại (thành công nếu hợp lệ). Quản lý tạo loại phòng hoặc đổi giá (thành công nếu hợp lệ). |
 | **BR-102** | Xóa và đổi loại: Xóa phòng chỉ khi phòng `AVAILABLE` và chưa từng gắn với đơn nào; phòng đã dùng chỉ đặt `OUT_OF_SERVICE` (BR-104). Xóa loại phòng chỉ khi không còn phòng thuộc loại đó. Đổi loại của một phòng chỉ khi phòng `AVAILABLE`, chưa gán trước cho đơn nào, và nguồn cung loại cũ sau khi trừ phòng vẫn đủ nhu cầu (cùng kiểm tra với BR-69). Vi phạm trả HTTP 409. | Xóa phòng mới (thành công); xóa phòng đã từng có đơn CHECKED_OUT (409); xóa phòng RESERVED (409); xóa loại còn 1 phòng (409) và loại rỗng (thành công); đổi loại phòng cuối khi còn đơn tương lai |
 | **BR-103** | Đổi giá và sức chứa: Giá mới chỉ áp cho đơn tạo sau (BR-55). Giảm `maxCapacity` bị từ chối HTTP 409 nếu có đơn `CONFIRMED` hoặc `CHECKED_IN` của loại đó có số khách (người lớn + trẻ 6–11) lớn hơn sức chứa mới; tăng luôn được. | Giảm DELUXE từ 3 xuống 2 khi có đơn 3 khách (409) và khi chỉ có đơn 2 khách (thành công); đổi giá rồi xuất hóa đơn của đơn tạo trước đó |
 | **BR-104** | Bảo trì: chỉ Admin hoặc Quản lý đặt phòng `OUT_OF_SERVICE` (theo BR-69) và đưa về `AVAILABLE` (theo BR-65). Bắt buộc lý do dài 1 đến 200 ký tự sau khi cắt khoảng trắng hai đầu. Lễ tân và Nhân viên dọn phòng nhận HTTP 403. | Lý do rỗng, toàn khoảng trắng, 200, 201 ký tự; phòng RESERVED (409); phòng cuối của loại còn đơn tương lai (409); Lễ tân gọi (403) |
